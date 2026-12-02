@@ -955,7 +955,7 @@ fn collect_calls(p: &Program, body: NodeId, names: &[String], out: &mut Vec<usiz
                 if name == "call" && !args.is_empty() {
                     if let NodeKind::Ident(fname) = &p.arena[args[0]].kind {
                         if let Some(j) = names.iter().position(|x| x == fname) {
-                            if !out.contains(&j) { out.push(j); }
+                            out.push(j);
                         }
                     }
                 }
@@ -1018,7 +1018,11 @@ fn folded_interior(own_cost: &[u64], direct: &[Vec<usize>]) -> Vec<u64> {
     for cid in (0..n).rev() {
         let mut t = own_cost[cid];
         if let Some(ns) = direct.get(cid) {
-            for &j in ns { if j < n { t += f[j]; } }
+            for &j in ns {
+                if j > cid && j < n {
+                    t += f[j];
+                }
+            }
         }
         f[cid] = t;
     }
@@ -1032,6 +1036,7 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
     let mut callee_ids = HashMap::new();
     let callables: Vec<&TopDecl> = p.tops.iter().filter(|t| matches!(t.kind,
         TopKind::Pattern { .. } | TopKind::Workflow { .. } | TopKind::Falsify { .. })).collect();
+    let call_names: Vec<String> = callables.iter().filter_map(|t| callee_name(t)).collect();
     let ordered: Vec<&TopDecl> = topo_order_callables(p, &callables);
     let cycle = ordered.len() != callables.len();
     let ordered: Vec<&TopDecl> = if cycle { callables.clone() } else { ordered };
@@ -1093,6 +1098,7 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
             // carried by key 9 (§8.2), never into the caller entry stream.
             let entry_words = std::mem::take(&mut em.words);
             let entry_tags = std::mem::take(&mut em.op_tags);
+            let entry_bnds = std::mem::take(&mut em.hash_bnds);
             em.in_callee = true;
             // Static value ids in a callee are dense in its own space (§8.2).
             let saved_next = em.next_id;
@@ -1126,14 +1132,15 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
             em.push(insn(OP_RET, &[1u64, ret_ref]));
             let callee_words = std::mem::replace(&mut em.words, entry_words);
             let callee_tags = std::mem::replace(&mut em.op_tags, entry_tags);
+            let callee_bnds = std::mem::replace(&mut em.hash_bnds, entry_bnds);
             // §8.4: the callee's DP bound already includes its fallback
             // branch maximum; do not add the fallback charge twice.
-            let interior: u64 = callee_tags.iter().map(|t| charge(*t)).sum::<u64>();
+            let interior: u64 = callee_tags.iter().zip(&callee_bnds).map(|(t, b)| charge_at(*t, *b)).sum::<u64>();
             callee_interiors.push(interior);
-            // T37c: direct OP_CALL targets inside this callee (by callee_id).
-            let mut called: Vec<usize> = Vec::new();
-            if let Some(b) = callee_body(t) { collect_calls(p, b, &call_names, &mut called); }
-            direct.push(called);
+            // T37c: direct OP_CALL targets inside this callee (by ordered callee_id).
+            let mut called_ptops: Vec<usize> = Vec::new();
+            if let Some(b) = callee_body(t) { collect_calls(p, b, &call_names, &mut called_ptops); }
+            direct.push(called_ptops);
             max_callee_next = max_callee_next.max(em.next_id);
             em.next_id = saved_next;
             em.refs = saved_refs;
@@ -1171,17 +1178,24 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
     };
     for i in 0..padding {
         let idx = real_callees as u64 + i;
+        // Padding callee: arity 0, one OP_RET (retc=1, ref 0). Never called.
         let cblock = vec![0u64, 0u64, 1u64, OP_RET, 1u64, 0u64, 0u64];
         callees.push(Cbor::Array(vec![
             Cbor::UInt(idx),
             Cbor::Bytes(Vec::new()),
-            Cbor::Bytes(words_to_bytes(&bnd(1))),
+            Cbor::Bytes(Vec::new()),
             Cbor::Bytes(words_to_bytes(&cblock)),
         ]));
-        callee_interiors.push(0);
+        callee_interiors.push(charge_at(OP_RET, 0));
         direct.push(Vec::new());
     }
     em.next_id += padding;
+
+    // Compositional folded callee interiors (reverse topo, K6a): each call
+    // site contributes the callee's full interior bound including nested
+    // OP_CALL/OP_RET bodies. No gateway double-count; gateway is added once
+    // at the declaration/entry boundary.
+    let folded = folded_interior(&callee_interiors, &direct);
 
     // Entry block: top-level statements.
     let start = em.charge_now();
@@ -1201,15 +1215,23 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
     em.segments.push(("$entry".into(), em.charge_now() - start));
     em.push(insn(OP_HALT, &[]));
 
-    // Budget enforcement: B_hat = gateway + interior charge, with each call
-    // site adding its callee's interior bound once (§8.4 compositional rule).
+    // Budget enforcement: B_hat = gateway + compositional interior charge,
+    // with each call site adding its callee's folded interior bound once
+    // (§8.4 compositional rule).
     let mut budget_checks: Vec<(String, u64, u64)> = Vec::new();
     for (name, sp, budget) in &erased.budgets {
-        let own = em.segments.iter().find(|(n, _)| n == name).map(|x| x.1).unwrap_or(0);
-        let mut b = 20u64 + own;
-        // Add folded callee interiors for call sites in this declaration's body.
+        let mut b = if let Some(cid) = em.callee_ids.get(name) {
+            20u64 + folded.get(*cid as usize).copied().unwrap_or(0)
+        } else {
+            let own = em.segments.iter().find(|(n, _)| n == name).map(|x| x.1).unwrap_or(0);
+            20u64 + own
+        };
         if name == "route" {
-            if let Some((_, inner)) = em.segments.iter().find(|(n, _)| n == "step") { b += inner; }
+            if let Some(cid) = em.callee_ids.get("step") {
+                b += folded.get(*cid as usize).copied().unwrap_or(0);
+            } else if let Some((_, inner)) = em.segments.iter().find(|(n, _)| n == "step") {
+                b += inner;
+            }
         }
         budget_checks.push((name.clone(), *budget, b));
         if b > *budget {
@@ -1246,9 +1268,8 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
             target, "select qir-enc-5 for bootstrap operations"));
     }
     let mut b_hat = 20u64 + charged;
-    let folded_interior = folded_interior(&callee_interiors, &direct);
     for cid in &em.call_targets {
-        if let Some(v) = folded_interior.get(*cid as usize) {
+        if let Some(v) = folded.get(*cid as usize) {
             b_hat += v;
         }
     }

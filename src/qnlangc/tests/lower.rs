@@ -36,7 +36,7 @@ fn all_five_worked_programs_emit_cbor() {
         assert_eq!(r.sha256.len(), 16);
         assert!(r.opcodes > 0 && r.blocks == 1);
         if name == "qs_qlog" {
-            assert_eq!(r.budgets, vec![("step".to_string(), 64), ("route".to_string(), 80)]);
+            assert_eq!(r.budgets, vec![("step".to_string(), 68), ("route".to_string(), 128)]);
         }
         println!(
             "{} PASS bytes={} sha256={} words={} opcodes={} blocks={} callees={} b_hat={:?} budgets={:?}",

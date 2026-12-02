@@ -10,7 +10,7 @@ Q(variant) Step { Hit(o : StepOut), Miss(o : StepOut) }
 Q(falsify) bad(k : KeyT) ![Qlog, may_emit(receipt)] {
   Q(halt_with)(receipt);
 }
-Q(pattern) step(k : KeyT) -> StepOut ![Qlog, budget(64 U)] {
+Q(pattern) step(k : KeyT) -> StepOut ![Qlog, budget(68 U)] {
   Q(tbl_new)<KeyT, bool, cap(2)> -> tbl : Q(table)<KeyT, bool, cap(2)> ![budget(20 U)];
   Q(store)(tbl, (k, Q(1))) -> tbl1 : Q(table)<KeyT, bool, cap(2)>;
   Q(load)(tbl1, k) @[trip(1)] -> hit or_else {
@@ -20,7 +20,7 @@ Q(pattern) step(k : KeyT) -> StepOut ![Qlog, budget(64 U)] {
   Q(drop)(tbl1);
   -> hit
 }
-Q(workflow) route(k : KeyT) -> StepOut ![Qlog, budget(80 U), may_emit(receipt)] {
+Q(workflow) route(k : KeyT) -> StepOut ![Qlog, budget(128 U), may_emit(receipt)] {
   step(k) -> res : StepOut;
   Q(reuse)(res) -> memo : StepOut;
   -> memo
