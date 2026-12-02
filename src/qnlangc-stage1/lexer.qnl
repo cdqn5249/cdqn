@@ -1,0 +1,107 @@
+Q(dcc) d;
+Q(kappa) dyadic;
+Q(domain) Qm;
+Q(mode) L0;
+
+Q(use) types : "types.qnl" @ sha-256:be1e5d8919845ffdd5d3ab80576edb6a33df05855a1b8c5218ec7c6253865b0e;
+
+Q(pattern) lex2(q : u64) -> u64 ![may_emit(receipt)] {
+  Q(band)(q, Q(255)) -> p : u64;
+  Q(bshr)(q, Q(8)) -> c : u64;
+  Q(bshr)(p, Q(6)) -> hp : u64;
+  Q(band)(p, Q(63)) -> lp : u64;
+  Q(bshr)(c, Q(6)) -> hc : u64;
+  Q(band)(c, Q(63)) -> lc : u64;
+
+  (hp != Q(0)) -> e0 : u64;
+  e0 * e0 -> e0s : u64;
+  Q(1) - e0s -> h0 : u64;
+  (hp != Q(1)) -> e1 : u64;
+  e1 * e1 -> e1s : u64;
+  Q(1) - e1s -> h1 : u64;
+  (hc != Q(0)) -> e2 : u64;
+  e2 * e2 -> e2s : u64;
+  Q(1) - e2s -> hc0 : u64;
+  (hc != Q(1)) -> e3 : u64;
+  e3 * e3 -> e3s : u64;
+  Q(1) - e3s -> hc1 : u64;
+
+  Q(bshr)(Q(287948901175001088), lp) -> sdig : u64;
+  Q(band)(sdig, Q(1)) -> db : u64;
+  h0 * db -> isdig : u64;
+  Q(bshr)(Q(576460745995190270), lp) -> slet : u64;
+  Q(band)(slet, Q(1)) -> letb : u64;
+  h1 * letb -> islet : u64;
+
+  Q(bshr)(Q(35184372088832), lp) -> sdash : u64;
+  Q(band)(sdash, Q(1)) -> dashb : u64;
+  h0 * dashb -> dash : u64;
+  Q(bshr)(Q(4611686018427387904), lc) -> sgt : u64;
+  Q(band)(sgt, Q(1)) -> gtb : u64;
+  hc0 * gtb -> gt : u64;
+  dash * gt -> arrow : u64;
+
+  Q(bshr)(Q(8589934592), lp) -> sbang : u64;
+  Q(band)(sbang, Q(1)) -> bangb : u64;
+  h0 * bangb -> bang : u64;
+  Q(bshr)(Q(134217728), lc) -> slbr : u64;
+  Q(band)(slbr, Q(1)) -> lbrb : u64;
+  hc1 * lbrb -> lbr : u64;
+  bang * lbr -> bb : u64;
+  Q(1) - bb -> nb : u64;
+  bang * nb -> bang1 : u64;
+
+  Q(bshr)(Q(576460752303423488), lp) -> ssemi : u64;
+  Q(band)(ssemi, Q(1)) -> semib : u64;
+  h0 * semib -> semi : u64;
+  Q(bshr)(Q(288230376151711744), lp) -> scolon : u64;
+  Q(band)(scolon, Q(1)) -> colonb : u64;
+  h0 * colonb -> colon : u64;
+  Q(bshr)(Q(1099511627776), lp) -> slpar : u64;
+  Q(band)(slpar, Q(1)) -> lparb : u64;
+  h0 * lparb -> lpar : u64;
+  Q(bshr)(Q(2199023255552), lp) -> srpar : u64;
+  Q(band)(srpar, Q(1)) -> rparb : u64;
+  h0 * rparb -> rpar : u64;
+  Q(bshr)(Q(576460752303423488), lp) -> slbrace : u64;
+  Q(band)(slbrace, Q(1)) -> lbraceb : u64;
+  h1 * lbraceb -> lbrace : u64;
+  Q(bshr)(Q(2305843009213693952), lp) -> srbrace : u64;
+  Q(band)(srbrace, Q(1)) -> rbraceb : u64;
+  h1 * rbraceb -> rbrace : u64;
+  Q(bshr)(Q(17592186044416), lp) -> scomma : u64;
+  Q(band)(scomma, Q(1)) -> commab : u64;
+  h0 * commab -> comma : u64;
+  Q(bshr)(Q(1), lp) -> sat : u64;
+  Q(band)(sat, Q(1)) -> atb : u64;
+  h1 * atb -> at : u64;
+
+  arrow * Q(3) -> t0 : u64;
+  bb * Q(13) -> t1 : u64;
+  t0 + t1 -> t2 : u64;
+  bang1 * Q(12) -> t3 : u64;
+  t2 + t3 -> t4 : u64;
+  semi * Q(4) -> t5 : u64;
+  t4 + t5 -> t6 : u64;
+  colon * Q(5) -> t7 : u64;
+  t6 + t7 -> t8 : u64;
+  lpar * Q(6) -> t9 : u64;
+  t8 + t9 -> t10 : u64;
+  rpar * Q(7) -> t11 : u64;
+  t10 + t11 -> t12 : u64;
+  lbrace * Q(8) -> t13 : u64;
+  t12 + t13 -> t14 : u64;
+  rbrace * Q(9) -> t15 : u64;
+  t14 + t15 -> t16 : u64;
+  comma * Q(10) -> t17 : u64;
+  t16 + t17 -> t18 : u64;
+  at * Q(11) -> t19 : u64;
+  t18 + t19 -> t20 : u64;
+  t20 + isdig -> tag : u64;
+
+  isdig + islet -> pc : u64;
+  pc * p -> payload : u64;
+  Q(bshl)(tag, Q(32)) -> sh : u64;
+  Q(bor)(sh, payload) -> tok : u64;
+  -> tok
+}

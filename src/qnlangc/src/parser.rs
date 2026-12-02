@@ -7,9 +7,9 @@ use crate::ast::*;
 use crate::diag::{Diag, Span};
 use crate::lexer::{Tok, Token};
 
-const BUILTINS_UNARY: &[&str] = &["reuse", "drop", "halt_with", "cut", "2:chirality"];
+const BUILTINS_UNARY: &[&str] = &["reuse", "drop", "halt_with", "cut", "2:chirality", "arr_len"];
 const BUILTINS_BINARY: &[&str] = &["metric_dot", "store", "2:cons", "3:cmp", "4:zoom_cmp",
-    "band", "bor", "bxor", "bshl", "bshr", "hash"];
+    "band", "bor", "bxor", "bshl", "bshr", "hash", "arr_get", "arr_set"];
 const STRUCTURED: &[&str] = &["2:split", "match", "fold", "loop", "load"];
 const CTORS: &[&str] = &["arr_new", "tbl_new"];
 

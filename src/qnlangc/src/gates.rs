@@ -47,6 +47,104 @@ fn qm_bounds(ty: &str) -> Option<(i64, i64)> {
     None
 }
 
+/// Follow `Q(type)` aliases to their declared qtype. Cycles are bounded and
+/// never consulted by equality; this is only a static type read.
+fn resolve_type(types: &HashMap<String, String>, ty: &str) -> String {
+    let mut cur = ty.trim().to_string();
+    for _ in 0..32 {
+        match types.get(&cur) {
+            Some(next) if next.trim() != cur => cur = next.trim().to_string(),
+            _ => break,
+        }
+    }
+    cur
+}
+
+/// Split `Q(array)<T, cap(N)>` into the element qtype and declared capacity.
+/// Nested `<...>` (e.g. `Q(tuple)<u64,u64>`) is balanced; only the last
+/// top-level comma separates the `cap(N)` clause.
+fn array_parts(ty: &str) -> Option<(String, u64)> {
+    let rest = ty.trim().strip_prefix("Q(array)<")?;
+    let mut depth = 0i32;
+    let mut last_comma: Option<usize> = None;
+    let mut end: Option<usize> = None;
+    for (i, c) in rest.char_indices() {
+        match c {
+            '<' => depth += 1,
+            '>' => {
+                if depth == 0 {
+                    end = Some(i);
+                    break;
+                }
+                depth -= 1;
+            }
+            ',' if depth == 0 => last_comma = Some(i),
+            _ => {}
+        }
+    }
+    let end = end?;
+    let comma = last_comma?;
+    if comma >= end {
+        return None;
+    }
+    let elem = rest[..comma].trim().to_string();
+    let cap = rest[comma + 1..end]
+        .trim()
+        .strip_prefix("cap(")?
+        .strip_suffix(')')?
+        .trim()
+        .parse::<u64>()
+        .ok()?;
+    Some((elem, cap))
+}
+
+/// Declared numeric range of a container element qtype, used only for static
+/// `Q(arr_set)` value checks. `elem_bnd` is unsigned, so the lower bound is
+/// always 0 even for a signed `Qm` element type.
+fn type_range(types: &HashMap<String, String>, ty: &str) -> Option<(i128, i128)> {
+    let rt = resolve_type(types, ty);
+    if let Some((_lo, hi)) = qm_bounds(&rt) {
+        return Some((0, hi.max(0) as i128));
+    }
+    match rt.as_str() {
+        "u8" => Some((0, 255)),
+        "u16" => Some((0, 65535)),
+        "u32" => Some((0, u32::MAX as i128)),
+        "u64" => Some((0, u64::MAX as i128)),
+        "bool" => Some((0, 1)),
+        _ => None,
+    }
+}
+
+/// True when a declared qtype is a linear container. Resolves `Q(type)`
+/// aliases so a callee signature cannot hide a container behind an alias.
+fn is_container_ty(types: &HashMap<String, String>, ty: &str) -> bool {
+    let rt = resolve_type(types, ty);
+    rt.contains("Q(array)") || rt.contains("Q(table)")
+}
+
+/// Static type read of a split arm's tail expression: a named binding uses its
+/// declared qtype, a container ctor is itself a container, and a nested block
+/// is read through its tail.
+fn expr_is_container(p: &Program, types: &HashMap<String, String>, id: NodeId) -> bool {
+    match &p.node(id).kind {
+        NodeKind::Ident(s) => types.get(s).map(|t| is_container_ty(types, t)).unwrap_or(false),
+        NodeKind::Ctor { name, .. } => name == "arr_new" || name == "tbl_new",
+        NodeKind::Block { tail: Some(t), .. } => expr_is_container(p, types, *t),
+        _ => false,
+    }
+}
+
+fn static_qprim(p: &Program, id: NodeId) -> Option<i128> {
+    match &p.node(id).kind {
+        NodeKind::QPrim { core, neg, .. } => {
+            let v = core.parse::<i128>().ok()?;
+            Some(if *neg { -v } else { v })
+        }
+        _ => None,
+    }
+}
+
 fn width_of(ty: &str) -> Option<u32> {
     match ty.trim() {
         "u8" => Some(8),
@@ -136,14 +234,16 @@ fn walk(f: &mut Facts, p: &Program, id: NodeId) {
                 NodeKind::Ident(s) => s.clone(),
                 _ => String::new(),
             };
-            let cap = p
-                .arena
-                .iter()
-                .filter_map(|n| match &n.kind {
-                    NodeKind::Bind { target, ty: Some(ty), .. } if *target == seq_name => Some(ty.contains("cap(")),
-                    _ => None,
+            // Resolve the folded sequence through Q(type) aliases: pattern /
+            // workflow parameters carry their declared qtype in `f.types`,
+            // but are not NodeKind::Bind nodes in the arena (T55 blocker 5).
+            let cap = f
+                .types
+                .get(&seq_name)
+                .map(|t| {
+                    let rt = resolve_type(&f.types, t);
+                    (rt.contains("Q(array)") || rt.contains("Q(table)")) && rt.contains("cap(")
                 })
-                .next()
                 .unwrap_or(false);
             f.folds.push((seq_name, cap, sp));
             for b in binders {
@@ -334,6 +434,60 @@ pub fn gate_list() -> Vec<(usize, &'static str)> {
 pub fn check(p: &Program, source: &str) -> Vec<Diag> {
     let f = collect(p);
     let mut d = Vec::new();
+
+    // §8.2 / T56: OP_CALL and OP_RET transfer integers only. A linear
+    // Q(array)/Q(table) crossing a callee boundary would silently arrive as
+    // integer 0, so reject it statically instead of losing the container.
+    for t in &p.tops {
+        match &t.kind {
+            TopKind::Pattern { name, params, ret, .. }
+            | TopKind::Workflow { name, params, ret, .. } => {
+                for (pn, ty) in params {
+                    if is_container_ty(&f.types, ty) {
+                        d.push(Diag::new(
+                            "E_UNSUPPORTED_CALL_CONTAINER",
+                            t.span,
+                            "linear container as call parameter",
+                            "a scalar parameter",
+                            format!("{} : {}", pn, ty),
+                            "allocate and drop the container inside the callee, or pass scalar data",
+                        ));
+                    }
+                }
+                if !ret.is_empty() && is_container_ty(&f.types, ret) {
+                    d.push(Diag::new(
+                        "E_UNSUPPORTED_CALL_CONTAINER",
+                        t.span,
+                        "linear container as call return type",
+                        "a scalar return type",
+                        ret.clone(),
+                        "return scalar data; containers cannot cross OP_RET",
+                    ));
+                }
+                let _ = name;
+            }
+            _ => {}
+        }
+    }
+
+    // §5.2 / T56: Q(2:split) lowers both arms into a guarded CMP/MUL/ADD sum;
+    // a container arm cannot be multiplied/added and must be rejected here.
+    for node in &p.arena {
+        if let NodeKind::Split { t, f: fb, .. } = &node.kind {
+            for arm in [*t, *fb] {
+                if expr_is_container(p, &f.types, arm) {
+                    d.push(Diag::new(
+                        "E_UNSUPPORTED_SPLIT_CONTAINER",
+                        node.span,
+                        "linear container returned from Q(2:split) arm",
+                        "a scalar T/F arm result",
+                        "Q(array)/Q(table) arm",
+                        "return scalar data from both arms; keep containers in Bind statements",
+                    ));
+                }
+            }
+        }
+    }
 
     // Standing invariant: SSA names are never rebound.
     let mut seen: HashMap<(usize, String), Span> = HashMap::new();
@@ -536,9 +690,10 @@ pub fn check(p: &Program, source: &str) -> Vec<Diag> {
     // §5.2 built-in signature arities.
     for (name, args, sp) in &f.calls {
         let expected = match name.as_str() {
-            "metric_dot" | "store" | "2:cons" | "3:cmp" | "4:zoom_cmp" => Some(2),
-            "reuse" | "drop" | "halt_with" | "cut" | "2:chirality" => Some(1),
+            "metric_dot" | "store" | "2:cons" | "3:cmp" | "4:zoom_cmp" | "arr_get" => Some(2),
+            "reuse" | "drop" | "halt_with" | "cut" | "2:chirality" | "arr_len" => Some(1),
             "band" | "bor" | "bxor" | "bshl" | "bshr" | "hash" => Some(2),
+            "arr_set" => Some(3),
             _ => None,
         };
         if let Some(n) = expected {
@@ -585,25 +740,136 @@ pub fn check(p: &Program, source: &str) -> Vec<Diag> {
         }
     }
 
-    // §2.3 affine container linearity: Q(store)/Q(batch)/Q(drop) consume,
-    // Q(fold)/Q(load) borrow only; every governed container is consumed once.
+    // §5.2 / §6.2 array reads and linear update: receiver must be a
+    // `Q(array)<T,cap(N)>`; `idx` is `u64`; `v` is `T`; a static index is
+    // checked against `N`, and a static `Q(arr_set)` value against `elem_bnd`.
+    for (name, args, sp) in &f.calls {
+        if !matches!(name.as_str(), "arr_len" | "arr_get" | "arr_set") || args.is_empty() {
+            continue;
+        }
+        let parts = match &p.node(args[0]).kind {
+            NodeKind::Ident(s) => {
+                let rty = f.types.get(s).map(|t| resolve_type(&f.types, t));
+                let parts = rty.as_deref().and_then(array_parts);
+                if rty.is_some() && parts.is_none() {
+                    d.push(Diag::new(
+                        "E_BOUND_OVERFLOW",
+                        *sp,
+                        "array built-in applied to a non-array receiver",
+                        "Q(array)<T, cap(N)>",
+                        rty.clone().unwrap_or_default(),
+                        "bind the value with a declared Q(array)<T, cap(N)> type",
+                    ));
+                }
+                parts
+            }
+            NodeKind::Ctor { name, args: cargs } if name == "arr_new" => {
+                let elem = cargs.split('|').next().unwrap_or("").trim().to_string();
+                cargs
+                    .find("cap(")
+                    .and_then(|i| cargs[i + 4..].split(')').next())
+                    .and_then(|n| n.trim().parse::<u64>().ok())
+                    .map(|c| (elem, c))
+            }
+            _ => {
+                d.push(Diag::new(
+                    "E_BOUND_OVERFLOW",
+                    *sp,
+                    "array built-in receiver is not a Q(array)",
+                    "a Q(array)<T, cap(N)> value",
+                    "non-array expression",
+                    "bind the container first, then read or update it",
+                ));
+                None
+            }
+        };
+        let Some((elem, cap)) = parts else { continue };
+
+        if name != "arr_len" {
+            if let Some(idx) = args.get(1) {
+                if let Some(t) = match &p.node(*idx).kind {
+                    NodeKind::Ident(s) => f.types.get(s),
+                    _ => None,
+                } {
+                    if resolve_type(&f.types, t) != "u64" {
+                        d.push(Diag::new(
+                            "E_BOUND_OVERFLOW",
+                            *sp,
+                            "array index is not u64",
+                            "idx : u64",
+                            resolve_type(&f.types, t),
+                            "declare the index as u64",
+                        ));
+                    }
+                }
+                if let Some(v) = static_qprim(p, *idx) {
+                    if v < 0 || v >= cap as i128 {
+                        d.push(Diag::new(
+                            "E_BOUND_OVERFLOW",
+                            *sp,
+                            "static array index outside declared cap(N)",
+                            &format!("0 <= idx < {}", cap),
+                            v.to_string(),
+                            "use an in-bounds index or a dynamic index with a runtime guard",
+                        ));
+                    }
+                }
+            }
+        }
+
+        if name == "arr_set" {
+            if let Some(vn) = args.get(2) {
+                if let (Some(v), Some((lo, hi))) = (static_qprim(p, *vn), type_range(&f.types, &elem)) {
+                    if v < lo || v > hi {
+                        d.push(Diag::new(
+                            "E_BOUND_OVERFLOW",
+                            *sp,
+                            "Q(arr_set) value exceeds elem_bnd",
+                            &format!("{} <= v <= {}", lo, hi),
+                            v.to_string(),
+                            "store an in-bound element value",
+                        ));
+                    }
+                }
+            }
+        }
+    }
+
+    // §2.3 affine container linearity: Q(store)/Q(arr_set)/Q(batch)/Q(drop)
+    // consume, Q(fold)/Q(load)/Q(arr_len)/Q(arr_get) borrow only; every
+    // governed container is consumed once and never read after consumption.
     let mut consumed: HashSet<String> = HashSet::new();
     for (name, args, sp) in &f.calls {
-        if matches!(name.as_str(), "store" | "batch" | "drop") {
-            let target = args.first().map(|a| p_node_name(p, *a)).unwrap_or_default();
-            if target.is_empty() {
-                continue;
+        let target = args.first().map(|a| p_node_name(p, *a)).unwrap_or_default();
+        if target.is_empty() {
+            continue;
+        }
+        match name.as_str() {
+            "store" | "arr_set" | "batch" | "drop" => {
+                if !consumed.insert(target.clone()) {
+                    d.push(Diag::new(
+                        "E_AFFINE_DOUBLE_CONSUME",
+                        *sp,
+                        "governed container consumed twice",
+                        "exactly one Q(store)/Q(arr_set)/Q(batch)/Q(drop)",
+                        format!("second consume of {}", target),
+                        "borrow with Q(fold)/Q(load)/Q(arr_get) instead, or mint a fresh container",
+                    ));
+                }
             }
-            if !consumed.insert(target.clone()) {
-                d.push(Diag::new(
-                    "E_AFFINE_DOUBLE_CONSUME",
-                    *sp,
-                    "governed container consumed twice",
-                    "exactly one Q(store)/Q(batch)/Q(drop)",
-                    format!("second consume of {}", target),
-                    "borrow with Q(fold)/Q(load) instead, or mint a fresh container",
-                ));
+            "arr_len" | "arr_get" => {
+                if consumed.contains(&target) {
+                    d.push(Diag::new(
+                        "E_AFFINE_USE_AFTER_CONSUME",
+                        *sp,
+                        "governed container read after linear consumption",
+                        "a borrow before Q(arr_set)/Q(store)/Q(batch)/Q(drop)",
+                        format!("read of consumed {}", target),
+                        "read before the consuming transition, or use the returned fresh version",
+                    ));
+                }
             }
+            _ => {}
         }
     }
     for (n, sp, _) in &f.containers {
@@ -622,19 +888,43 @@ pub fn check(p: &Program, source: &str) -> Vec<Diag> {
     // §3.1 operator hygiene beyond the parser: bare '/' and '==='.
     let mut in_unit = 0i32;
     for (i, line) in source.lines().enumerate() {
+        let mut in_string = false;
         for (j, ch) in line.chars().enumerate() {
+            if ch == '"' {
+                in_string = !in_string;
+                continue;
+            }
             if ch == '(' && line[..j].ends_with("unit") {
                 in_unit += 1;
             }
             if ch == ')' && in_unit > 0 {
                 in_unit -= 1;
             }
-            if ch == '/' && in_unit == 0 {
+            // `/` is legal inside a quoted Q(use) path (§4 EBNF); I_Sec
+            // validation is applied to the parsed path below.
+            if ch == '/' && in_unit == 0 && !in_string {
                 d.push(Diag::new("E_OP_HYGIENE", Span { line: i + 1, col: j + 1 }, "bare '/' is not value division", "a declared built-in", "/", "remove the bare slash"));
             }
         }
         if line.contains("===") || line.contains('·') {
             d.push(Diag::new("E_OP_HYGIENE", Span { line: i + 1, col: 1 }, "unadmitted operator token", "= or ~=", "=== | ·", "use the declared exact operator"));
+        }
+    }
+
+    // Tier-1 I_Sec: admit relative subpaths, reject traversal/absolute/drive
+    // paths no matter which checker entry point was used.
+    for h in &p.headers {
+        if let HeaderKind::Use { path, .. } = &h.kind {
+            if !crate::modules::safe_rel_path(path) {
+                d.push(Diag::new(
+                    "E_UNSAFE_IMPORT_PATH",
+                    h.span,
+                    "unsafe Q(use) path",
+                    "a normalized relative path with no traversal",
+                    path,
+                    "use a relative path such as sub/lib.qnl",
+                ));
+            }
         }
     }
 

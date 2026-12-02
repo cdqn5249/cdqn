@@ -1,0 +1,86 @@
+Q(dcc) d;
+Q(kappa) dyadic;
+Q(domain) Qm;
+Q(mode) L0;
+Q(use) types : "types.qnl" @ sha-256:be1e5d8919845ffdd5d3ab80576edb6a33df05855a1b8c5218ec7c6253865b0e;
+Q(type) PT : u64;
+Q(anchor) pz : Q(0) : PT;
+
+Q(pattern) parse_step(st : u64, tok : u64) -> u64 ![may_emit(receipt)] {
+  Q(bshr)(st, Q(32)) -> ss : u64;
+  Q(band)(Q(bshr)(ss, Q(0)), Q(7)) -> ph : u64;
+  Q(band)(Q(bshr)(ss, Q(3)), Q(255)) -> lv : u64;
+  Q(band)(Q(bshr)(ss, Q(11)), Q(255)) -> lt : u64;
+  Q(band)(Q(bshr)(ss, Q(19)), Q(255)) -> tg : u64;
+  Q(bshr)(tok, Q(32)) -> tk : u64;
+  Q(band)(tok, Q(4294967295)) -> tp : u64;
+
+  (tok = Q(0)) -> zero : u64;
+  Q(1) - zero -> nz : u64;
+
+  Q(band)(Q(bshr)(Q(1), tk), Q(1)) -> isid : u64;
+  Q(band)(Q(bshr)(Q(2), tk), Q(1)) -> isnum : u64;
+  Q(band)(Q(bshr)(Q(8), tk), Q(1)) -> isarrow : u64;
+  Q(band)(Q(bshr)(Q(16), tk), Q(1)) -> issemi : u64;
+  Q(band)(Q(bshr)(Q(32), tk), Q(1)) -> iscolon : u64;
+
+  Q(band)(Q(bshr)(Q(1), ph), Q(1)) -> p0 : u64;
+  Q(band)(Q(bshr)(Q(2), ph), Q(1)) -> p1 : u64;
+  Q(band)(Q(bshr)(Q(4), ph), Q(1)) -> p2 : u64;
+  Q(band)(Q(bshr)(Q(8), ph), Q(1)) -> p3 : u64;
+  Q(band)(Q(bshr)(Q(16), ph), Q(1)) -> p4 : u64;
+  Q(band)(Q(bshr)(Q(32), ph), Q(1)) -> p5 : u64;
+
+  isnum * p0 -> t0n : u64;
+  ((isid * p0) * nz) -> t0i : u64;
+  isarrow * p1 -> t1a : u64;
+  issemi * p1 -> t1s : u64;
+  ((isid * p2) * nz) -> t2i : u64;
+  issemi * p3 -> t3s : u64;
+  iscolon * p3 -> t3c : u64;
+  ((isid * p4) * nz) -> t4i : u64;
+  issemi * p5 -> t5s : u64;
+
+  t0n + t0i -> g1 : u64;
+  (t1a * Q(2)) -> g2 : u64;
+  (t2i * Q(3)) -> g3 : u64;
+  (t3c * Q(4)) -> g4 : u64;
+  (t4i * Q(5)) -> g5 : u64;
+  ph * zero -> gkeep : u64;
+  g1 + g2 -> nph1 : u64;
+  g3 + nph1 -> nph2 : u64;
+  g4 + nph2 -> nph3 : u64;
+  g5 + nph3 -> nph4 : u64;
+  gkeep + nph4 -> nph : u64;
+
+  (t1a + t2i) -> keep : u64;
+  (keep + t3c) -> keep2 : u64;
+  (keep2 + t4i) -> keep3 : u64;
+  (keep3 + zero) -> keep4 : u64;
+  tp * g1 -> lvset : u64;
+  lv * keep4 -> lvhold : u64;
+  lvset + lvhold -> nlv : u64;
+  t0i -> ltset : u64;
+  lt * keep4 -> lthold : u64;
+  ltset + lthold -> nlt : u64;
+  tp * t2i -> tgset : u64;
+  tg * keep4 -> tghold : u64;
+  tgset + tghold -> ntg : u64;
+
+  Q(bshl)(lt, Q(8)) -> es : u64;
+  es + lv -> ew : u64;
+  Q(bshl)(ew, Q(16)) -> ewsh : u64;
+  ewsh + tg -> bind : u64;
+  t3s + t5s -> emitflag : u64;
+  emitflag * bind -> emitted : u64;
+
+  nlv * Q(8) -> f1 : u64;
+  nlt * Q(2048) -> f2 : u64;
+  ntg * Q(524288) -> f3 : u64;
+  f1 + f2 -> f12 : u64;
+  f12 + f3 -> fields : u64;
+  nph + fields -> nstate : u64;
+  Q(bshl)(nstate, Q(32)) -> nsh : u64;
+  nsh + emitted -> out : u64;
+  -> out
+}

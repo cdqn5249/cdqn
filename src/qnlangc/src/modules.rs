@@ -5,6 +5,7 @@
 use crate::ast::*;
 use crate::diag::{Diag, Span};
 use crate::parser;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 fn diag(code: &str, short: &str, expected: &str, actual: &str, remedy: &str) -> Diag {
@@ -21,11 +22,44 @@ fn full_sha256_hex(data: &[u8]) -> String {
 
 /// Load a root module and recursively resolve `Q(use)` imports.
 pub fn load_program(root: &Path) -> Result<Program, Diag> {
-    let mut stack = Vec::new();
-    load(root, &mut stack)
+    let mut ctx = LoadCtx { stack: Vec::new(), loaded: HashMap::new() };
+    load(root, &mut ctx)
 }
 
-fn load(path: &Path, stack: &mut Vec<PathBuf>) -> Result<Program, Diag> {
+struct LoadCtx {
+    stack: Vec<PathBuf>,
+    /// (canonical path, sha-256 hex) -> alias chosen at first load. A diamond
+    /// dependency is linked once; later importers are rewritten to that alias.
+    loaded: HashMap<(PathBuf, String), String>,
+}
+
+fn remap_alias(n: &Node, from: &str, to: &str) -> Node {
+    let mut n = n.clone();
+    let prefix = format!("{}::", from);
+    if let NodeKind::Ident(s) = &mut n.kind {
+        if let Some(rest) = s.strip_prefix(&prefix) {
+            *s = format!("{}::{}", to, rest);
+        }
+    }
+    n
+}
+
+/// Tier-1 `I_Sec`: a `Q(use)` path is a normalized relative POSIX-style path.
+/// Subdirectories are admitted (`sub/lib.qnl`); traversal, absolute paths,
+/// Windows drive prefixes, backslashes and empty/`.` segments are not.
+pub fn safe_rel_path(path: &str) -> bool {
+    if path.is_empty() || path.starts_with('/') || path.contains('\\') {
+        return false;
+    }
+    let bytes = path.as_bytes();
+    if bytes.len() >= 2 && bytes[1] == b':' && bytes[0].is_ascii_alphabetic() {
+        return false;
+    }
+    path.split('/')
+        .all(|seg| !seg.is_empty() && seg != "." && seg != "..")
+}
+
+fn load(path: &Path, ctx: &mut LoadCtx) -> Result<Program, Diag> {
     let raw = std::fs::read(path).map_err(|_| {
         diag("E_DIGEST_MISMATCH", "cannot read module", "readable .qnl file", &path.display().to_string(), "check the Q(use) path")
     })?;
@@ -34,10 +68,10 @@ fn load(path: &Path, stack: &mut Vec<PathBuf>) -> Result<Program, Diag> {
     })?;
     let mut prog = parser::parse_source(&text)?;
     let canon = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-    if stack.iter().any(|p| *p == canon) {
+    if ctx.stack.iter().any(|p| *p == canon) {
         return Err(diag("E_CYCLIC_IMPORT", "cyclic import detected", "acyclic module DAG", &path.display().to_string(), "remove the import cycle"));
     }
-    stack.push(canon);
+    ctx.stack.push(canon);
 
     let uses: Vec<(String, String, String, Span)> = prog
         .headers
@@ -50,11 +84,26 @@ fn load(path: &Path, stack: &mut Vec<PathBuf>) -> Result<Program, Diag> {
     let root_domains = domains_of(&prog);
     let mut imported: Vec<TopDecl> = Vec::new();
     let mut extra: Vec<Node> = Vec::new();
+    let mut seen_aliases: HashSet<String> = HashSet::new();
     for (alias, relpath, digest, span) in uses {
+        if !seen_aliases.insert(alias.clone()) {
+            return Err(diag_span(
+                "E_NAMESPACE_COLLISION", span, "duplicate Q(use) alias",
+                "a fresh alias per import", &alias,
+                "give each import a distinct alias",
+            ));
+        }
+        if !safe_rel_path(&relpath) {
+            return Err(diag_span(
+                "E_UNSAFE_IMPORT_PATH", span, "unsafe Q(use) path",
+                "a normalized relative path with no traversal", &relpath,
+                "use a relative path such as sub/lib.qnl",
+            ));
+        }
         let import_path = path.parent().unwrap_or_else(|| Path::new(".")).join(&relpath);
         // Static acyclicity over imports is checked before any digest check.
         let imp_canon = import_path.canonicalize().unwrap_or_else(|_| import_path.clone());
-        if stack.iter().any(|p| *p == imp_canon) {
+        if ctx.stack.iter().any(|p| *p == imp_canon) {
             return Err(diag_span(
                 "E_CYCLIC_IMPORT", span, "cyclic import detected",
                 "acyclic module DAG", &import_path.display().to_string(), "remove the import cycle",
@@ -72,7 +121,19 @@ fn load(path: &Path, stack: &mut Vec<PathBuf>) -> Result<Program, Diag> {
                 "pin the exact imported file digest; no silent substitution is allowed",
             ));
         }
-        let lib = load(&import_path, stack)?;
+        let key = (imp_canon.clone(), actual.to_lowercase());
+        if let Some(canonical_alias) = ctx.loaded.get(&key).cloned() {
+            // Diamond dependency: already linked under the first alias.
+            // Rewrite this importer's references to that alias and skip the
+            // second merge so tops and key-9 callees stay singular.
+            if canonical_alias != alias {
+                for node in prog.arena.iter_mut() {
+                    *node = remap_alias(node, &alias, &canonical_alias);
+                }
+            }
+            continue;
+        }
+        let lib = load(&import_path, ctx)?;
         if !is_pure_library(&lib) {
             return Err(diag_span(
                 "E_IMPURE_LIBRARY_IMPORT", span, "imported module is not a pure Library",
@@ -95,6 +156,7 @@ fn load(path: &Path, stack: &mut Vec<PathBuf>) -> Result<Program, Diag> {
         if !gate_diags.is_empty() {
             return Err(gate_diags.into_iter().next().unwrap());
         }
+        ctx.loaded.insert(key, alias.clone());
         // Merge the imported arena under a fresh node-id offset so child
         // references remain valid in the combined program.
         let base = prog.arena.len() + extra.len();
@@ -111,7 +173,7 @@ fn load(path: &Path, stack: &mut Vec<PathBuf>) -> Result<Program, Diag> {
             imported.push(t);
         }
     }
-    stack.pop();
+    ctx.stack.pop();
     prog.arena.extend(extra);
     prog.tops.extend(imported);
     Ok(prog)
@@ -188,7 +250,8 @@ fn top_callable_name(t: &TopDecl) -> Option<String> {
 fn rename_node(n: &Node, alias: &str, siblings: &[String]) -> Node {
     let mut n = n.clone();
     if let NodeKind::Ident(s) = &mut n.kind {
-        if siblings.iter().any(|x| x == s) {
+        // Transitive `alias::name` references are already resolved.
+        if !s.contains("::") && siblings.iter().any(|x| x == s) {
             *s = format!("{}::{}", alias, s);
         }
     }
@@ -197,7 +260,9 @@ fn rename_node(n: &Node, alias: &str, siblings: &[String]) -> Node {
 
 fn rename_top(t: &TopDecl, alias: &str) -> TopDecl {
     let mut t = t.clone();
-    let qualify = |n: &str| format!("{}::{}", alias, n);
+    // Transitive imports are already qualified (`s1::f`); re-qualifying them
+    // at each parent would orphan their call sites.
+    let qualify = |n: &str| if n.contains("::") { n.to_string() } else { format!("{}::{}", alias, n) };
     match &mut t.kind {
         TopKind::Pattern { name, .. } => *name = qualify(name),
         TopKind::Workflow { name, .. } => *name = qualify(name),

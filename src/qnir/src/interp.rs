@@ -611,26 +611,45 @@ fn full_id(t: &Token) -> (u64, u64, u64, u64, u64) {
 /// rides `receipt_ids` — expansion increment 3, P13(d): the ordinals the
 /// transition emitted).
 pub(crate) struct Rec {
-    pc: (u64, u64),
-    decoded: Vec<u8>,
-    io_ids: Vec<Vec<u8>>,
-    pre: Vec<u8>,
-    post: Vec<u8>,
-    charged: u64,
-    refunded: u64,
-    step: u64,
-    clock: u64,
-    events: Vec<(u64, [u64; 5])>,
-    receipt_ids: Vec<u64>,
+    pub(crate) pc: (u64, u64),
+    pub(crate) decoded: Vec<u8>,
+    pub(crate) io_ids: Vec<Vec<u8>>,
+    pub(crate) pre: Vec<u8>,
+    pub(crate) post: Vec<u8>,
+    pub(crate) charged: u64,
+    pub(crate) refunded: u64,
+    pub(crate) step: u64,
+    pub(crate) clock: u64,
+    pub(crate) events: Vec<(u64, [u64; 5])>,
+    pub(crate) receipt_ids: Vec<u64>,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct TraceEntry {
+    pub step: u64,
+    pub prog: usize,
+    pub pc: (u64, u64),
+    pub tag: u64,
+    pub io_ids: Vec<Vec<u8>>,
+    pub out: String,
+    pub charged: u64,
+    pub refunded: u64,
+    pub events: Vec<(u64, [u64; 5])>,
+    pub receipt_ids: Vec<u64>,
+    pub pre: Vec<u8>,
+    pub post: Vec<u8>,
 }
 
 struct FatalErr {
     ttype: u64,
+    reason: &'static str,
 }
 
 pub(crate) struct RunOutcome {
     pub(crate) outcome: u64,
     pub(crate) records: Vec<Rec>,
+    pub(crate) trace: Vec<TraceEntry>,
+    pub(crate) cause: String,
     pub(crate) boundaries: Vec<(u64, Acc)>,
     pub(crate) per_class: Vec<(&'static str, u64, u64)>, // class, U, postings
     pub(crate) acc: Acc,
@@ -794,6 +813,11 @@ struct Machine<'a> {
     next_serial: u64,
     escrow_open: bool,
     records: Vec<Rec>,
+    trace: Vec<TraceEntry>,
+    fatal_reason: Option<&'static str>,
+    last_sid: u64,
+    last_defining: bool,
+    last_tag: u64,
     boundaries: Vec<(u64, Acc)>,
     per_class: Vec<(&'static str, u64, u64)>,
     traversals: HashMap<(u64, u64, u64), u64>,
@@ -822,6 +846,8 @@ struct Frame {
     reserve: u64,
     charged_at_call: u64,
     parent_root: Vec<u8>,
+    /// Caller's `current` (static id -> instance id) before this call.
+    saved_current: HashMap<u64, u64>,
 }
 
 impl<'a> Machine<'a> {
@@ -1011,6 +1037,11 @@ impl<'a> Machine<'a> {
             next_serial: intent.pool.len() as u64,
             escrow_open: false,
             records: Vec::new(),
+            trace: Vec::new(),
+            fatal_reason: None,
+            last_sid: 0,
+            last_defining: false,
+            last_tag: 0,
             boundaries: Vec::new(),
             per_class: Vec::new(),
             traversals: HashMap::new(),
@@ -1188,6 +1219,7 @@ impl<'a> Machine<'a> {
             // transition, zero postings, escrow never opened
             let pre = self.state_root((0, 0));
             let decoded = self.decoded_at(0, 0);
+            self.fatal_reason = Some("admission refused: B_hat > W_budget");
             let outcome = self.fatal(TT_EXPRESSION_TOO_COMPLEX, (0, 0), decoded, pre);
             return Ok(self.pack(outcome));
         }
@@ -1226,9 +1258,27 @@ impl<'a> Machine<'a> {
             let mut gateway = 0u64;
             if self.escrow_open && self.outstanding_escrow() < c {
                 // fuel backstop (§3.4): after admission, defense in depth
+                self.fatal_reason = Some("fuel exhausted");
                 let outcome = self.fatal(TT_EXPRESSION_TOO_COMPLEX, pc, decoded, pre);
                 return Ok(self.pack(outcome));
             }
+            self.last_tag = tag;
+            self.last_defining = matches!(
+                ins.op,
+                Exec::Const { .. } | Exec::Cload { .. } | Exec::Tuple { .. }
+                    | Exec::Field { .. } | Exec::Arith { .. } | Exec::Cmp { .. }
+                    | Exec::Obs { .. } | Exec::ArrNew { .. } | Exec::ArrSet { .. }
+                    | Exec::ArrBatch { .. } | Exec::ArrLen { .. } | Exec::ArrGet { .. }
+                    | Exec::ArrRoot { .. } | Exec::TblNew { .. } | Exec::TblSet { .. }
+                    | Exec::TblBatch { .. } | Exec::TblLen { .. } | Exec::TblGet { .. }
+                    | Exec::TblAt { .. } | Exec::TblRoot { .. } | Exec::Call { .. }
+                    | Exec::Bitwise { .. } | Exec::Hash { .. }
+            );
+            self.last_sid = if self.last_defining {
+                cur_sids[blk][idx].unwrap_or(0)
+            } else {
+                0
+            };
             let transfer =
                 match {
                     self.step_receipt_ids.clear();
@@ -1237,10 +1287,22 @@ impl<'a> Machine<'a> {
                     Ok(t) => t,
                     Err(f) => {
                         // the raised type names the declared rejection surface
+                        self.fatal_reason = Some(f.reason);
                         let outcome = self.fatal(f.ttype, pc, decoded, pre);
                         return Ok(self.pack(outcome));
                     }
                 };
+            let out_summary = if self.last_defining {
+                if self.last_tag == crate::insn::OP_CALL {
+                    "call".to_string()
+                } else if let Some(c) = self.container_at(self.last_sid) {
+                    format!("container(subtype={},len={},cap={})", c.subtype, c.len(), c.cap_bnd)
+                } else {
+                    format!("{}", self.ref_int(self.last_sid))
+                }
+            } else {
+                "none".to_string()
+            };
             let transfer = transfer.unwrap_or(Transfer::Fall);
             if !self.escrow_open {
                 // §3.3: the reserve is opened once, by the execution's
@@ -1270,18 +1332,33 @@ impl<'a> Machine<'a> {
                     self.acc.refunded += refund;
                 }
                 let post = self.state_root(pc);
+                let rids = std::mem::take(&mut self.step_receipt_ids);
                 self.records.push(Rec {
                     pc,
                     decoded,
-                    io_ids,
-                    pre,
-                    post,
+                    io_ids: io_ids.clone(),
+                    pre: pre.clone(),
+                    post: post.clone(),
                     charged: post_charge,
                     refunded: refund,
                     step: self.step,
                     clock: self.clock,
-                    events,
-                    receipt_ids: std::mem::take(&mut self.step_receipt_ids),
+                    events: events.clone(),
+                    receipt_ids: rids.clone(),
+                });
+                self.trace.push(TraceEntry {
+                    step: self.step,
+                    prog,
+                    pc,
+                    tag: self.last_tag,
+                    io_ids: io_ids.clone(),
+                    out: out_summary.clone(),
+                    charged: post_charge,
+                    refunded: refund,
+                    events: events.clone(),
+                    receipt_ids: rids,
+                    pre: pre.clone(),
+                    post: post.clone(),
                 });
                 self.boundaries.push((self.step, self.acc));
                 return Ok(self.pack(outcome));
@@ -1289,18 +1366,33 @@ impl<'a> Machine<'a> {
             // successful completion of the fallback block (its terminator fired)
             self.consume_pending_miss(blk, idx, &mut events);
             let post = self.state_root(pc);
+            let rids = std::mem::take(&mut self.step_receipt_ids);
             self.records.push(Rec {
                 pc,
                 decoded,
-                io_ids,
-                pre,
+                io_ids: io_ids.clone(),
+                pre: pre.clone(),
                 post: post.clone(),
                 charged: post_charge,
                 refunded: 0,
                 step: self.step,
                 clock: self.clock,
-                events,
-                receipt_ids: std::mem::take(&mut self.step_receipt_ids),
+                events: events.clone(),
+                receipt_ids: rids.clone(),
+            });
+            self.trace.push(TraceEntry {
+                step: self.step,
+                prog,
+                pc,
+                tag: self.last_tag,
+                io_ids: io_ids.clone(),
+                out: out_summary.clone(),
+                charged: post_charge,
+                refunded: 0,
+                events: events.clone(),
+                receipt_ids: rids,
+                pre: pre.clone(),
+                post: post.clone(),
             });
             self.boundaries.push((self.step, self.acc));
             pre = post;
@@ -1323,6 +1415,9 @@ impl<'a> Machine<'a> {
                             Exec::Ret { refs } => refs.first().map(|r| self.ref_int(*r)).unwrap_or(0),
                             _ => 0,
                         };
+                        // Restore the suspended caller's instance context
+                        // before binding the returned value into ret_sid.
+                        self.current = f.saved_current;
                         if v <= f.ret_bound {
                             self.mint(f.ret_sid, Value::int(v));
                         }
@@ -1372,14 +1467,14 @@ impl<'a> Machine<'a> {
         io_ids: &mut Vec<Vec<u8>>,
         sids: &[Vec<Option<u64>>],
     ) -> Result<Option<Transfer>, FatalErr> {
-        let etc = || FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX };
+        let etc = || FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: "EXPRESSION_TOO_COMPLEX" };
         match op {
             Exec::Const { imm, bound } => {
                 let sid = sids[pc.0 as usize][pc.1 as usize].unwrap();
                 match value_as_i128(imm, "immediate") {
                     Ok(v) => {
                         if v > *bound {
-                            return Err(etc());
+                            return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: "val > bound" });
                         }
                         self.mint(sid, Value::int(v));
                     }
@@ -1393,7 +1488,7 @@ impl<'a> Machine<'a> {
                         match imm {
                             Value::Zoom(_, z) => {
                                 if *z > *bound {
-                                    return Err(etc());
+                                    return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: "val > bound" });
                                 }
                             }
                             Value::Tuple(_) => {}
@@ -1478,7 +1573,7 @@ impl<'a> Machine<'a> {
                     // domain error; the quotient truncates toward zero
                     let y = self.ref_int(*b);
                     if y == 0 {
-                        return Err(FatalErr { ttype: TT_STATUS_DOMAIN_ERROR });
+                        return Err(FatalErr { ttype: TT_STATUS_DOMAIN_ERROR, reason: "DIV by zero" });
                     }
                     let x = self.ref_int(*a);
                     let q = x / y;
@@ -1493,7 +1588,7 @@ impl<'a> Machine<'a> {
                     // domain error; the committed remainder is non-negative
                     let y = self.ref_int(*b);
                     if y == 0 {
-                        return Err(FatalErr { ttype: TT_STATUS_DOMAIN_ERROR });
+                        return Err(FatalErr { ttype: TT_STATUS_DOMAIN_ERROR, reason: "MOD by zero" });
                     }
                     let x = self.ref_int(*a);
                     let r = (x % y).abs();
@@ -1630,21 +1725,21 @@ impl<'a> Machine<'a> {
             }
             Exec::ArrNew { cap, elem } => {
                 let c = containers::Container::new(containers::ARRAY_RRB16, *cap, *elem)
-                    .map_err(|_| FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX })?;
+                    .map_err(|_| FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: "EXPRESSION_TOO_COMPLEX" })?;
                 self.put_container(Self::sid_for(op, pc, sids), c);
                 Ok(None)
             }
             Exec::TblNew { cap, elem } => {
                 let c = containers::Container::new(containers::TABLE_MBTREE16, *cap, *elem)
-                    .map_err(|_| FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX })?;
+                    .map_err(|_| FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: "EXPRESSION_TOO_COMPLEX" })?;
                 self.put_container(Self::sid_for(op, pc, sids), c);
                 Ok(None)
             }
             Exec::ArrLen { a, bound } | Exec::TblLen { a, bound } => {
                 let c = self.container_at(*a).cloned()
-                    .ok_or(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX })?;
+                    .ok_or(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: "EXPRESSION_TOO_COMPLEX" })?;
                 if c.len() as i128 > *bound {
-                    return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX });
+                    return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: "EXPRESSION_TOO_COMPLEX" });
                 }
                 let sid = Self::sid_for(op, pc, sids);
                 self.mint(sid, Value::int(c.len() as i128));
@@ -1653,10 +1748,10 @@ impl<'a> Machine<'a> {
             Exec::ArrGet { a, idx, bound } => {
                 let i = self.ref_int(*idx);
                 let c = self.container_at(*a).cloned()
-                    .ok_or(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX })?;
-                let v = c.get_index(i).map_err(|_| FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX })?;
+                    .ok_or(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: "EXPRESSION_TOO_COMPLEX" })?;
+                let v = c.get_index(i).map_err(|_| FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: "ARR_GET index out of bounds" })?;
                 if v > *bound {
-                    return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX });
+                    return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: "val > bound" });
                 }
                 let sid = Self::sid_for(op, pc, sids);
                 self.mint(sid, Value::int(v));
@@ -1665,10 +1760,10 @@ impl<'a> Machine<'a> {
             Exec::TblAt { a, rank, kbound: _, vbound } => {
                 let r = self.ref_int(*rank);
                 let c = self.container_at(*a).cloned()
-                    .ok_or(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX })?;
-                let (_, v) = c.at(r).map_err(|_| FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX })?;
+                    .ok_or(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: "EXPRESSION_TOO_COMPLEX" })?;
+                let (_, v) = c.at(r).map_err(|_| FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: "EXPRESSION_TOO_COMPLEX" })?;
                 if v > *vbound {
-                    return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX });
+                    return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: "EXPRESSION_TOO_COMPLEX" });
                 }
                 let sid = Self::sid_for(op, pc, sids);
                 self.mint(sid, Value::int(v));
@@ -1678,13 +1773,13 @@ impl<'a> Machine<'a> {
                 let i = self.ref_int(*idx);
                 let v = self.ref_int(*val);
                 let c = self.container_at(*a).cloned()
-                    .ok_or(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX })?;
+                    .ok_or(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: "EXPRESSION_TOO_COMPLEX" })?;
                 let next = if matches!(op, Exec::ArrSet { .. }) {
                     c.set_index(i, v)
                 } else {
                     c.set_key(i as u64, v)
                 }
-                .map_err(|_| FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX })?;
+                .map_err(|_| FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: "EXPRESSION_TOO_COMPLEX" })?;
                 let sid = Self::sid_for(op, pc, sids);
                 self.put_container(sid, next);
                 Ok(None)
@@ -1692,10 +1787,10 @@ impl<'a> Machine<'a> {
             Exec::TblGet { a, key, fallback, bound } => {
                 let k = self.ref_int(*key) as u64;
                 let c = self.container_at(*a).cloned()
-                    .ok_or(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX })?;
+                    .ok_or(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: "EXPRESSION_TOO_COMPLEX" })?;
                 if let Some(v) = c.get_key(k) {
                     if v > *bound {
-                        return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX });
+                        return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: "EXPRESSION_TOO_COMPLEX" });
                     }
                     let sid = Self::sid_for(op, pc, sids);
                     self.mint(sid, Value::int(v));
@@ -1710,11 +1805,11 @@ impl<'a> Machine<'a> {
             }
             Exec::ArrBatch { a, batch, cnt } | Exec::TblBatch { a, batch, cnt } => {
                 let _ = (a, batch, cnt);
-                Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX })
+                Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: "EXPRESSION_TOO_COMPLEX" })
             }
             Exec::ArrRoot { a } | Exec::TblRoot { a } => {
                 let c = self.container_at(*a).cloned()
-                    .ok_or(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX })?;
+                    .ok_or(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: "EXPRESSION_TOO_COMPLEX" })?;
                 let d = c.root();
                 let mut fields = Vec::new();
                 for w in d {
@@ -1727,11 +1822,11 @@ impl<'a> Machine<'a> {
             Exec::Call { callee, argc, args, retc: _, rets } => {
                 let depth = self.frames.len() as u64;
                 if depth >= 8 || *callee as usize >= self.callee_blocks.len() {
-                    return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX });
+                    return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: "EXPRESSION_TOO_COMPLEX" });
                 }
                 let cid = *callee as usize;
                 if *argc > 64 {
-                    return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX });
+                    return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: "EXPRESSION_TOO_COMPLEX" });
                 }
                 let reserve = self.callee_bh[cid] + 6; // + charge(OP_RET)
                 let parent_root = self.stack_root.clone();
@@ -1742,8 +1837,12 @@ impl<'a> Machine<'a> {
                 self.stack_root = crate::sha256::sha256(&pre).to_vec();
                 // The sub-budget is transition-local: it is not added to the
                 // outer escrow; only its residue is refunded at OP_RET.
-                for (i, a) in args.iter().enumerate() {
-                    let v = self.ref_int(*a);
+                // Read every argument from the caller's instance context
+                // before replacing it; callee ids 0..argc-1 may collide with
+                // live caller sids (docs/qnir_calls.md §8.2).
+                let arg_values: Vec<i128> = args.iter().map(|a| self.ref_int(*a)).collect();
+                let saved_current = std::mem::take(&mut self.current);
+                for (i, v) in arg_values.into_iter().enumerate() {
                     self.mint(i as u64, Value::int(v)); // callee block-argument ids 0..argc-1
                 }
                 let ret_sid = Self::sid_for(op, pc, sids);
@@ -1757,6 +1856,7 @@ impl<'a> Machine<'a> {
                     reserve,
                     charged_at_call: self.acc.charged,
                     parent_root,
+                    saved_current,
                 });
                 Ok(Some(Transfer::Call {
                     callee: cid,
@@ -1767,20 +1867,20 @@ impl<'a> Machine<'a> {
             }
             Exec::Ret { .. } => {
                 if self.frames.is_empty() {
-                    return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX });
+                    return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: "EXPRESSION_TOO_COMPLEX" });
                 }
                 Ok(Some(Transfer::Ret))
             }
             Exec::Bitwise { tag, a, b, w } => {
                 // §9.2: closed width set, non-negative operands < 2^w.
                 if ![8u64, 16, 32, 64].contains(w) {
-                    return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX });
+                    return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: "EXPRESSION_TOO_COMPLEX" });
                 }
                 let x = self.ref_int(*a);
                 let y = self.ref_int(*b);
                 let mask = if *w == 64 { u64::MAX } else { (1u64 << *w) - 1 };
                 if x < 0 || y < 0 || x as u128 > mask as u128 || y as u128 > mask as u128 {
-                    return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX });
+                    return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: "EXPRESSION_TOO_COMPLEX" });
                 }
                 let (x, y) = (x as u64, y as u64);
                 let r = match *tag {
@@ -1788,11 +1888,11 @@ impl<'a> Machine<'a> {
                     33 => x | y,
                     34 => x ^ y,
                     35 => {
-                        if y >= *w { return Err(etc()); }
+                        if y >= *w { return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: "BSHL shift >= w" }); }
                         x.checked_shl(y as u32).unwrap_or(0) & mask
                     }
                     36 => {
-                        if y >= *w { return Err(etc()); }
+                        if y >= *w { return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: "BSHR shift >= w" }); }
                         x.checked_shr(y as u32).unwrap_or(0)
                     }
                     _ => unreachable!(),
@@ -1828,7 +1928,7 @@ impl<'a> Machine<'a> {
             let site = (pc.0, pc.1, slot);
             let n = *self.traversals.get(&site).unwrap_or(&0);
             if n + 1 > self.profile.trip_ceiling as u64 {
-                return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX });
+                return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: "trip ceiling exceeded" });
             }
         }
         Ok(())
@@ -1922,18 +2022,33 @@ impl<'a> Machine<'a> {
             events.push((3, tid(pt)));
         }
         let post = self.state_root(pc);
+        let rids = Vec::new();
         self.records.push(Rec {
             pc,
             decoded,
             io_ids: Vec::new(),
-            pre,
-            post,
+            pre: pre.clone(),
+            post: post.clone(),
             charged: 0,
             refunded: refund,
             step: self.step,
             clock: self.clock,
-            events,
-            receipt_ids: Vec::new(),
+            events: events.clone(),
+            receipt_ids: rids.clone(),
+        });
+        self.trace.push(TraceEntry {
+            step: self.step,
+            prog: 0,
+            pc,
+            tag: self.last_tag,
+            io_ids: Vec::new(),
+            out: "fatal".to_string(),
+            charged: 0,
+            refunded: refund,
+            events: events.clone(),
+            receipt_ids: rids,
+            pre: pre.clone(),
+            post: post.clone(),
         });
         self.boundaries.push((self.step, self.acc));
         outcome
@@ -2008,6 +2123,8 @@ impl<'a> Machine<'a> {
         RunOutcome {
             outcome,
             records: self.records,
+            trace: self.trace,
+            cause: self.fatal_reason.unwrap_or("NONE").to_string(),
             boundaries: self.boundaries,
             per_class: self.per_class,
             acc: self.acc,

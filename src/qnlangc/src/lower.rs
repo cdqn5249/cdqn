@@ -127,6 +127,44 @@ fn cap_of(ty: &str) -> Option<u64> {
     ty[i + 4..].split(')').next()?.parse::<u64>().ok()
 }
 
+/// Split `Q(array)<T, cap(N)>` into the element qtype and declared capacity.
+/// Nested `<...>` is balanced; only the last top-level comma separates the
+/// `cap(N)` clause.
+fn array_parts(ty: &str) -> Option<(String, u64)> {
+    let rest = ty.trim().strip_prefix("Q(array)<")?;
+    let mut depth = 0i32;
+    let mut last_comma: Option<usize> = None;
+    let mut end: Option<usize> = None;
+    for (i, c) in rest.char_indices() {
+        match c {
+            '<' => depth += 1,
+            '>' => {
+                if depth == 0 {
+                    end = Some(i);
+                    break;
+                }
+                depth -= 1;
+            }
+            ',' if depth == 0 => last_comma = Some(i),
+            _ => {}
+        }
+    }
+    let end = end?;
+    let comma = last_comma?;
+    if comma >= end {
+        return None;
+    }
+    let elem = rest[..comma].trim().to_string();
+    let cap = rest[comma + 1..end]
+        .trim()
+        .strip_prefix("cap(")?
+        .strip_suffix(')')?
+        .trim()
+        .parse::<u64>()
+        .ok()?;
+    Some((elem, cap))
+}
+
 struct Normalized {
     bypass: HashMap<NodeId, NodeId>,
     commutative_sorted: HashMap<NodeId, (NodeId, NodeId)>,
@@ -166,17 +204,26 @@ struct Erased {
     bounds: HashMap<String, u64>,
     caps: HashMap<String, u64>,
     blankets: HashMap<String, u64>,
+    /// Raw `Q(type)` definitions, used only to resolve array element/cap types.
+    type_defs: HashMap<String, String>,
     /// (declaration name, span, amount) for top-declaration budgets only.
     budgets: Vec<(String, Span, u64)>,
 }
 
 fn erase_domains(p: &Program) -> Erased {
-    let mut e = Erased { bounds: HashMap::new(), caps: HashMap::new(), blankets: HashMap::new(), budgets: Vec::new() };
+    let mut e = Erased {
+        bounds: HashMap::new(),
+        caps: HashMap::new(),
+        blankets: HashMap::new(),
+        type_defs: HashMap::new(),
+        budgets: Vec::new(),
+    };
     for t in &p.tops {
         match &t.kind {
             TopKind::Type { name, ty } => {
                 if let Some(h) = bound_hi(ty) { e.bounds.insert(name.clone(), h); }
                 if let Some(c) = cap_of(ty) { e.caps.insert(name.clone(), c); }
+                e.type_defs.insert(name.clone(), ty.clone());
             }
             TopKind::Blanket { name, params } => {
                 let h = params.first().and_then(|(_, ty)| bound_hi(ty)).unwrap_or(255);
@@ -209,6 +256,8 @@ struct Emitter<'a> {
     op_tags: Vec<u64>,
     opcodes: usize,
     refs: HashMap<String, u64>,
+    /// Declared qtype of each bound name (used only by array read/update rows).
+    types: HashMap<String, String>,
     next_id: u64,
     callee_ids: HashMap<String, u64>,
     store_idx: HashMap<String, u64>,
@@ -241,6 +290,29 @@ impl<'a> Emitter<'a> {
         self.next_id += 1;
         id
     }
+    /// Emit one core op whose result is a boolean in {0,1}, bounded by 1 U.
+    fn emit_bool_arith(&mut self, tag: u64, a: u64, b: u64) -> u64 {
+        let mut ops = vec![a, b];
+        ops.extend_from_slice(&bnd(1));
+        self.emit(tag, &ops)
+    }
+    fn emit_bool_const(&mut self, v: i64) -> u64 {
+        let mut ops = int_val(v);
+        ops.extend_from_slice(&bnd(1));
+        self.emit(OP_CONST, &ops)
+    }
+    fn emit_bool_sub_const(&mut self, a: u64, v: i64) -> u64 {
+        let c = self.emit_bool_const(v);
+        self.emit_bool_arith(6, a, c)
+    }
+    /// Raw CMP sign: -1 if a < b, 0 if equal, +1 if a > b.
+    fn emit_signed_cmp(&mut self, a: u64, b: u64) -> u64 {
+        let mut ops = vec![a, b];
+        ops.extend_from_slice(&int_pos(0));
+        ops.extend_from_slice(&int_pos(1));
+        self.emit(OP_CMP, &ops)
+    }
+
     fn charge_now(&self) -> u64 {
         self.op_tags.iter().zip(&self.hash_bnds).map(|(t, b)| charge_at(*t, *b)).sum()
     }
@@ -248,6 +320,49 @@ impl<'a> Emitter<'a> {
         let mut x = id;
         while let Some(&y) = self.norm.bypass.get(&x) { x = y; }
         x
+    }
+
+    fn bind_ref(&mut self, name: String, ty: Option<&str>, r: u64) {
+        self.refs.insert(name.clone(), r);
+        if let Some(t) = ty {
+            self.types.insert(name, t.to_string());
+        }
+    }
+
+    fn resolve_ty(&self, ty: &str) -> String {
+        let mut cur = ty.trim().to_string();
+        for _ in 0..32 {
+            match self.erased.type_defs.get(&cur) {
+                Some(next) if next.trim() != cur => cur = next.trim().to_string(),
+                _ => break,
+            }
+        }
+        cur
+    }
+
+    /// Declared `(elem, cap(N))` of an array-valued expression: a bound
+    /// identifier's qtype, or the explicit generic args of an `arr_new` ctor.
+    fn array_parts_of(&self, id: NodeId) -> Option<(String, u64)> {
+        match &self.p.node(id).kind {
+            NodeKind::Ident(s) => array_parts(&self.resolve_ty(self.types.get(s)?)),
+            NodeKind::Ctor { name, args } if name == "arr_new" => {
+                let elem = args.split('|').next()?.trim().to_string();
+                Some((elem, cap_of(args)?))
+            }
+            _ => None,
+        }
+    }
+
+    /// Declared `cap(N)` of an array-valued expression.
+    fn array_cap_of(&self, id: NodeId) -> Option<u64> {
+        self.array_parts_of(id).map(|(_, c)| c)
+    }
+
+    /// Declared `elem_bnd(T)` of an array-valued expression.
+    fn array_elem_hi(&self, id: NodeId) -> Option<u64> {
+        let (elem, _) = self.array_parts_of(id)?;
+        let elem = self.resolve_ty(&elem);
+        bound_hi(&elem).or_else(|| self.erased.bounds.get(&elem).copied())
     }
 
     fn value(&mut self, id: NodeId, declared_ty: Option<&str>) -> Option<u64> {
@@ -291,16 +406,44 @@ impl<'a> Emitter<'a> {
                     }
                 };
                 let (l, r) = self.norm.commutative_sorted.get(&id).copied().unwrap_or((*lhs, *rhs));
+                if matches!(op.as_str(), "=" | "!=" | "~=" | "<" | "<=" | ">" | ">=") {
+                    // OP_CMP yields a sign in {-1,0,+1}. Fold it into an exact
+                    // boolean {0,1}; every emitted op carries bnd(1) so QnIR's
+                    // bound checks admit the intermediate products.
+                    let a = self.value(l, declared_ty)?;
+                    let b = self.value(r, declared_ty)?;
+                    let s = self.emit_signed_cmp(a, b);
+                    return Some(match op.as_str() {
+                        "!=" => self.emit_bool_arith(OP_MUL, s, s),
+                        "=" | "~=" => {
+                            let sq = self.emit_bool_arith(OP_MUL, s, s);
+                            self.emit_bool_sub_const(sq, 1)
+                        }
+                        ">=" => {
+                            let m1 = self.emit_bool_const(-1);
+                            self.emit_signed_cmp(s, m1)
+                        }
+                        "<" => {
+                            let m1 = self.emit_bool_const(-1);
+                            let ge = self.emit_signed_cmp(s, m1);
+                            self.emit_bool_sub_const(ge, 1)
+                        }
+                        "<=" => {
+                            let one = self.emit_bool_const(1);
+                            self.emit_signed_cmp(one, s)
+                        }
+                        ">" => {
+                            let one = self.emit_bool_const(1);
+                            let le = self.emit_signed_cmp(one, s);
+                            self.emit_bool_sub_const(le, 1)
+                        }
+                        _ => unreachable!(),
+                    });
+                }
                 let a = self.value(l, declared_ty)?;
                 let b = self.value(r, declared_ty)?;
                 let mut ops = vec![a, b];
-                if tag == OP_CMP {
-                    // §2.6 CMP = ref, ref, rng (two bound value encodings).
-                    ops.extend_from_slice(&int_pos(0));
-                    ops.extend_from_slice(&int_pos(1));
-                } else {
-                    ops.extend_from_slice(&bnd(hi));
-                }
+                ops.extend_from_slice(&bnd(hi));
                 Some(self.emit(tag, &ops))
             }
             NodeKind::Tuple(v) => {
@@ -342,10 +485,14 @@ impl<'a> Emitter<'a> {
                             return Some(self.emit(OP_CONST, &ops));
                         }
                         if let Some(&cid) = self.callee_ids.get(&fname) {
-                            // OP_CALL: tag, callee_id, argc, arg refs, retc, bnd, ext.
-                            let mut ops = vec![cid, 1u64];
-                            let arg = self.value(rest[0], None)?;
-                            ops.push(arg);
+                            // §8.2: OP_CALL = tag, callee_id, argc, argc×ref,
+                            // retc, retc×bnd, ext. All declared arguments are
+                            // encoded; `rest[0]` alone silently truncated
+                            // multi-argument patterns (T53 blocker).
+                            let mut ops = vec![cid, rest.len() as u64];
+                            for a in &rest {
+                                ops.push(self.value(*a, None)?);
+                            }
                             ops.push(1u64); // retc
                             ops.extend_from_slice(&bnd(hi));
                             if !self.in_callee {
@@ -400,6 +547,30 @@ impl<'a> Emitter<'a> {
                     let mut ops = vec![a, b];
                     ops.extend_from_slice(&bnd(hi));
                     return Some(self.emit(OP_MUL, &ops));
+                }
+                if name == "arr_len" && args.len() == 1 {
+                    // §7.1: ARR_LEN, ref(arr), bnd(len <= N), ext = 0; 4 U.
+                    let cap = self.array_cap_of(args[0]).unwrap_or(u64::MAX);
+                    let a = self.value(args[0], None)?;
+                    let mut ops = vec![a];
+                    ops.extend_from_slice(&bnd(cap));
+                    return Some(self.emit(OP_ARR_LEN, &ops));
+                }
+                if name == "arr_get" && args.len() == 2 {
+                    // §7.1: ARR_GET, ref(arr), ref(idx), bnd(val <= elem_bnd(T)); 8 U.
+                    let elem_hi = self.array_elem_hi(args[0]).unwrap_or(u64::MAX);
+                    let a = self.value(args[0], None)?;
+                    let i = self.value(args[1], None)?;
+                    let mut ops = vec![a, i];
+                    ops.extend_from_slice(&bnd(elem_hi));
+                    return Some(self.emit(OP_ARR_GET, &ops));
+                }
+                if name == "arr_set" && args.len() == 3 {
+                    // §7.1: ARR_SET, ref(arr), ref(idx), ref(v), ext = 0; 10 U.
+                    let a = self.value(args[0], None)?;
+                    let i = self.value(args[1], None)?;
+                    let v = self.value(args[2], None)?;
+                    return Some(self.emit(OP_ARR_SET, &[a, i, v]));
                 }
                 if name == "store" && args.len() == 2 {
                     let cname = match &self.p.node(args[0]).kind {
@@ -510,24 +681,86 @@ impl<'a> Emitter<'a> {
                 lops.extend_from_slice(&bnd(hi));
                 let len = self.emit(OP_ARR_LEN, &lops);
                 let _ = len;
+                // ARR_GET's bound is `val <= elem_bnd(T)`, not the fold range
+                // ceiling. Fall back to `hi` only when the element bound is
+                // unavailable (e.g. a tuple/variant element such as §6.4's
+                // `Pair`), preserving the existing worked-example lowering.
+                let elem_hi = self.array_elem_hi(*seq).unwrap_or(hi);
                 for k in lo..hi {
                     let mut iops = int_pos(k);
                     iops.extend_from_slice(&bnd(hi));
                     let ir = self.emit(OP_CONST, &iops);
                     let mut gops = vec![arr, ir];
-                    gops.extend_from_slice(&bnd(hi));
+                    gops.extend_from_slice(&bnd(elem_hi));
                     let val = self.emit(OP_ARR_GET, &gops);
-                    // Bind declared fold variables, then lower the body tail.
+                    // Local SSA map per unrolled iteration: fold binders and
+                    // any body `Bind`s are visible only in this iteration,
+                    // while `acc` is threaded explicitly into the next one.
+                    let saved_refs = self.refs.clone();
+                    let saved_types = self.types.clone();
                     if binders.len() >= 2 {
                         self.refs.insert(binders[0].clone(), acc);
                         self.refs.insert(binders[1].clone(), ir);
                     }
-                    let tail = match &self.p.node(*body).kind {
-                        NodeKind::Block { tail: Some(t), .. } => Some(*t),
-                        _ => None,
-                    };
-                    if let Some(t) = tail { acc = self.value(t, declared_ty).unwrap_or(val); }
-                    let _ = val;
+                    let mut next_acc: Option<u64> = None;
+                    let mut bad_stmt: Option<(Span, String)> = None;
+                    match &self.p.node(*body).kind {
+                        NodeKind::Block { stmts, tail } => {
+                            for s in stmts {
+                                match &self.p.node(*s).kind {
+                                    NodeKind::Bind { target, ty, value } => {
+                                        match self.value(*value, ty.as_deref()) {
+                                            Some(r) => self.bind_ref(target.clone(), ty.as_deref(), r),
+                                            None => {
+                                                bad_stmt = Some((
+                                                    self.p.node(*s).span,
+                                                    target.clone(),
+                                                ));
+                                                break;
+                                            }
+                                        }
+                                    }
+                                    NodeKind::Call { name, .. } if name == "drop" => {
+                                        // Affine terminal of a body-local
+                                        // container: identity in R11'.
+                                        let _ = self.value(*s, None);
+                                    }
+                                    other => {
+                                        let nm = match other {
+                                            NodeKind::Call { name, .. } => name.clone(),
+                                            NodeKind::Fold { .. } => "fold".into(),
+                                            NodeKind::Loop { .. } => "loop".into(),
+                                            NodeKind::Load { .. } => "load".into(),
+                                            NodeKind::Emit(_) => "emit".into(),
+                                            _ => "statement".into(),
+                                        };
+                                        bad_stmt = Some((self.p.node(*s).span, nm));
+                                        break;
+                                    }
+                                }
+                            }
+                            if bad_stmt.is_none() {
+                                if let Some(t) = tail {
+                                    next_acc = self.value(*t, declared_ty);
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                    self.refs = saved_refs;
+                    self.types = saved_types;
+                    if let Some((sp, nm)) = bad_stmt {
+                        self.diags.push(diag(
+                            "E_LOWERING_AMBIGUOUS",
+                            sp,
+                            "unsupported non-total statement in Q(fold) body",
+                            "only Bind statements and a tail expression",
+                            &nm,
+                            "move side effects out of the fold body",
+                        ));
+                        return None;
+                    }
+                    acc = next_acc.unwrap_or(val);
                 }
                 Some(acc)
             }
@@ -546,7 +779,9 @@ impl<'a> Emitter<'a> {
                         NodeKind::Block { stmts, tail } => {
                             for s in stmts {
                                 if let NodeKind::Bind { target: t2, ty, value } = &self.p.node(*s).kind {
-                                    if let Some(r) = self.value(*value, ty.as_deref()) { self.refs.insert(t2.clone(), r); }
+                                    if let Some(r) = self.value(*value, ty.as_deref()) {
+                                        self.bind_ref(t2.clone(), ty.as_deref(), r);
+                                    }
                                 } else { let _ = self.value(*s, None); }
                             }
                             match tail { Some(t2) => self.value(*t2, declared_ty), None => Some(hit) }
@@ -576,7 +811,7 @@ impl<'a> Emitter<'a> {
                             for s in stmts {
                                 if let NodeKind::Bind { target, ty, value } = &self.p.node(*s).kind {
                                     if let Some(r) = self.value(*value, ty.as_deref()) {
-                                        self.refs.insert(target.clone(), r);
+                                        self.bind_ref(target.clone(), ty.as_deref(), r);
                                     }
                                 } else {
                                     let _ = self.value(*s, None);
@@ -606,7 +841,9 @@ impl<'a> Emitter<'a> {
                         NodeKind::Block { stmts, tail } => {
                             for &s in stmts {
                                 if let NodeKind::Bind { target, ty, value } = &this.p.node(s).kind {
-                                    if let Some(r)=this.value(*value,ty.as_deref()) { this.refs.insert(target.clone(),r); }
+                                    if let Some(r)=this.value(*value,ty.as_deref()) {
+                                        this.bind_ref(target.clone(), ty.as_deref(), r);
+                                    }
                                 } else { let _=this.value(s,None); }
                             }
                             match tail { Some(t)=>this.value(*t,declared_ty), None=>None }
@@ -803,7 +1040,7 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
     }
     let mut em = Emitter {
         p, norm: &norm, erased: erased.clone(), words: Vec::new(), op_tags: Vec::new(),
-        opcodes: 0, refs: HashMap::new(), next_id: 0, callee_ids, store_idx: HashMap::new(),
+        opcodes: 0, refs: HashMap::new(), types: HashMap::new(), next_id: 0, callee_ids, store_idx: HashMap::new(),
         next_store_idx: 0, call_targets: Vec::new(), hash_bnds: Vec::new(), bootstrap,
         in_callee: false, segments: Vec::new(), diags: Vec::new(),
     };
@@ -840,6 +1077,7 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
     let mut callees: Vec<Cbor> = Vec::new();
     let mut callee_interiors: Vec<u64> = Vec::new();
     let mut direct: Vec<Vec<usize>> = Vec::new();
+    let mut max_callee_next = 0u64;
     let call_names: Vec<String> = ordered.iter().filter_map(|t| callee_name(t)).collect();
     for t in &ordered {
         let t: &TopDecl = *t;
@@ -859,25 +1097,33 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
             // Static value ids in a callee are dense in its own space (§8.2).
             let saved_next = em.next_id;
             let saved_refs = std::mem::take(&mut em.refs);
+            let saved_types = std::mem::take(&mut em.types);
             em.next_id = 0;
             for (n, ty) in &params {
                 if let Some(h) = bound_hi(ty) { em.erased.bounds.insert(n.clone(), h); }
                 let id = em.next_id;
                 em.next_id += 1;
-                em.refs.insert(n.clone(), id);
+                em.bind_ref(n.clone(), Some(ty), id);
             }
             let start = em.charge_now();
+            let mut ret_ref = 0u64;
             if let NodeKind::Block { stmts, tail, .. } = &em.p.node(b).kind {
                 for &s in stmts {
                     if let NodeKind::Bind { target, ty, value } = &em.p.node(s).kind {
-                        if let Some(r) = em.value(*value, ty.as_deref()) { em.refs.insert(target.clone(), r); }
+                        if let Some(r) = em.value(*value, ty.as_deref()) {
+                            em.bind_ref(target.clone(), ty.as_deref(), r);
+                        }
                     } else { let _ = em.value(s, None); }
                 }
-                if let Some(t) = tail { let _ = em.value(*t, None); }
+                if let Some(t) = tail {
+                    // OP_RET must name the callee's computed tail value, not
+                    // a hard-coded parameter 0 (T53 blocker (a)).
+                    ret_ref = em.value(*t, None).unwrap_or(0);
+                }
             }
             let interior = em.charge_now() - start;
             em.segments.push((name.clone(), interior));
-            em.push(insn(OP_RET, &[1u64, 0u64]));
+            em.push(insn(OP_RET, &[1u64, ret_ref]));
             let callee_words = std::mem::replace(&mut em.words, entry_words);
             let callee_tags = std::mem::replace(&mut em.op_tags, entry_tags);
             // §8.4: the callee's DP bound already includes its fallback
@@ -888,8 +1134,10 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
             let mut called: Vec<usize> = Vec::new();
             if let Some(b) = callee_body(t) { collect_calls(p, b, &call_names, &mut called); }
             direct.push(called);
+            max_callee_next = max_callee_next.max(em.next_id);
             em.next_id = saved_next;
             em.refs = saved_refs;
+            em.types = saved_types;
             em.in_callee = false;
             let arg_bnds: Vec<u64> = params.iter()
                 .flat_map(|(_, ty)| bnd(bound_hi(ty).unwrap_or(u64::MAX))).collect();
@@ -908,6 +1156,33 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
         }
     }
 
+    // T54: QnIR allocates value ids from one flat counter across frames: the
+    // entry stream starts after the callee-table length, while each callee
+    // starts after its own arity. Without reservation, a callee's internal
+    // ids can overwrite live entry values (observed as EXPRESSION_TOO_COMPLEX
+    // when a call result feeds Q(arr_set)). Reserve unused callee-table slots
+    // so every live entry id is strictly above every callee-internal id.
+    // Unused slots are never called and add no charge or B_hat contribution.
+    let real_callees = callees.len();
+    let padding = if real_callees == 0 {
+        0
+    } else {
+        max_callee_next.saturating_sub(real_callees as u64).saturating_add(1)
+    };
+    for i in 0..padding {
+        let idx = real_callees as u64 + i;
+        let cblock = vec![0u64, 0u64, 1u64, OP_RET, 1u64, 0u64, 0u64];
+        callees.push(Cbor::Array(vec![
+            Cbor::UInt(idx),
+            Cbor::Bytes(Vec::new()),
+            Cbor::Bytes(words_to_bytes(&bnd(1))),
+            Cbor::Bytes(words_to_bytes(&cblock)),
+        ]));
+        callee_interiors.push(0);
+        direct.push(Vec::new());
+    }
+    em.next_id += padding;
+
     // Entry block: top-level statements.
     let start = em.charge_now();
     for t in &p.tops {
@@ -915,7 +1190,9 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
             if !name.starts_with("$stmt") { continue; }
             match &em.p.node(*body).kind {
                 NodeKind::Bind { target, ty, value } => {
-                    if let Some(r) = em.value(*value, ty.as_deref()) { em.refs.insert(target.clone(), r); }
+                    if let Some(r) = em.value(*value, ty.as_deref()) {
+                        em.bind_ref(target.clone(), ty.as_deref(), r);
+                    }
                 }
                 _ => { let _ = em.value(*body, None); }
             }
@@ -995,7 +1272,7 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
     let digest = cbor.as_ref().map(|c| sha256::hex16(&sha256::sha256(c))).unwrap_or_default();
     LowerResult {
         ok, cbor, sha256: digest, bytes, words, opcodes: em.opcodes, blocks: 1,
-        callees: callees.len(), ext_records: 0, b_hat: Some(b_hat),
+        callees: real_callees, ext_records: 0, b_hat: Some(b_hat),
         budgets: erased.budgets.iter().map(|(n, _, v)| (n.clone(), *v)).collect(),
         budget_checks,
         diagnostics: em.diags,

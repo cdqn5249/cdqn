@@ -6,11 +6,11 @@ use std::path::PathBuf;
 use std::process::Command;
 
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
-const PIN_TYPES: &str = "50c1960df8077a81507280d851b4059bce0bf935ebcd0df18d8a78b853d56c53";
-const PIN_LEXER: &str = "95ba276aea4a1ec7589a34a53ab9196bfccde9a100a4e5fd48c0f6382b18b0d3";
-const PIN_PARSER: &str = "6b722bb908a2a012be5311b7ad5fe783d2150731ca733221a89853669c6e695e";
-const PIN_EMIT: &str = "a7da93f73e6e3a93ad6e92b9a14cb46587b409789c7e1912d9468947c549428e";
-const PIN_CBOR: &str = "d6624d2c5238ff12477a2cc476bc01f1b6c3bc98b60a182932029cc62652c75a";
+const PIN_TYPES: &str = "be1e5d8919845ffdd5d3ab80576edb6a33df05855a1b8c5218ec7c6253865b0e";
+const PIN_LEXER: &str = "172b2f86e8bd846ec3814a0d8978c5a505fd6975ff3d8d057426f51ca5aadcc7";
+const PIN_PARSER: &str = "022b8434cf2ba12d67e38c789cdec5587c322bc15125c41810a6220110748032";
+const PIN_EMIT: &str = "4d8fc5692cd7f9d26b9b90fb7a5c5d82436d9c51e2a2d9b45d2901a64f928007";
+const PIN_CBOR: &str = "52d7756d89764b1e2f4c32139f3370e9dd56ae8a7c99b945b3c7c835e4448efa";
 
 fn stage1(name: &str) -> PathBuf {
     PathBuf::from(ROOT).join("../qnlangc-stage1").join(name)

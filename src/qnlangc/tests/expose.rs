@@ -169,6 +169,6 @@ fn exact_certification_emits_identical_cbor() {
     let b2 = std::fs::read(&cert).unwrap();
     assert_eq!(b1, b2, "certification must not perturb qir-enc-4 bytes");
     assert_eq!(b1, committed, "CLI bytes must equal in-process lowering");
-    assert_eq!(b1.len(), 856);
+    assert_eq!(b1.len(), 1426);
     let _ = std::fs::remove_dir_all(&dir);
 }

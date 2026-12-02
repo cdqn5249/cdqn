@@ -1052,9 +1052,10 @@ class Rejection(Exception):
     """A typed rejection surface (§2.5): fatal, sited; every check precedes
     every mutation, so the pre-state is the configuration at raise time."""
 
-    def __init__(self, token_type):
-        super().__init__(token_type)
+    def __init__(self, token_type, reason=None):
+        super().__init__(token_type if reason is None else reason)
         self.token_type = token_type
+        self.reason = reason if reason is not None else token_type
 
 
 def tid(t):
@@ -1190,6 +1191,8 @@ class Machine:
         self.next_serial = len(env["pool"])
         self.escrow_open = False
         self.records = []
+        self.trace = []
+        self.cause = "NONE"
         self.boundaries = []
         self.per_class = {}
         self.traversals = {}        # (block, index, slot) -> traversal count
@@ -1275,6 +1278,7 @@ class Machine:
             # admission refusal (§3.4): None (no certified bound / pre-DP
             # gate exceeded) or budget below the bound — the single rejection
             # transition, zero postings; the escrow never opens
+            self.cause = "admission refused: B_hat > W_budget"
             pre = self.config_root((0, 0))
             return self.rejection("EXPRESSION_TOO_COMPLEX", (0, 0),
                                   self.decoded_at(0, 0), pre)
@@ -1290,6 +1294,7 @@ class Machine:
             self._current_prog = prog
             blk, idx = pc
             ins = blocks[blk]["instrs"][idx]
+            self._current_op = ins["op"]
             decoded = self.decoded_at(blk, idx) if prog == 0 else bytes(
                 v for w in self.callees[prog - 1][3][ins["span"][0]:ins["span"][1]]
                 for v in w.to_bytes(8, "big"))
@@ -1299,11 +1304,13 @@ class Machine:
             gateway = 0
             if self.escrow_open and self.outstanding() < c:
                 # fuel backstop (§3.4): defense in depth after admission
+                self.cause = "fuel exhausted"
                 return self.rejection("EXPRESSION_TOO_COMPLEX", pc, decoded, pre)
             try:
                 self.step_receipt_ids = []
                 transfer = self.dispatch(ins, pc, events, io_ids)
             except Rejection as r:
+                self.cause = getattr(r, "reason", r.token_type)
                 return self.rejection(r.token_type, pc, decoded, pre)
             if transfer is None:
                 transfer = ("fall", None)
@@ -1341,6 +1348,15 @@ class Machine:
                 self.final_p1 = post
                 self.emit(pc, decoded, post_charge, refund, events, io_ids,
                           pre, post)
+                self.trace.append({"step": self.step, "prog": prog,
+                                 "pc": [pc[0], pc[1]],
+                                 "tag": OP_CODE.get(ins["op"], 0),
+                                 "io_ids": [list(x) for x in io_ids],
+                                 "out": self._out_summary(ins),
+                                 "charged": post_charge, "refunded": refund,
+                                 "events": [list(e) for e in events],
+                                 "receipt_ids": list(self.step_receipt_ids),
+                                 "pre": pre, "post": post})
                 self.boundaries.append((self.step, dict(self.acc)))
                 return self.pack(outcome)
             if self.pending_miss and self.pending_miss[1] == blk and last:
@@ -1349,6 +1365,15 @@ class Machine:
                 self.pending_miss = None
             post = self.config_root(pc)
             self.emit(pc, decoded, post_charge, 0, events, io_ids, pre, post)
+            self.trace.append({"step": self.step, "prog": prog,
+                             "pc": [pc[0], pc[1]],
+                             "tag": OP_CODE.get(ins["op"], 0),
+                             "io_ids": [list(x) for x in io_ids],
+                             "out": self._out_summary(ins),
+                             "charged": post_charge, "refunded": 0,
+                             "events": [list(e) for e in events],
+                             "receipt_ids": list(self.step_receipt_ids),
+                             "pre": pre, "post": post})
             self.boundaries.append((self.step, dict(self.acc)))
             pre = post
             if transfer[0] == "miss":
@@ -1366,6 +1391,7 @@ class Machine:
                 residue = max(0, f["reserve"] - used - 6)
                 self.stack_root = f["parent"]
                 v = self._int_at(ins["refs"][0]) if ins["refs"] else 0
+                self.current = f["saved_current"]
                 if v <= f["ret_bound"]:
                     self.mint(f["ret_sid"], v)
                 prog = f.get("ret_prog", 0)
@@ -1385,14 +1411,14 @@ class Machine:
             # INT_POS upper bound constrains the normalized exponent — the
             # pair's range-bearing component
             if imm[1][1] > rbnd:
-                raise Rejection("EXPRESSION_TOO_COMPLEX")
+                raise Rejection("EXPRESSION_TOO_COMPLEX", "val > bound")
         elif isinstance(imm, tuple):
             # P13(c): a tuple-result declaration's bound word is present and
             # vacuous — the check compares an INT_POS quantity, and a tuple
             # carries none
             pass
         elif imm > rbnd:
-            raise Rejection("EXPRESSION_TOO_COMPLEX")
+            raise Rejection("EXPRESSION_TOO_COMPLEX", "val > bound")
         self.mint(ins["sid"], imm)
 
     def do_CLOAD(self, ins, pc, events, io_ids):
@@ -1443,13 +1469,13 @@ class Machine:
     def do_BSHL(self, ins, pc, events, io_ids):
         x, y, w, mask = self._bootstrap_operands(ins)
         if y >= w:
-            raise Rejection("EXPRESSION_TOO_COMPLEX")
+            raise Rejection("EXPRESSION_TOO_COMPLEX", "BSHL shift >= w")
         self.mint(self._sid(pc), (x << y) & mask)
 
     def do_BSHR(self, ins, pc, events, io_ids):
         x, y, w, _ = self._bootstrap_operands(ins)
         if y >= w:
-            raise Rejection("EXPRESSION_TOO_COMPLEX")
+            raise Rejection("EXPRESSION_TOO_COMPLEX", "BSHR shift >= w")
         self.mint(self._sid(pc), x >> y)
 
     def do_Q_HASH(self, ins, pc, events, io_ids):
@@ -1481,6 +1507,21 @@ class Machine:
         rows = getattr(self, "_cur_sids", self.sids)
         return rows[pc[0]][pc[1]] or 0
 
+    def _out_summary(self, ins):
+        op = ins["op"]
+        if op == "OP_CALL":
+            return "call"
+        sid = ins.get("sid", 0)
+        c = self._container_at(sid)
+        if c is not None and sid:
+            return f"container(subtype={c.subtype},len={c.len()},cap={c.cap_bnd})"
+        if sid:
+            try:
+                return str(self._int_at(sid))
+            except Exception:
+                return "none"
+        return "none"
+
     def do_ARR_NEW(self, ins, pc, events, io_ids):
         self._put_container(self._sid(pc), Container(ARRAY_RRB16, ins["cap"], ins["elem"]))
 
@@ -1505,9 +1546,9 @@ class Machine:
         try:
             v = c.get_index(self._int_at(ins["idx"]))
         except ValueError:
-            raise Rejection("EXPRESSION_TOO_COMPLEX")
+            raise Rejection("EXPRESSION_TOO_COMPLEX", "ARR_GET index out of bounds")
         if v > ins["rbnd"]:
-            raise Rejection("EXPRESSION_TOO_COMPLEX")
+            raise Rejection("EXPRESSION_TOO_COMPLEX", "val > bound")
         self.mint(self._sid(pc), v)
 
     def do_TBL_AT(self, ins, pc, events, io_ids):
@@ -1582,12 +1623,17 @@ class Machine:
         parent = self.stack_root
         pre = b"\x30" + parent + self.p2_now(pc)
         self.stack_root = hashlib.sha256(pre).digest()
-        for i, a in enumerate(ins["args"]):
-            self.mint(i, self._int_at(a))  # callee block-argument ids are 0..argc-1
+        # Read arguments from the caller's instance context first; callee ids
+        # 0..argc-1 may collide with live caller sids (docs/qnir_calls.md §8.2).
+        arg_values = [self._int_at(a) for a in ins["args"]]
+        saved_current = self.current
+        self.current = {}
+        for i, v in enumerate(arg_values):
+            self.mint(i, v)  # callee block-argument ids are 0..argc-1
         self.frames.append({"callee": cid, "ret_pc": pc, "reserve": reserve,
                             "charged_at_call": self.acc["charged"], "parent": parent,
                             "ret_sid": self._sid(pc), "ret_bound": ins["rets"][0] if ins["rets"] else 0,
-                            "ret_prog": self._current_prog})
+                            "ret_prog": self._current_prog, "saved_current": saved_current})
         self._next_prog = cid + 1
         self._next_pc = (0, 0)
         return ("call", cid)
@@ -1619,7 +1665,7 @@ class Machine:
         a, b = self.read(ins["a"]), self.read(ins["b"])
         if b == 0:
             # the zero divisor births STATUS_DOMAIN_ERROR (§2.3 DIV row)
-            raise Rejection("STATUS_DOMAIN_ERROR")
+            raise Rejection("STATUS_DOMAIN_ERROR", "DIV by zero")
         q = abs(a) // abs(b)
         if (a < 0) != (b < 0):
             q = -q
@@ -1630,7 +1676,7 @@ class Machine:
     def do_MOD(self, ins, pc, events, io_ids):
         a, b = self.read(ins["a"]), self.read(ins["b"])
         if b == 0:
-            raise Rejection("STATUS_DOMAIN_ERROR")
+            raise Rejection("STATUS_DOMAIN_ERROR", "MOD by zero")
         r = abs(a) % abs(b)
         if r > ins["rbnd"]:
             raise Rejection("EXPRESSION_TOO_COMPLEX")
@@ -1791,6 +1837,15 @@ class Machine:
         self.final_p1 = post         # the fatal terminal record's post root
         self.step_receipt_ids = []   # a rejection transition emits no witness
         self.emit(pc, decoded, 0, refund, events, [], pre, post)
+        self.trace.append({"step": self.step, "prog": getattr(self, "_current_prog", 0),
+                         "pc": [pc[0], pc[1]],
+                         "tag": OP_CODE.get(getattr(self, "_current_op", ""), 0),
+                         "io_ids": [],
+                         "out": "fatal",
+                         "charged": 0, "refunded": refund,
+                         "events": [list(e) for e in events],
+                         "receipt_ids": [],
+                         "pre": pre, "post": post})
         self.boundaries.append((self.step, dict(self.acc)))
         return self.pack(outcome)
 
@@ -1817,7 +1872,8 @@ class Machine:
 
     def pack(self, outcome):
         return {"outcome": outcome, "receipt": self.build_receipt(outcome),
-                "records": list(self.records), "boundaries": list(self.boundaries),
+                "records": list(self.records), "trace": list(self.trace),
+                "cause": self.cause, "receipts": list(self.receipts), "boundaries": list(self.boundaries),
                 "acc": dict(self.acc), "per_class": dict(self.per_class),
                 "B_hat": self.BH, "versions": list(self.versions),
                 "final_p1": getattr(self, "final_p1", b"")}
@@ -3377,6 +3433,7 @@ def eval_cbor(path, budget=1000):
             msg = msg[len("malformed — "):]
         print(f"ENVELOPE {path} ({len(raw)} bytes) decode: FAIL")
         print(f"CHANNEL_A (E_WIRE_MISMATCH, {msg}, envelope, expected a strict qir-enc-4/5 envelope, got {msg}, fix the emitter, receipt:qnir/--eval-cbor)")
+        print(f"cause: E_WIRE_MISMATCH ({msg})")
         print(f"qir-verbalizer-1: E_WIRE_MISMATCH at {path}:1 — envelope decode; expected a strict qir-enc-4/5 envelope, got {msg}; remedy fix the emitter")
         return 1
     print(f"ENVELOPE {path} ({len(raw)} bytes) V = ({env['sem']}, {env['enc']}, {env['prof']}) "
@@ -3405,7 +3462,21 @@ def eval_cbor(path, budget=1000):
     except Exception as exc:
         print(f"EVAL_FAIL {type(exc).__name__}: {exc}")
         return 1
+    print(f"cause: {res['cause']}")
     recs = res["records"]
+    for t in res["trace"]:
+        io = ",".join("".join(f"{b:02x}" for b in x) for x in t["io_ids"])
+        ev = ",".join(f"({e[0]},{e[1]})" for e in t["events"])
+        rids = ",".join(str(x) for x in t["receipt_ids"])
+        pre = t["pre"].hex() if hasattr(t["pre"], "hex") else t["pre"]
+        post = t["post"].hex() if hasattr(t["post"], "hex") else t["post"]
+        opname = OPCODES.get(t["tag"], "UNKNOWN")
+        print(f"trace[{t['step']}]: prog={t['prog']} pc=({t['pc'][0]},{t['pc'][1]}) "
+              f"op={opname}({t['tag']}) io=[{io}] out={t['out']} "
+              f"charge={t['charged']} U refund={t['refunded']} U events=[{ev}] "
+              f"receipts=[{rids}] pre={pre[:16]} post={post[:16]}")
+    receipt_items = [str(r[0]) for r in res.get("receipts", [])]
+    print(f"receipts: {len(receipt_items)} [{','.join(receipt_items)}]")
     root = trace_root(recs).hex() if recs else hashlib.sha256(b"\x02").hexdigest()
     print(f"outcome: {OUTCOME_NAME[res['outcome']]}")
     print(f"Work(E) = {res['acc']['charged']} U")

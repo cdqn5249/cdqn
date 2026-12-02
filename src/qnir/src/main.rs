@@ -2052,6 +2052,7 @@ fn eval_cbor(path: &str, budget: u64) {
         Err(e) => {
             println!("ENVELOPE {path} ({} bytes) decode: FAIL", bytes.len());
             println!("CHANNEL_A (E_WIRE_MISMATCH, {}, envelope, expected a strict qir-enc-4/5 envelope, got {}, fix the emitter, receipt:qnir/--eval-cbor)", e, e);
+            println!("cause: E_WIRE_MISMATCH ({})", e);
             println!("qir-verbalizer-1: E_WIRE_MISMATCH at {path}:1 — envelope decode; expected a strict qir-enc-4/5 envelope, got {e}; remedy fix the emitter");
             std::process::exit(1);
         }
@@ -2076,6 +2077,41 @@ fn eval_cbor(path: &str, budget: u64) {
                 .collect();
             let root = trace_root(&recs.iter().map(|b| b.as_slice()).collect::<Vec<_>>());
             let p1 = final_p1_root(&run);
+            println!("cause: {}", run.cause);
+            for t in &run.trace {
+                let mnem = insn::op_name(t.tag).unwrap_or("UNKNOWN");
+                let io: Vec<String> = t.io_ids.iter().map(|b| to_hex(b)).collect();
+                let ev: Vec<String> = t
+                    .events
+                    .iter()
+                    .map(|(tag, id)| format!("({},[{}])", tag, id.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(",")))
+                    .collect();
+                let rids: Vec<String> = t.receipt_ids.iter().map(|x| x.to_string()).collect();
+                println!(
+                    "trace[{}]: prog={} pc=({},{}) op={}({}) io=[{}] out={} charge={} U refund={} U events=[{}] receipts=[{}] pre={} post={}",
+                    t.step,
+                    t.prog,
+                    t.pc.0,
+                    t.pc.1,
+                    mnem,
+                    t.tag,
+                    io.join(","),
+                    t.out,
+                    t.charged,
+                    t.refunded,
+                    ev.join(","),
+                    rids.join(","),
+                    &to_hex(&t.pre)[..16],
+                    &to_hex(&t.post)[..16]
+                );
+            }
+            let receipt_items: Vec<String> = run
+                .records
+                .iter()
+                .flat_map(|r| r.receipt_ids.clone())
+                .map(|x| x.to_string())
+                .collect();
+            println!("receipts: {} [{}]", receipt_items.len(), receipt_items.join(","));
             println!("outcome: {}", outcome_name(run.outcome));
             println!("Work(E) = {} U", run.acc.charged);
             println!("n = {}", run.records.len());
