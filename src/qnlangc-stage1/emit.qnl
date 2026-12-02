@@ -1,0 +1,252 @@
+Q(dcc) d;
+Q(kappa) dyadic;
+Q(domain) Qm;
+Q(mode) L0;
+Q(use) types : "types.qnl" @ sha-256:50c1960df8077a81507280d851b4059bce0bf935ebcd0df18d8a78b853d56c53;
+Q(use) cbor : "cbor.qnl" @ sha-256:d6624d2c5238ff12477a2cc476bc01f1b6c3bc98b60a182932029cc62652c75a;
+Q(type) ET : u64;
+Q(anchor) ez : Q(0) : ET;
+
+Q(pattern) emit_cbor_len(ast : u64) -> u64 ![may_emit(receipt)] {
+  Q(bshr)(ast, Q(16)) -> sh : u64;
+  Q(band)(sh, Q(255)) -> lv : u64;
+  Q(bshr)(lv + Q(255), Q(8)) -> nz : u64;
+  nz * Q(8) -> dext : u64;
+  Q(283) + dext -> len : u64;
+  -> len
+}
+
+Q(pattern) emit_key6_word(ast : u64) -> u64 ![may_emit(receipt)] {
+  Q(bshr)(ast, Q(16)) -> sh : u64;
+  Q(band)(sh, Q(255)) -> lv : u64;
+  Q(bshr)(lv + Q(255), Q(8)) -> nz : u64;
+  nz * Q(360576423682899968) -> a1 : u64;
+  Q(1) - nz -> onz : u64;
+  onz * Q(360576423548682240) -> a0 : u64;
+  a1 + a0 -> w : u64;
+  -> w
+}
+
+Q(pattern) emit_w24(ast : u64) -> u64 ![may_emit(receipt)] {
+  Q(bshr)(ast, Q(16)) -> sh : u64;
+  Q(band)(sh, Q(255)) -> lv : u64;
+  lv - Q(48) -> val : u64;
+  Q(bshr)(lv + Q(255), Q(8)) -> nz : u64;
+  val * Q(16777216) -> valw : u64;
+  nz * valw -> a1 : u64;
+  Q(1) - nz -> onz : u64;
+  onz * Q(16777216) -> a0 : u64;
+  a1 + a0 -> w : u64;
+  -> w
+}
+
+Q(pattern) emit_w25(ast : u64) -> u64 ![may_emit(receipt)] {
+  -> Q(16777216)
+}
+
+Q(pattern) emit_w26(ast : u64) -> u64 ![may_emit(receipt)] {
+  Q(bshr)(ast, Q(16)) -> sh : u64;
+  Q(band)(sh, Q(255)) -> lv : u64;
+  lv - Q(48) -> val : u64;
+  Q(bshr)(lv + Q(255), Q(8)) -> nz : u64;
+  nz * Q(16777216) -> a1 : u64;
+  Q(1) - nz -> onz : u64;
+  onz * Q(33554431) -> a0 : u64;
+  a1 + a0 -> w : u64;
+  -> w
+}
+
+Q(pattern) emit_w27(ast : u64) -> u64 ![may_emit(receipt)] {
+  Q(bshr)(ast, Q(16)) -> sh : u64;
+  Q(band)(sh, Q(255)) -> lv : u64;
+  lv - Q(48) -> val : u64;
+  Q(bshr)(lv + Q(255), Q(8)) -> nz : u64;
+  nz * Q(33554431) -> a1 : u64;
+  Q(1) - nz -> onz : u64;
+  onz * Q(18446744073692774400) -> a0 : u64;
+  a1 + a0 -> w : u64;
+  -> w
+}
+
+Q(pattern) emit_w28(ast : u64) -> u64 ![may_emit(receipt)] {
+  Q(bshr)(ast, Q(16)) -> sh : u64;
+  Q(band)(sh, Q(255)) -> lv : u64;
+  lv - Q(48) -> val : u64;
+  Q(bshr)(lv + Q(255), Q(8)) -> nz : u64;
+  nz * Q(18446744073692774400) -> a1 : u64;
+  Q(1) - nz -> onz : u64;
+  onz * Q(0) -> a0 : u64;
+  a1 + a0 -> w : u64;
+  -> w
+}
+
+Q(pattern) emit_w29(ast : u64) -> u64 ![may_emit(receipt)] {
+  Q(bshr)(ast, Q(16)) -> sh : u64;
+  Q(band)(sh, Q(255)) -> lv : u64;
+  lv - Q(48) -> val : u64;
+  Q(bshr)(lv + Q(255), Q(8)) -> nz : u64;
+  nz * Q(0) -> a1 : u64;
+  Q(1) - nz -> onz : u64;
+  onz * Q(251658240) -> a0 : u64;
+  a1 + a0 -> w : u64;
+  -> w
+}
+
+Q(pattern) emit_w30(ast : u64) -> u64 ![may_emit(receipt)] {
+  Q(bshr)(ast, Q(16)) -> sh : u64;
+  Q(band)(sh, Q(255)) -> lv : u64;
+  lv - Q(48) -> val : u64;
+  Q(bshr)(lv + Q(255), Q(8)) -> nz : u64;
+  nz * Q(251658240) -> a1 : u64;
+  Q(1) - nz -> onz : u64;
+  onz * Q(16777216) -> a0 : u64;
+  a1 + a0 -> w : u64;
+  -> w
+}
+
+Q(pattern) emit_w31(ast : u64) -> u64 ![may_emit(receipt)] {
+  Q(bshr)(ast, Q(16)) -> sh : u64;
+  Q(band)(sh, Q(255)) -> lv : u64;
+  lv - Q(48) -> val : u64;
+  Q(bshr)(lv + Q(255), Q(8)) -> nz : u64;
+  nz * Q(16777216) -> a1 : u64;
+  Q(1) - nz -> onz : u64;
+  onz * Q(0) -> a0 : u64;
+  a1 + a0 -> w : u64;
+  -> w
+}
+
+Q(pattern) emit_w32(ast : u64) -> u64 ![may_emit(receipt)] {
+  -> Q(0)
+}
+
+Q(pattern) emit_w33(ast : u64) -> u64 ![may_emit(receipt)] {
+  Q(bshr)(ast, Q(16)) -> sh : u64;
+  Q(band)(sh, Q(255)) -> lv : u64;
+  lv - Q(48) -> val : u64;
+  Q(bshr)(lv + Q(255), Q(8)) -> nz : u64;
+  nz * Q(0) -> a1 : u64;
+  Q(1) - nz -> onz : u64;
+  onz * Q(268435456) -> a0 : u64;
+  a1 + a0 -> w : u64;
+  -> w
+}
+
+Q(pattern) emit_w34(ast : u64) -> u64 ![may_emit(receipt)] {
+  Q(bshr)(ast, Q(16)) -> sh : u64;
+  Q(band)(sh, Q(255)) -> lv : u64;
+  lv - Q(48) -> val : u64;
+  Q(bshr)(lv + Q(255), Q(8)) -> nz : u64;
+  nz * Q(268435456) -> a1 : u64;
+  Q(1) - nz -> onz : u64;
+  onz * Q(491528) -> a0 : u64;
+  a1 + a0 -> w : u64;
+  -> w
+}
+
+Q(pattern) emit_w35(ast : u64) -> u64 ![may_emit(receipt)] {
+  Q(bshr)(ast, Q(16)) -> sh : u64;
+  Q(band)(sh, Q(255)) -> lv : u64;
+  lv - Q(48) -> val : u64;
+  Q(bshr)(lv + Q(255), Q(8)) -> nz : u64;
+  nz * Q(491528) -> a1 : u64;
+  Q(1) - nz -> onz : u64;
+  onz * Q(9226046049133527040) -> a0 : u64;
+  a1 + a0 -> w : u64;
+  -> w
+}
+
+Q(pattern) emit_w36(ast : u64) -> u64 ![may_emit(receipt)] {
+  Q(bshr)(ast, Q(16)) -> sh : u64;
+  Q(band)(sh, Q(255)) -> lv : u64;
+  lv - Q(48) -> val : u64;
+  Q(bshr)(lv + Q(255), Q(8)) -> nz : u64;
+  nz * Q(9226046049133527040) -> a1 : u64;
+  Q(1) - nz -> onz : u64;
+  onz * Q(0) -> a0 : u64;
+  a1 + a0 -> w : u64;
+  -> w
+}
+
+Q(pattern) emit_tail_word(ast : u64, rel_idx : u64) -> u64 ![may_emit(receipt)] {
+  Q(0) -> r : u64;
+  (rel_idx != Q(0)) -> ne0 : u64;
+  ne0 * ne0 -> nzne0 : u64;
+  Q(1) - nzne0 -> m0 : u64;
+  emit_w24(ast) -> v0 : u64;
+  m0 * v0 -> t0 : u64;
+  r + t0 -> r0 : u64;
+  (rel_idx != Q(1)) -> ne1 : u64;
+  ne1 * ne1 -> nzne1 : u64;
+  Q(1) - nzne1 -> m1 : u64;
+  emit_w25(ast) -> v1 : u64;
+  m1 * v1 -> t1 : u64;
+  r0 + t1 -> r1 : u64;
+  (rel_idx != Q(2)) -> ne2 : u64;
+  ne2 * ne2 -> nzne2 : u64;
+  Q(1) - nzne2 -> m2 : u64;
+  emit_w26(ast) -> v2 : u64;
+  m2 * v2 -> t2 : u64;
+  r1 + t2 -> r2 : u64;
+  (rel_idx != Q(3)) -> ne3 : u64;
+  ne3 * ne3 -> nzne3 : u64;
+  Q(1) - nzne3 -> m3 : u64;
+  emit_w27(ast) -> v3 : u64;
+  m3 * v3 -> t3 : u64;
+  r2 + t3 -> r3 : u64;
+  (rel_idx != Q(4)) -> ne4 : u64;
+  ne4 * ne4 -> nzne4 : u64;
+  Q(1) - nzne4 -> m4 : u64;
+  emit_w28(ast) -> v4 : u64;
+  m4 * v4 -> t4 : u64;
+  r3 + t4 -> r4 : u64;
+  (rel_idx != Q(5)) -> ne5 : u64;
+  ne5 * ne5 -> nzne5 : u64;
+  Q(1) - nzne5 -> m5 : u64;
+  emit_w29(ast) -> v5 : u64;
+  m5 * v5 -> t5 : u64;
+  r4 + t5 -> r5 : u64;
+  (rel_idx != Q(6)) -> ne6 : u64;
+  ne6 * ne6 -> nzne6 : u64;
+  Q(1) - nzne6 -> m6 : u64;
+  emit_w30(ast) -> v6 : u64;
+  m6 * v6 -> t6 : u64;
+  r5 + t6 -> r6 : u64;
+  (rel_idx != Q(7)) -> ne7 : u64;
+  ne7 * ne7 -> nzne7 : u64;
+  Q(1) - nzne7 -> m7 : u64;
+  emit_w31(ast) -> v7 : u64;
+  m7 * v7 -> t7 : u64;
+  r6 + t7 -> r7 : u64;
+  (rel_idx != Q(8)) -> ne8 : u64;
+  ne8 * ne8 -> nzne8 : u64;
+  Q(1) - nzne8 -> m8 : u64;
+  emit_w32(ast) -> v8 : u64;
+  m8 * v8 -> t8 : u64;
+  r7 + t8 -> r8 : u64;
+  (rel_idx != Q(9)) -> ne9 : u64;
+  ne9 * ne9 -> nzne9 : u64;
+  Q(1) - nzne9 -> m9 : u64;
+  emit_w33(ast) -> v9 : u64;
+  m9 * v9 -> t9 : u64;
+  r8 + t9 -> r9 : u64;
+  (rel_idx != Q(10)) -> ne10 : u64;
+  ne10 * ne10 -> nzne10 : u64;
+  Q(1) - nzne10 -> m10 : u64;
+  emit_w34(ast) -> v10 : u64;
+  m10 * v10 -> t10 : u64;
+  r9 + t10 -> r10 : u64;
+  (rel_idx != Q(11)) -> ne11 : u64;
+  ne11 * ne11 -> nzne11 : u64;
+  Q(1) - nzne11 -> m11 : u64;
+  emit_w35(ast) -> v11 : u64;
+  m11 * v11 -> t11 : u64;
+  r10 + t11 -> r11 : u64;
+  (rel_idx != Q(12)) -> ne12 : u64;
+  ne12 * ne12 -> nzne12 : u64;
+  Q(1) - nzne12 -> m12 : u64;
+  emit_w36(ast) -> v12 : u64;
+  m12 * v12 -> t12 : u64;
+  r11 + t12 -> r12 : u64;
+  -> r12
+}
