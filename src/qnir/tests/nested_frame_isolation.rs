@@ -5,6 +5,30 @@
 use std::path::PathBuf;
 use std::process::Command;
 
+fn b64_decode(s: &str) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut buf: u32 = 0;
+    let mut bits: u32 = 0;
+    for b in s.bytes().filter(|b| !b" \n\r\t".contains(b)) {
+        let v = match b {
+            b'A'..=b'Z' => (b - b'A') as u32,
+            b'a'..=b'z' => (b - b'a' + 26) as u32,
+            b'0'..=b'9' => (b - b'0' + 52) as u32,
+            b'+' => 62,
+            b'/' => 63,
+            b'=' => break,
+            _ => continue,
+        };
+        buf = (buf << 6) | v;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(((buf >> bits) & 0xff) as u8);
+        }
+    }
+    out
+}
+
 fn key_lines(out: &str) -> Vec<String> {
     out.lines()
         .filter(|l| {
@@ -19,11 +43,14 @@ fn key_lines(out: &str) -> Vec<String> {
 }
 
 fn run_fixture(name: &str, expect_b_hat: &str, expect_n: &str, expect_p1: &str) {
-    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    let b64_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests")
         .join("fixtures")
-        .join(format!("{name}.cbor"));
-    assert!(fixture.exists(), "missing fixture {}", fixture.display());
+        .join(format!("{name}.cbor.b64"));
+    assert!(b64_path.exists(), "missing fixture {}", b64_path.display());
+    let bytes = b64_decode(&std::fs::read_to_string(&b64_path).unwrap());
+    let fixture = std::env::temp_dir().join(format!("qnir_nf_{name}.cbor"));
+    std::fs::write(&fixture, &bytes).unwrap();
 
     let rust = Command::new(env!("CARGO_BIN_EXE_qnir"))
         .arg("--eval-cbor")
@@ -61,9 +88,9 @@ fn two_level_nested_call_preserves_caller_sid_zero() {
     // computed 13 because inner's argument overwrote outer's sid 0.
     run_fixture(
         "nested_frame_two",
-        "122",
-        "21",
-        "6413af47c088a82aece20be0f1126af5a259651739c4eb0a6608268a79e8346f",
+        "102",
+        "16",
+        "9f4433956ea4812d0c3faf7ed9bb651e0e04a91128155c60498b4f5d225349f5",
     );
 }
 
@@ -73,8 +100,8 @@ fn three_level_nested_call_preserves_all_suspended_callers() {
     // after their child returns.
     run_fixture(
         "nested_frame_three",
-        "146",
-        "26",
-        "dd1cecb4cfc36d57554734f68ee7de98d769b2c59eebe6bd66ef98166f178333",
+        "126",
+        "21",
+        "1fa2f451f94bab362927ab88f72ca5434edb8d1dc6f3c9b99ff0bcb66ffeb456",
     );
 }

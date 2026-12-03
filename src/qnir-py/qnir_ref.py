@@ -427,10 +427,10 @@ def decode_instruction(ws, i, end, allow_ext=False):
     elif name == "TBL_GET":
         ins["a"] = word(); ins["key"] = word(); ins["fallback"] = word()
         word(); ins["rbnd"] = value()
-    elif name in ("ARR_SET", "TBL_SET", "ARR_BATCH", "TBL_BATCH"):
+    elif name in ("ARR_SET", "TBL_SET"):
         ins["a"] = word(); ins["idx"] = word(); ins["val"] = word()
-        if name in ("ARR_BATCH", "TBL_BATCH"):
-            ins["cnt"] = word()  # batch_cnt
+    elif name in ("ARR_BATCH", "TBL_BATCH"):
+        ins["a"] = word(); ins["batch"] = word(); ins["cnt"] = word()
     elif name == "OP_CALL":
         ins["callee_id"] = word()
         argc = word()
@@ -1255,10 +1255,16 @@ class Machine:
         self.next_iid += 1
 
     def read(self, sid):
-        return self.store[(sid, self.current[sid])]
+        iid = self.current.get(sid)
+        if iid is None:
+            raise Rejection("EXPRESSION_TOO_COMPLEX", f"undefined sid {sid}")
+        v = self.store.get((sid, iid))
+        if v is None:
+            raise Rejection("EXPRESSION_TOO_COMPLEX", f"undefined sid {sid}")
+        return v
 
     def read_value(self, sid):
-        return self.store[(sid, self.current[sid])]
+        return self.read(sid)
 
     def birth(self, ttype, pc, birth_step=None):
         """P5: birth step = the birthing transition's own step index; the
@@ -1490,7 +1496,9 @@ class Machine:
     # ----------------------------------------------- containers (qir-enc-3/4)
     def _container_at(self, sid):
         iid = self.current.get(sid)
-        return self.containers.get((sid, iid)) if iid is not None else None
+        if iid is None:
+            raise Rejection("EXPRESSION_TOO_COMPLEX", f"undefined sid {sid}")
+        return self.containers.get((sid, iid))
 
     def _put_container(self, sid, c):
         iid = self.next_iid
@@ -1512,7 +1520,10 @@ class Machine:
         if op == "OP_CALL":
             return "call"
         sid = ins.get("sid", 0)
-        c = self._container_at(sid)
+        try:
+            c = self._container_at(sid)
+        except Rejection:
+            c = None
         if c is not None and sid:
             return f"container(subtype={c.subtype},len={c.len()},cap={c.cap_bnd})"
         if sid:
@@ -1545,8 +1556,8 @@ class Machine:
             raise Rejection("EXPRESSION_TOO_COMPLEX")
         try:
             v = c.get_index(self._int_at(ins["idx"]))
-        except ValueError:
-            raise Rejection("EXPRESSION_TOO_COMPLEX", "ARR_GET index out of bounds")
+        except ValueError as e:
+            raise Rejection("EXPRESSION_TOO_COMPLEX", str(e))
         if v > ins["rbnd"]:
             raise Rejection("EXPRESSION_TOO_COMPLEX", "val > bound")
         self.mint(self._sid(pc), v)
@@ -1557,10 +1568,10 @@ class Machine:
             raise Rejection("EXPRESSION_TOO_COMPLEX")
         try:
             _, v = c.at(self._int_at(ins["idx"]))
-        except ValueError:
-            raise Rejection("EXPRESSION_TOO_COMPLEX")
+        except ValueError as e:
+            raise Rejection("EXPRESSION_TOO_COMPLEX", str(e))
         if v > ins["vbnd"]:
-            raise Rejection("EXPRESSION_TOO_COMPLEX")
+            raise Rejection("EXPRESSION_TOO_COMPLEX", "val > bound")
         self.mint(self._sid(pc), v)
 
     def do_ARR_SET(self, ins, pc, events, io_ids):
@@ -1569,8 +1580,8 @@ class Machine:
             raise Rejection("EXPRESSION_TOO_COMPLEX")
         try:
             nxt = c.set_index(self._int_at(ins["idx"]), self._int_at(ins["val"]))
-        except ValueError:
-            raise Rejection("EXPRESSION_TOO_COMPLEX")
+        except ValueError as e:
+            raise Rejection("EXPRESSION_TOO_COMPLEX", str(e))
         self._put_container(self._sid(pc), nxt)
 
     def do_TBL_SET(self, ins, pc, events, io_ids):
@@ -1579,9 +1590,39 @@ class Machine:
             raise Rejection("EXPRESSION_TOO_COMPLEX")
         try:
             nxt = c.set_key(self._int_at(ins["idx"]), self._int_at(ins["val"]))
-        except ValueError:
-            raise Rejection("EXPRESSION_TOO_COMPLEX")
+        except ValueError as e:
+            raise Rejection("EXPRESSION_TOO_COMPLEX", str(e))
         self._put_container(self._sid(pc), nxt)
+
+    def _do_batch(self, ins, pc):
+        c = self._container_at(ins["a"])
+        if c is None:
+            raise Rejection("EXPRESSION_TOO_COMPLEX")
+        bv = self.read_value(ins["batch"])
+        if not (isinstance(bv, tuple) and bv and bv[0] == "tuple"):
+            raise Rejection("EXPRESSION_TOO_COMPLEX")
+        pairs = bv[1]
+        if len(pairs) != ins["cnt"]:
+            raise Rejection("EXPRESSION_TOO_COMPLEX")
+        items = []
+        for p in pairs:
+            if not (isinstance(p, tuple) and p and p[0] == "tuple" and len(p[1]) == 2):
+                raise Rejection("EXPRESSION_TOO_COMPLEX")
+            k, v = p[1][0], p[1][1]
+            if not isinstance(k, int) or not isinstance(v, int):
+                raise Rejection("EXPRESSION_TOO_COMPLEX")
+            items.append((k, v))
+        try:
+            nxt = c.batch(items)
+        except ValueError as e:
+            raise Rejection("EXPRESSION_TOO_COMPLEX", str(e))
+        self._put_container(self._sid(pc), nxt)
+
+    def do_ARR_BATCH(self, ins, pc, events, io_ids):
+        self._do_batch(ins, pc)
+
+    def do_TBL_BATCH(self, ins, pc, events, io_ids):
+        self._do_batch(ins, pc)
 
     def do_TBL_GET(self, ins, pc, events, io_ids):
         c = self._container_at(ins["a"])

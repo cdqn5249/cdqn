@@ -29,6 +29,7 @@ use crate::insn;
 use crate::insn::{decode_envelope, op_name, token_type_name, Intent};
 use crate::sha256::sha256;
 use crate::value::{dec_value, enc_value, normalize_zoom, skip_value, w, words_of, Value, WordReader};
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 // ------------------------------------------ artifact-wave parameters (P5–P8)
@@ -642,7 +643,7 @@ pub(crate) struct TraceEntry {
 
 struct FatalErr {
     ttype: u64,
-    reason: &'static str,
+    reason: Cow<'static, str>,
 }
 
 pub(crate) struct RunOutcome {
@@ -771,7 +772,7 @@ enum Transfer {
     To(u64),
     Miss(Token, u64),
     Call { callee: usize, args: Vec<u64>, ret_sid: u64, ret_bound: i128 },
-    Ret,
+    Ret { val: i128 },
     Halt,
 }
 
@@ -814,7 +815,7 @@ struct Machine<'a> {
     escrow_open: bool,
     records: Vec<Rec>,
     trace: Vec<TraceEntry>,
-    fatal_reason: Option<&'static str>,
+    fatal_reason: Option<Cow<'static, str>>,
     last_sid: u64,
     last_defining: bool,
     last_tag: u64,
@@ -1157,28 +1158,15 @@ impl<'a> Machine<'a> {
         self.current.insert(sid, iid);
     }
 
-    fn read_i(&self, sid: u64) -> i128 {
-        let iid = self.current[&sid];
-        match &self.store[&(sid, iid)] {
-            Value::Int { neg, mag } => {
-                let mut m: u128 = 0;
-                for word in mag {
-                    m = (m << 64) | *word as u128;
-                }
-                let v = m as i128;
-                if *neg {
-                    -v
-                } else {
-                    v
-                }
-            }
-            _ => panic!("integer read over a non-integer value"),
-        }
-    }
-
-    fn read_value(&self, sid: u64) -> Value {
-        let iid = self.current[&sid];
-        self.store[&(sid, iid)].clone()
+    fn read_value(&self, sid: u64) -> Result<Value, FatalErr> {
+        let iid = self.current.get(&sid).copied().ok_or_else(|| FatalErr {
+            ttype: TT_EXPRESSION_TOO_COMPLEX,
+            reason: Cow::Owned(format!("undefined sid {sid}")),
+        })?;
+        self.store.get(&(sid, iid)).cloned().ok_or_else(|| FatalErr {
+            ttype: TT_EXPRESSION_TOO_COMPLEX,
+            reason: Cow::Owned(format!("undefined sid {sid}")),
+        })
     }
 
     fn birth_token(&mut self, ttype: u64, pc: (u64, u64), birth_step: u64, tier: u64) -> Token {
@@ -1219,7 +1207,7 @@ impl<'a> Machine<'a> {
             // transition, zero postings, escrow never opened
             let pre = self.state_root((0, 0));
             let decoded = self.decoded_at(0, 0);
-            self.fatal_reason = Some("admission refused: B_hat > W_budget");
+            self.fatal_reason = Some(Cow::Borrowed("admission refused: B_hat > W_budget"));
             let outcome = self.fatal(TT_EXPRESSION_TOO_COMPLEX, (0, 0), decoded, pre);
             return Ok(self.pack(outcome));
         }
@@ -1258,7 +1246,7 @@ impl<'a> Machine<'a> {
             let mut gateway = 0u64;
             if self.escrow_open && self.outstanding_escrow() < c {
                 // fuel backstop (§3.4): after admission, defense in depth
-                self.fatal_reason = Some("fuel exhausted");
+                self.fatal_reason = Some(Cow::Borrowed("fuel exhausted"));
                 let outcome = self.fatal(TT_EXPRESSION_TOO_COMPLEX, pc, decoded, pre);
                 return Ok(self.pack(outcome));
             }
@@ -1295,10 +1283,10 @@ impl<'a> Machine<'a> {
             let out_summary = if self.last_defining {
                 if self.last_tag == crate::insn::OP_CALL {
                     "call".to_string()
-                } else if let Some(c) = self.container_at(self.last_sid) {
+                } else if let Ok(c) = self.container_at(self.last_sid) {
                     format!("container(subtype={},len={},cap={})", c.subtype, c.len(), c.cap_bnd)
                 } else {
-                    format!("{}", self.ref_int(self.last_sid))
+                    format!("{}", self.ref_int(self.last_sid).unwrap_or(0))
                 }
             } else {
                 "none".to_string()
@@ -1405,21 +1393,17 @@ impl<'a> Machine<'a> {
                     prog = callee + 1;
                     pc = (0, 0);
                 }
-                Transfer::Ret => {
+                Transfer::Ret { val } => {
                     if let Some(f) = self.frames.pop() {
                         let used = self.acc.charged.saturating_sub(f.charged_at_call);
                         let residue = f.reserve.saturating_sub(used + 6);
                         let _ = residue; // transition-local residue, not a second escrow refund
                         self.stack_root = f.parent_root.clone();
-                        let v = match &ins.op {
-                            Exec::Ret { refs } => refs.first().map(|r| self.ref_int(*r)).unwrap_or(0),
-                            _ => 0,
-                        };
                         // Restore the suspended caller's instance context
                         // before binding the returned value into ret_sid.
                         self.current = f.saved_current;
-                        if v <= f.ret_bound {
-                            self.mint(f.ret_sid, Value::int(v));
+                        if val <= f.ret_bound {
+                            self.mint(f.ret_sid, Value::int(val));
                         }
                         prog = f.ret_prog;
                         pc = (f.ret_pc.0, f.ret_pc.1 + 1);
@@ -1437,9 +1421,15 @@ impl<'a> Machine<'a> {
         sids[pc.0 as usize][pc.1 as usize].unwrap_or(0)
     }
 
-    fn container_at(&self, sid: u64) -> Option<&containers::Container> {
-        let iid = self.current.get(&sid).copied()?;
-        self.containers.get(&(sid, iid))
+    fn container_at(&self, sid: u64) -> Result<&containers::Container, FatalErr> {
+        let iid = self.current.get(&sid).copied().ok_or_else(|| FatalErr {
+            ttype: TT_EXPRESSION_TOO_COMPLEX,
+            reason: Cow::Owned(format!("undefined sid {sid}")),
+        })?;
+        self.containers.get(&(sid, iid)).ok_or_else(|| FatalErr {
+            ttype: TT_EXPRESSION_TOO_COMPLEX,
+            reason: Cow::Borrowed("EXPRESSION_TOO_COMPLEX"),
+        })
     }
 
     /// COW: bind a new container version in the dynamic value store (§2.4).
@@ -1451,11 +1441,19 @@ impl<'a> Machine<'a> {
         self.current.insert(sid, iid);
     }
 
-    fn ref_int(&self, sid: u64) -> i128 {
-        match self.current.get(&sid).and_then(|i| self.store.get(&(sid, *i))) {
-            Some(v) => value_as_i128(v, "reference").unwrap_or(0),
-            None => 0,
-        }
+    fn ref_int(&self, sid: u64) -> Result<i128, FatalErr> {
+        let iid = self.current.get(&sid).copied().ok_or_else(|| FatalErr {
+            ttype: TT_EXPRESSION_TOO_COMPLEX,
+            reason: Cow::Owned(format!("undefined sid {sid}")),
+        })?;
+        let v = self.store.get(&(sid, iid)).ok_or_else(|| FatalErr {
+            ttype: TT_EXPRESSION_TOO_COMPLEX,
+            reason: Cow::Owned(format!("undefined sid {sid}")),
+        })?;
+        value_as_i128(v, "reference").map_err(|_| FatalErr {
+            ttype: TT_EXPRESSION_TOO_COMPLEX,
+            reason: Cow::Borrowed("EXPRESSION_TOO_COMPLEX"),
+        })
     }
 
     fn dispatch(
@@ -1467,14 +1465,14 @@ impl<'a> Machine<'a> {
         io_ids: &mut Vec<Vec<u8>>,
         sids: &[Vec<Option<u64>>],
     ) -> Result<Option<Transfer>, FatalErr> {
-        let etc = || FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: "EXPRESSION_TOO_COMPLEX" };
+        let etc = || FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: Cow::Borrowed("EXPRESSION_TOO_COMPLEX") };
         match op {
             Exec::Const { imm, bound } => {
                 let sid = sids[pc.0 as usize][pc.1 as usize].unwrap();
                 match value_as_i128(imm, "immediate") {
                     Ok(v) => {
                         if v > *bound {
-                            return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: "val > bound" });
+                            return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: Cow::Borrowed("val > bound") });
                         }
                         self.mint(sid, Value::int(v));
                     }
@@ -1488,7 +1486,7 @@ impl<'a> Machine<'a> {
                         match imm {
                             Value::Zoom(_, z) => {
                                 if *z > *bound {
-                                    return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: "val > bound" });
+                                    return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: Cow::Borrowed("val > bound") });
                                 }
                             }
                             Value::Tuple(_) => {}
@@ -1506,7 +1504,7 @@ impl<'a> Machine<'a> {
                 // (under P13(c)'s bound reading the check compares integer
                 // components against their INT_POS bounds — a TUPLE-typed
                 // field's bound is present and vacuous)
-                let comps: Vec<Value> = refs.iter().map(|r| self.read_value(*r)).collect();
+                let comps: Vec<Value> = refs.iter().map(|r| self.read_value(*r)).collect::<Result<Vec<_>, _>>()?;
                 for ((rtag, b), v) in fields.iter().zip(comps.iter()) {
                     if *rtag == 1 {
                         if let Value::Int { neg, mag } = v {
@@ -1531,7 +1529,7 @@ impl<'a> Machine<'a> {
                 // value to a fresh instance; no run-time rejection —
                 // postulate (v) excludes arity and type mismatches at Intent
                 // formation
-                let v = self.read_value(*a);
+                let v = self.read_value(*a)?;
                 let comp = match &v {
                     Value::Tuple(fs) => fs[*idx as usize].clone(),
                     _ => panic!("postulate (v): FIELD reads a tuple value"),
@@ -1571,11 +1569,11 @@ impl<'a> Machine<'a> {
                 if *tag == 8 {
                     // §2.3's division rule: the zero divisor births the
                     // domain error; the quotient truncates toward zero
-                    let y = self.ref_int(*b);
+                    let y = self.ref_int(*b)?;
                     if y == 0 {
-                        return Err(FatalErr { ttype: TT_STATUS_DOMAIN_ERROR, reason: "DIV by zero" });
+                        return Err(FatalErr { ttype: TT_STATUS_DOMAIN_ERROR, reason: Cow::Borrowed("DIV by zero") });
                     }
-                    let x = self.ref_int(*a);
+                    let x = self.ref_int(*a)?;
                     let q = x / y;
                     if q > *bound {
                         return Err(etc());
@@ -1586,11 +1584,11 @@ impl<'a> Machine<'a> {
                 if *tag == 9 {
                     // §2.3's remainder rule: the zero divisor births the
                     // domain error; the committed remainder is non-negative
-                    let y = self.ref_int(*b);
+                    let y = self.ref_int(*b)?;
                     if y == 0 {
-                        return Err(FatalErr { ttype: TT_STATUS_DOMAIN_ERROR, reason: "MOD by zero" });
+                        return Err(FatalErr { ttype: TT_STATUS_DOMAIN_ERROR, reason: Cow::Borrowed("MOD by zero") });
                     }
-                    let x = self.ref_int(*a);
+                    let x = self.ref_int(*a)?;
                     let r = (x % y).abs();
                     if r > *bound {
                         return Err(etc());
@@ -1598,7 +1596,7 @@ impl<'a> Machine<'a> {
                     self.mint(sid, Value::int(r));
                     return Ok(None);
                 }
-                let (x, y) = (self.ref_int(*a), self.ref_int(*b));
+                let (x, y) = (self.ref_int(*a)?, self.ref_int(*b)?);
                 // §2.3's arithmetic definitions: ADD sums, SUB subtracts,
                 // MUL multiplies. (The seed exercises only ADD; the
                 // derivation tool's SUB/MUL aliases were seed-harmless —
@@ -1621,7 +1619,7 @@ impl<'a> Machine<'a> {
                 Ok(None)
             }
             Exec::Cmp { a, b } => {
-                let (x, y) = (self.read_value(*a), self.read_value(*b));
+                let (x, y) = (self.read_value(*a)?, self.read_value(*b)?);
                 if matches!(x, Value::Zoom(_, _)) || matches!(y, Value::Zoom(_, _)) {
                     // P13(b) (expansion increment 3): the CMP row's
                     // pre-dispatch declared-range check over each
@@ -1642,7 +1640,7 @@ impl<'a> Machine<'a> {
                     self.mint(sid, Value::int(r));
                     return Ok(None);
                 }
-                let (xi, yi) = (self.read_i(*a), self.read_i(*b));
+                let (xi, yi) = (self.ref_int(*a)?, self.ref_int(*b)?);
                 let r = if xi < yi {
                     -1
                 } else if xi > yi {
@@ -1655,7 +1653,7 @@ impl<'a> Machine<'a> {
                 Ok(None)
             }
             Exec::Br { cc, cond, t, f } => {
-                let r = self.read_i(*cond);
+                let r = self.ref_int(*cond)?;
                 let take_true = match cc {
                     0 => r == -1, // LT
                     1 => r <= 0,  // LE
@@ -1711,8 +1709,8 @@ impl<'a> Machine<'a> {
                 // field 13 cites it
                 let encs: Vec<Cbor> = refs
                     .iter()
-                    .map(|r| Cbor::Bytes(enc_value(&self.read_value(*r))))
-                    .collect();
+                    .map(|r| Ok(Cbor::Bytes(enc_value(&self.read_value(*r)?))))
+                    .collect::<Result<Vec<_>, FatalErr>>()?;
                 let ordn = self.receipts.len() as u64;
                 self.receipts.push(Cbor::Array(vec![
                     Cbor::UInt(ordn),
@@ -1725,72 +1723,67 @@ impl<'a> Machine<'a> {
             }
             Exec::ArrNew { cap, elem } => {
                 let c = containers::Container::new(containers::ARRAY_RRB16, *cap, *elem)
-                    .map_err(|_| FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: "EXPRESSION_TOO_COMPLEX" })?;
+                    .map_err(|e| FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: Cow::Owned(e) })?;
                 self.put_container(Self::sid_for(op, pc, sids), c);
                 Ok(None)
             }
             Exec::TblNew { cap, elem } => {
                 let c = containers::Container::new(containers::TABLE_MBTREE16, *cap, *elem)
-                    .map_err(|_| FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: "EXPRESSION_TOO_COMPLEX" })?;
+                    .map_err(|e| FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: Cow::Owned(e) })?;
                 self.put_container(Self::sid_for(op, pc, sids), c);
                 Ok(None)
             }
             Exec::ArrLen { a, bound } | Exec::TblLen { a, bound } => {
-                let c = self.container_at(*a).cloned()
-                    .ok_or(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: "EXPRESSION_TOO_COMPLEX" })?;
+                let c = self.container_at(*a).cloned()?;
                 if c.len() as i128 > *bound {
-                    return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: "EXPRESSION_TOO_COMPLEX" });
+                    return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: Cow::Borrowed("EXPRESSION_TOO_COMPLEX") });
                 }
                 let sid = Self::sid_for(op, pc, sids);
                 self.mint(sid, Value::int(c.len() as i128));
                 Ok(None)
             }
             Exec::ArrGet { a, idx, bound } => {
-                let i = self.ref_int(*idx);
-                let c = self.container_at(*a).cloned()
-                    .ok_or(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: "EXPRESSION_TOO_COMPLEX" })?;
-                let v = c.get_index(i).map_err(|_| FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: "ARR_GET index out of bounds" })?;
+                let i = self.ref_int(*idx)?;
+                let c = self.container_at(*a).cloned()?;
+                let v = c.get_index(i).map_err(|e| FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: Cow::Owned(e) })?;
                 if v > *bound {
-                    return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: "val > bound" });
+                    return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: Cow::Borrowed("val > bound") });
                 }
                 let sid = Self::sid_for(op, pc, sids);
                 self.mint(sid, Value::int(v));
                 Ok(None)
             }
             Exec::TblAt { a, rank, kbound: _, vbound } => {
-                let r = self.ref_int(*rank);
-                let c = self.container_at(*a).cloned()
-                    .ok_or(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: "EXPRESSION_TOO_COMPLEX" })?;
-                let (_, v) = c.at(r).map_err(|_| FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: "EXPRESSION_TOO_COMPLEX" })?;
+                let r = self.ref_int(*rank)?;
+                let c = self.container_at(*a).cloned()?;
+                let (_, v) = c.at(r).map_err(|e| FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: Cow::Owned(e) })?;
                 if v > *vbound {
-                    return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: "EXPRESSION_TOO_COMPLEX" });
+                    return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: Cow::Borrowed("EXPRESSION_TOO_COMPLEX") });
                 }
                 let sid = Self::sid_for(op, pc, sids);
                 self.mint(sid, Value::int(v));
                 Ok(None)
             }
             Exec::ArrSet { a, idx, val } | Exec::TblSet { a, key: idx, val } => {
-                let i = self.ref_int(*idx);
-                let v = self.ref_int(*val);
-                let c = self.container_at(*a).cloned()
-                    .ok_or(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: "EXPRESSION_TOO_COMPLEX" })?;
+                let i = self.ref_int(*idx)?;
+                let v = self.ref_int(*val)?;
+                let c = self.container_at(*a).cloned()?;
                 let next = if matches!(op, Exec::ArrSet { .. }) {
                     c.set_index(i, v)
                 } else {
                     c.set_key(i as u64, v)
                 }
-                .map_err(|_| FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: "EXPRESSION_TOO_COMPLEX" })?;
+                .map_err(|e| FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: Cow::Owned(e) })?;
                 let sid = Self::sid_for(op, pc, sids);
                 self.put_container(sid, next);
                 Ok(None)
             }
             Exec::TblGet { a, key, fallback, bound } => {
-                let k = self.ref_int(*key) as u64;
-                let c = self.container_at(*a).cloned()
-                    .ok_or(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: "EXPRESSION_TOO_COMPLEX" })?;
+                let k = self.ref_int(*key)? as u64;
+                let c = self.container_at(*a).cloned()?;
                 if let Some(v) = c.get_key(k) {
                     if v > *bound {
-                        return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: "EXPRESSION_TOO_COMPLEX" });
+                        return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: Cow::Borrowed("EXPRESSION_TOO_COMPLEX") });
                     }
                     let sid = Self::sid_for(op, pc, sids);
                     self.mint(sid, Value::int(v));
@@ -1804,12 +1797,32 @@ impl<'a> Machine<'a> {
                 Ok(Some(Transfer::Miss(tok, *fallback)))
             }
             Exec::ArrBatch { a, batch, cnt } | Exec::TblBatch { a, batch, cnt } => {
-                let _ = (a, batch, cnt);
-                Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: "EXPRESSION_TOO_COMPLEX" })
+                let c = self.container_at(*a).cloned()?;
+                let bv = self.read_value(*batch)?;
+                let pairs = match &bv {
+                    Value::Tuple(fs) => fs,
+                    _ => return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: Cow::Borrowed("EXPRESSION_TOO_COMPLEX") }),
+                };
+                if pairs.len() as u64 != *cnt {
+                    return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: Cow::Borrowed("EXPRESSION_TOO_COMPLEX") });
+                }
+                let mut items: Vec<(u64, i128)> = Vec::with_capacity(pairs.len());
+                for p in pairs {
+                    let kv = match p {
+                        Value::Tuple(kv) if kv.len() == 2 => kv,
+                        _ => return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: Cow::Borrowed("EXPRESSION_TOO_COMPLEX") }),
+                    };
+                    let k = value_as_i128(&kv[0], "batch key").map_err(|e| FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: Cow::Owned(e) })?;
+                    let v = value_as_i128(&kv[1], "batch val").map_err(|e| FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: Cow::Owned(e) })?;
+                    items.push((k as u64, v));
+                }
+                let next = c.batch(&items).map_err(|e| FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: Cow::Owned(e) })?;
+                let sid = Self::sid_for(op, pc, sids);
+                self.put_container(sid, next);
+                Ok(None)
             }
             Exec::ArrRoot { a } | Exec::TblRoot { a } => {
-                let c = self.container_at(*a).cloned()
-                    .ok_or(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: "EXPRESSION_TOO_COMPLEX" })?;
+                let c = self.container_at(*a).cloned()?;
                 let d = c.root();
                 let mut fields = Vec::new();
                 for w in d {
@@ -1822,11 +1835,11 @@ impl<'a> Machine<'a> {
             Exec::Call { callee, argc, args, retc: _, rets } => {
                 let depth = self.frames.len() as u64;
                 if depth >= 8 || *callee as usize >= self.callee_blocks.len() {
-                    return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: "EXPRESSION_TOO_COMPLEX" });
+                    return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: Cow::Borrowed("EXPRESSION_TOO_COMPLEX") });
                 }
                 let cid = *callee as usize;
                 if *argc > 64 {
-                    return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: "EXPRESSION_TOO_COMPLEX" });
+                    return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: Cow::Borrowed("EXPRESSION_TOO_COMPLEX") });
                 }
                 let reserve = self.callee_bh[cid] + 6; // + charge(OP_RET)
                 let parent_root = self.stack_root.clone();
@@ -1840,7 +1853,7 @@ impl<'a> Machine<'a> {
                 // Read every argument from the caller's instance context
                 // before replacing it; callee ids 0..argc-1 may collide with
                 // live caller sids (docs/qnir_calls.md §8.2).
-                let arg_values: Vec<i128> = args.iter().map(|a| self.ref_int(*a)).collect();
+                let arg_values: Vec<i128> = args.iter().map(|a| self.ref_int(*a)).collect::<Result<Vec<_>, _>>()?;
                 let saved_current = std::mem::take(&mut self.current);
                 for (i, v) in arg_values.into_iter().enumerate() {
                     self.mint(i as u64, Value::int(v)); // callee block-argument ids 0..argc-1
@@ -1865,22 +1878,23 @@ impl<'a> Machine<'a> {
                     ret_bound,
                 }))
             }
-            Exec::Ret { .. } => {
+            Exec::Ret { refs } => {
                 if self.frames.is_empty() {
-                    return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: "EXPRESSION_TOO_COMPLEX" });
+                    return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: Cow::Borrowed("EXPRESSION_TOO_COMPLEX") });
                 }
-                Ok(Some(Transfer::Ret))
+                let val = refs.first().map(|r| self.ref_int(*r)).transpose()?.unwrap_or(0);
+                Ok(Some(Transfer::Ret { val }))
             }
             Exec::Bitwise { tag, a, b, w } => {
                 // §9.2: closed width set, non-negative operands < 2^w.
                 if ![8u64, 16, 32, 64].contains(w) {
-                    return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: "EXPRESSION_TOO_COMPLEX" });
+                    return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: Cow::Borrowed("EXPRESSION_TOO_COMPLEX") });
                 }
-                let x = self.ref_int(*a);
-                let y = self.ref_int(*b);
+                let x = self.ref_int(*a)?;
+                let y = self.ref_int(*b)?;
                 let mask = if *w == 64 { u64::MAX } else { (1u64 << *w) - 1 };
                 if x < 0 || y < 0 || x as u128 > mask as u128 || y as u128 > mask as u128 {
-                    return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: "EXPRESSION_TOO_COMPLEX" });
+                    return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: Cow::Borrowed("EXPRESSION_TOO_COMPLEX") });
                 }
                 let (x, y) = (x as u64, y as u64);
                 let r = match *tag {
@@ -1888,11 +1902,11 @@ impl<'a> Machine<'a> {
                     33 => x | y,
                     34 => x ^ y,
                     35 => {
-                        if y >= *w { return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: "BSHL shift >= w" }); }
+                        if y >= *w { return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: Cow::Borrowed("BSHL shift >= w") }); }
                         x.checked_shl(y as u32).unwrap_or(0) & mask
                     }
                     36 => {
-                        if y >= *w { return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: "BSHR shift >= w" }); }
+                        if y >= *w { return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: Cow::Borrowed("BSHR shift >= w") }); }
                         x.checked_shr(y as u32).unwrap_or(0)
                     }
                     _ => unreachable!(),
@@ -1904,7 +1918,7 @@ impl<'a> Machine<'a> {
             Exec::Hash { a, b_bnd } => {
                 // §9.3: canonical §2.6 bytes, declared byte bound, 4-word
                 // TUPLE in the §7.3.1 ARR_ROOT/TBL_ROOT layout.
-                let bytes = crate::value::enc_value(&self.read_value(*a));
+                let bytes = crate::value::enc_value(&self.read_value(*a)?);
                 if bytes.len() as u64 > *b_bnd || *b_bnd == 0 || *b_bnd > 65536 {
                     return Err(etc());
                 }
@@ -1928,7 +1942,7 @@ impl<'a> Machine<'a> {
             let site = (pc.0, pc.1, slot);
             let n = *self.traversals.get(&site).unwrap_or(&0);
             if n + 1 > self.profile.trip_ceiling as u64 {
-                return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: "trip ceiling exceeded" });
+                return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: Cow::Borrowed("trip ceiling exceeded") });
             }
         }
         Ok(())
@@ -2124,7 +2138,7 @@ impl<'a> Machine<'a> {
             outcome,
             records: self.records,
             trace: self.trace,
-            cause: self.fatal_reason.unwrap_or("NONE").to_string(),
+            cause: self.fatal_reason.unwrap_or(Cow::Borrowed("NONE")).into_owned(),
             boundaries: self.boundaries,
             per_class: self.per_class,
             acc: self.acc,

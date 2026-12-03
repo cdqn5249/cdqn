@@ -326,13 +326,15 @@ pub fn dec_insn_gated(r: &mut WordReader, allow_ext: bool) -> Result<Insn, Strin
             targets.push(fb);
             skip_bnd(r)?; // val bound
         }
-        OP_ARR_SET | OP_TBL_SET | OP_ARR_BATCH | OP_TBL_BATCH if allow_ext => {
+        OP_ARR_SET | OP_TBL_SET if allow_ext => {
             refs.push(r.next("instruction")?);
             refs.push(r.next("instruction")?);
             refs.push(r.next("instruction")?);
-            if tag == OP_ARR_BATCH || tag == OP_TBL_BATCH {
-                r.take_count("batch count")?;
-            }
+        }
+        OP_ARR_BATCH | OP_TBL_BATCH if allow_ext => {
+            refs.push(r.next("instruction")?); // arr/tbl
+            refs.push(r.next("instruction")?); // batch tuple ref
+            r.take_count("batch count")?;
         }
         OP_CALL if allow_ext => {
             // qir-enc-4: 30, cnt(callee_id), cnt(argc), argc×ref,

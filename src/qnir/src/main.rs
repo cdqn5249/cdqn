@@ -2362,6 +2362,7 @@ mod eval_cbor_tests {
         ];
         let bytes = envelope_v("qir-enc-3", 5, &words, false);
         let run = run_vector(&bytes, 1000, &bhat::golden_profile(), &[]).unwrap();
+        eprintln!("DEBUG cause={} outcome={}", run.cause, outcome_name(run.outcome));
         assert_eq!(outcome_name(run.outcome), "SUCCESS");
         assert_eq!(run.records.len(), 5);
     }
@@ -2379,8 +2380,8 @@ mod eval_cbor_tests {
     fn const_ins(v: u64, bnd: u64) -> Vec<u64> {
         vec![1, 1, 1, v, 1, 1, 1, bnd, 0]
     }
-    fn call_ins(cid: u64) -> Vec<u64> {
-        vec![30, cid, 1, 0, 1, 1, 1, 1, 255, 0]
+    fn call_ins(cid: u64, arg: u64) -> Vec<u64> {
+        vec![30, cid, 1, arg, 1, 1, 1, 1, 255, 0]
     }
     fn ret_ins() -> Vec<u64> {
         vec![31, 1, 0, 0]
@@ -2432,10 +2433,10 @@ mod eval_cbor_tests {
         let mut c1 = const_ins(3, 255);
         c1.extend_from_slice(&ret_ins());
         let mut c0 = const_ins(2, 255);
-        c0.extend_from_slice(&call_ins(1));
+        c0.extend_from_slice(&call_ins(1, 0));
         c0.extend_from_slice(&ret_ins());
         let mut entry = const_ins(1, 255);
-        entry.extend_from_slice(&call_ins(0));
+        entry.extend_from_slice(&call_ins(0, 2));
         entry.extend_from_slice(&halt_ins());
         let bytes = envelope_calls(
             vec![block(&c0, 3), block(&c1, 2)],
@@ -2454,7 +2455,7 @@ mod eval_cbor_tests {
         let mut c0 = const_ins(300, 255);
         c0.extend_from_slice(&ret_ins());
         let mut entry = const_ins(1, 255);
-        entry.extend_from_slice(&call_ins(0));
+        entry.extend_from_slice(&call_ins(0, 1));
         entry.extend_from_slice(&halt_ins());
         let bytes = envelope_calls(vec![block(&c0, 2)], entry, 3);
         let run = run_vector(&bytes, 1000, &bhat::golden_profile(), &[]).unwrap();
@@ -2472,7 +2473,7 @@ mod eval_cbor_tests {
         let mut c0 = vec![2, 0, 0, 1, 1, 1, 255, 0]; // CLOAD addr 0, fallback blk 0
         c0.extend_from_slice(&ret_ins());
         let mut entry = const_ins(1, 255);
-        entry.extend_from_slice(&call_ins(0));
+        entry.extend_from_slice(&call_ins(0, 1));
         entry.extend_from_slice(&halt_ins());
         let bytes = envelope_calls(vec![block(&c0, 2)], entry, 3);
         let run = run_vector(&bytes, 1000, &bhat::golden_profile(), &[]).unwrap();
@@ -2487,14 +2488,14 @@ mod eval_cbor_tests {
         // Nine nested calls: c_i calls c_{i+1}; c8 returns.  Depth 9 > C_max.
         let mut cbs = Vec::new();
         for i in 0..9u64 {
-            let mut b = call_ins(i + 1);
+            let mut b = call_ins(i + 1, 0);
             b.extend_from_slice(&ret_ins());
             cbs.push(block(&b, 2));
         }
         let mut b = ret_ins();
         cbs.push(block(&b, 1));
         let mut entry = const_ins(1, 255);
-        entry.extend_from_slice(&call_ins(0));
+        entry.extend_from_slice(&call_ins(0, 10));
         entry.extend_from_slice(&halt_ins());
         let bytes = envelope_calls(cbs, entry, 3);
         let run = run_vector(&bytes, 1000, &bhat::golden_profile(), &[]).unwrap();
@@ -2595,12 +2596,12 @@ mod eval_cbor_tests {
         // callee 0 (x::B): CALL callee1 -> then CONST (instruction AFTER callee1
         // returns) -> OP_RET
         let mut b = const_ins(4, 255);
-        b.extend_from_slice(&call_ins(1));
+        b.extend_from_slice(&call_ins(1, 0));
         b.extend_from_slice(&const_ins(2, 255));
         b.extend_from_slice(&ret_ins());
         // caller B0: CONST -> CALL callee0 -> HALT
         let mut entry = const_ins(1, 255);
-        entry.extend_from_slice(&call_ins(0));
+        entry.extend_from_slice(&call_ins(0, 2));
         entry.extend_from_slice(&halt_ins());
         // callee0 listed first: x::B=0 -> x::A=1 (K6a topological order)
         envelope_calls(vec![block(&b, 4), block(&a, 2)], entry, 3)
@@ -2623,19 +2624,19 @@ mod eval_cbor_tests {
         // K6a: callee1 -> callee0 (reverse order / callee_id <= caller_id)
         let mut bad_a = const_ins(3, 255);
         bad_a.extend_from_slice(&ret_ins());
-        let mut bad_b = call_ins(0); // callee1 -> callee0: reverse order
+        let mut bad_b = call_ins(0, 0); // callee1 -> callee0: reverse order
         bad_b.extend_from_slice(&ret_ins());
         let mut entry = const_ins(1, 255);
-        entry.extend_from_slice(&call_ins(0));
+        entry.extend_from_slice(&call_ins(0, 2));
         entry.extend_from_slice(&halt_ins());
         let bytes = envelope_calls(vec![block(&bad_a, 2), block(&bad_b, 3)], entry, 3);
         assert!(run_vector(&bytes, 1000, &bhat::golden_profile(), &[]).is_err());
 
         // K6a: self-call callee0 -> callee0
-        let mut selfc = call_ins(0);
+        let mut selfc = call_ins(0, 0);
         selfc.extend_from_slice(&ret_ins());
         let mut e2 = const_ins(1, 255);
-        e2.extend_from_slice(&call_ins(0));
+        e2.extend_from_slice(&call_ins(0, 1));
         e2.extend_from_slice(&halt_ins());
         let bytes2 = envelope_calls(vec![block(&selfc, 3)], e2, 3);
         assert!(run_vector(&bytes2, 1000, &bhat::golden_profile(), &[]).is_err());
