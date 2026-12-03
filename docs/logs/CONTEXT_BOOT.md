@@ -3,39 +3,32 @@
 Truth-source-first. Verify `git rev-parse HEAD`, `git status -s`, run `cargo test --offline`, recompute `sha-256`, re-read source & logs before claiming. Receipt log per task. F19.
 
 ## Current
-`HEAD` `8707686d3192bb2d9e69a0341a686dd949a191e8`, clean. QnLang `[PENDING]`, QnIR `[PENDING]`. Option B QnLang Alpha. Stage-1 `src/qnlangc-stage1/`.
+`HEAD` `af6a3a69085e6fc18a0948266e2a432051cad0f8` (`main==origin/main`), clean. QnLang `[PENDING]`, QnIR `[PENDING]`. Option B QnLang Alpha. Stage-1 `src/qnlangc-stage1/`.
 
 ## Session-Boot Protocol
 - New AI Studio chat uploads Point 1 only (docs/logs/CONTEXT_BOOT.md, docs/simemp.md, docs/boc.md).
-- First OpenCode task of a new chat session is a read-only D(Session) preflight: git rev-parse HEAD, git status -s, docs/logs/{qnir,qnlang}/index.md, latest receipt log(s), active spec/source slice.
-- Keep CONTEXT_BOOT.md <= 40 lines; refresh HEAD, counts, gaps only from verified commit/test receipts.
-- Receipt log per implementation task; truth-sources-first; F19.
-- Always apply two-stage BOC (docs/simemp.md §7, docs/boc.md) for any decision; if INCONCLUSIVE/tied, choose the option closest to SIMEMP Tier-1 / Dependencies Determinism invariants.
+- First OpenCode task of a new chat session: read-only D(Session) preflight (`git rev-parse HEAD`, `git status -s`, `docs/logs/{qnir,qnlang}/index.md`, latest receipts, active spec/source slice).
+- CONTEXT_BOOT.md <= 40 lines; refresh from verified commit/test receipts only. Receipt log per task; truth-sources-first; F19.
+- Two-stage BOC (`docs/simemp.md` §7, `docs/boc.md`) for decisions; if INCONCLUSIVE/tied, choose closest to SIMEMP Tier-1 / Dependencies Determinism.
 
 ## F19
-- `src/qnir/`+`src/qnir-py/`: QnIR only; NOT `src/qnlangc*`,`docs/qnir*`,`docs/qnir_goldens.md`,`docs/_data/glossary`. 
-- `src/qnlangc/`+`src/qnlangc-stage1/`: QnLang; NOT `src/qnir*`,`docs/qnir*`,`docs/qnir_goldens.md`,`docs/_data/glossary`. 
-- `docs/logs/qnir/`: QnIR receipts. `docs/logs/qnlang/`: QnLang receipts. `docs/logs/`. no `docs/index.md`. 
+- `src/qnir/`+`src/qnir-py/`: QnIR only; NOT `src/qnlangc*`,`docs/qnir*`,`docs/qnir_goldens.md`,`docs/_data/glossary`.
+- `src/qnlangc/`+`src/qnlangc-stage1/`: QnLang only; NOT `src/qnir*`,`docs/qnir*`,`docs/qnir_goldens.md`,`docs/_data/glossary`.
+- `docs/logs/qnir/` QnIR receipts; `docs/logs/qnlang/` QnLang receipts. No `docs/index.md`.
 
-## Baseline (verified)
+## Baseline (verified, 2026-12-03)
 | area | count | truth |
-|---|---|---|
-| `src/qnir` | 25/25 | `cargo test --offline`; `prog=f.ret_prog`,`folded_vec`,`K6a`,`84/84`,`C/K/B/F27/F6`; `T36` `09c96df` |
-| `src/qnir-py` | PASS | `qnir_ref.py`; `nested`,`prog=f["ret_prog"]`,`folded`,`K6a`; `Rust==Python` |
-| `src/qnlangc` | 33/33 | `modules.rs` arena merge+`alias::`; `lower.rs` topological `callees`+nested `b_hat`; `Q(use)`; `Q(2:cons)`,`Q(match)`,`Q(fold)`,`Q(loop)`,`Q(arr_new)`,`Q(store)`,`Q(load)`,`Q(band/bor/bxor/bshl/bshr)`,`Q(hash)`,`Q(workflow)` |
-| `src/qnlangc-stage1` | `driver_test` | `types.qnl`916/54`50c1960d`,`cbor.qnl`1055/45`d6624d2c`,`driver_test.qnl`552/17`786e8fd5`; `b_hat=124 n=23 124/124/0 Rust==Python` |
+|---|---:|---|
+| `src/qnir` | 31/31 | `cargo test --offline -q` ×3; 84/84 corpus, `E=5a438424...15da`, trace `369ada2b...5866`; F27/F6 PASS; K `e83189cb00a56497`, C `2c96b152f38a7d44`, B `b6e8626488aa936a` |
+| `src/qnir-py` | PASS | `python src/qnir-py/qnir_ref.py` (usage OK); Rust==Python parity on T77 fixtures/traces |
+| `src/qnlangc` | 80/80 | `cargo test --offline -q` (CARGO_INCREMENTAL=0), exit 0; T74/T76 nested-call/entry-sid parity |
 
-Digests `K e83189cb00a56497`,`C 2c96b152f38a7d44`,`B b6e8626488aa936a`,`F27`,`F6`. 
+## Stage-1 `lexer->parser->emit` baseline (`src/qnlangc-stage1/`)
+`types.qnl` 54L `be1e5d89`, `cbor.qnl` 45L `52d7756d`, `driver_test.qnl` 17L `0d948378`, `lexer.qnl` 107L `172b2f86`, `parser.qnl` 86L `022b8434`, `emit.qnl` 252L `4d8fc569` (sha256[:8]).
 
-## Logs
-- `docs/logs/qnir/index.md`,`step6-2-call-artifact-share`,`t36-nested-opcall-retprog-bhat-k6a`. 
-- `docs/logs/qnlang/index.md`,`stage0-qnlangc-rung0`,`stage0-qir-enc5-bootstrap`,`stage0-exposer-r12`,`stage1-t33-t34-t37-modules-calls-parity`,`stage0-t39-t40-readiness-audit`. 
+## Latest logs
+- QnIR: `docs/logs/qnir/index.md` — `t70-primitive-trace-default`, `t77-undefined-sid-cause-preservation`.
+- QnLang: `docs/logs/qnlang/index.md` — `t74-nested-call-bhat`, `t76-entry-sid-offset`.
 
-## Stage-1 `D(Task)`
-- syntax lowering: `docs/qnlang.md` §3/§4 + `src/qnlangc/src/{lexer,parser,ast,gates,lower}.rs`. 
-- modules `Q(use)`: `docs/qnir_calls.md` §8.2/8.4 + `src/qnlangc/src/modules.rs`. 
-- readiness: `docs/logs/qnlang/stage0-t39-t40-readiness-audit.md`. 
-- QnIR nested `OP_CALL`: `docs/qnir_calls.md` §8.2/8.4 + `src/qnir/src/interp.rs` + `docs/logs/qnir/t36-…`. 
-
-## Open gaps (Stage-1)
-`Q(6:sym)` no; `Q(2:split)` unlowered; `.0/.1` unlowered; `Q(reuse)` `0U` no `QO-21`; `Q(bypass)` no `OP_BYPASS`; `Q(2:split)`; no `Q(arr_get)/ARR_GET`; `Q(load)` table only; append-only `Q(store)`; no string→`Q(array)<u8>`,`CLOAD`,byte/char; single block-0 `Q(loop)/Q(fold)`,`trip(K)`,no `BR/JMP`; `trip(K)<=S_max`,no `scc_dp_states`,`F_max` QnIR-side; `Q(variant)` not `alias::`,`E_NAMESPACE_COLLISION`. UNVERIFIED: `modules.rs` diamond `Q(use)`; `F_max=64` across `BR/JMP`. 
+## Open Alpha gaps
+`Q(2:split)` / `.0/.1` lowering; `BR/JMP` CFG lowering; broader Stage-1 AST/emit; `OP_CALL` containers. `Chronosa` & `QnKernel` deferred post-Alpha.
