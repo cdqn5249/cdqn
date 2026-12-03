@@ -1043,9 +1043,10 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
     for (cid, t) in ordered.iter().enumerate() {
         callee_ids.insert(callee_name(t).unwrap_or_default(), cid as u64);
     }
+    let n_callees = ordered.len() as u64;
     let mut em = Emitter {
         p, norm: &norm, erased: erased.clone(), words: Vec::new(), op_tags: Vec::new(),
-        opcodes: 0, refs: HashMap::new(), types: HashMap::new(), next_id: 0, callee_ids, store_idx: HashMap::new(),
+        opcodes: 0, refs: HashMap::new(), types: HashMap::new(), next_id: n_callees, callee_ids, store_idx: HashMap::new(),
         next_store_idx: 0, call_targets: Vec::new(), hash_bnds: Vec::new(), bootstrap,
         in_callee: false, segments: Vec::new(), diags: Vec::new(),
     };
@@ -1056,7 +1057,8 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
             "remove the call cycle; nested OP_CALL may only target callee_id > i"));
     }
     // Q(anchor) names are canonical genesis values (§5.2/§3.1): CONST Q(0)
-    // with the anchor's declared bound.
+    // with the anchor's declared bound. Entry sids start at n_callees so
+    // wire refs match make_sids(entry, n_callees) in qnir/qnir-py (T76).
     for t in &p.tops {
         if let TopKind::Anchor { name, ty, .. } = &t.kind {
             let h = bound_hi(ty).unwrap_or(u64::MAX);
@@ -1066,23 +1068,20 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
             em.refs.insert(name.clone(), rid);
         }
     }
-    // Top declaration names denote their callee handle (used by modal_as).
+    // Non-emitting callable-name handles (e.g. modal_as(route,...)); do not bump next_id.
     for t in &p.tops {
         let name = match &t.kind {
             TopKind::Pattern { name, .. } | TopKind::Workflow { name, .. } | TopKind::Falsify { name, .. } => Some(name.clone()),
             _ => None,
         };
         if let Some(n) = name {
-            let id = em.next_id;
-            em.next_id += 1;
-            em.refs.insert(n, id);
+            em.refs.insert(n, n_callees);
         }
     }
 
     let mut callees: Vec<Cbor> = Vec::new();
     let mut callee_interiors: Vec<u64> = Vec::new();
     let mut direct: Vec<Vec<usize>> = Vec::new();
-    let mut max_callee_next = 0u64;
     let call_names: Vec<String> = ordered.iter().filter_map(|t| callee_name(t)).collect();
     for t in &ordered {
         let t: &TopDecl = *t;
@@ -1141,7 +1140,6 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
             let mut called_ptops: Vec<usize> = Vec::new();
             if let Some(b) = callee_body(t) { collect_calls(p, b, &call_names, &mut called_ptops); }
             direct.push(called_ptops);
-            max_callee_next = max_callee_next.max(em.next_id);
             em.next_id = saved_next;
             em.refs = saved_refs;
             em.types = saved_types;
@@ -1163,33 +1161,10 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
         }
     }
 
-    // T54: QnIR allocates value ids from one flat counter across frames: the
-    // entry stream starts after the callee-table length, while each callee
-    // starts after its own arity. Without reservation, a callee's internal
-    // ids can overwrite live entry values (observed as EXPRESSION_TOO_COMPLEX
-    // when a call result feeds Q(arr_set)). Reserve unused callee-table slots
-    // so every live entry id is strictly above every callee-internal id.
-    // Unused slots are never called and add no charge or B_hat contribution.
-    let real_callees = callees.len();
-    let padding = if real_callees == 0 {
-        0
-    } else {
-        max_callee_next.saturating_sub(real_callees as u64).saturating_add(1)
-    };
-    for i in 0..padding {
-        let idx = real_callees as u64 + i;
-        // Padding callee: arity 0, one OP_RET (retc=1, ref 0). Never called.
-        let cblock = vec![0u64, 0u64, 1u64, OP_RET, 1u64, 0u64, 0u64];
-        callees.push(Cbor::Array(vec![
-            Cbor::UInt(idx),
-            Cbor::Bytes(Vec::new()),
-            Cbor::Bytes(Vec::new()),
-            Cbor::Bytes(words_to_bytes(&cblock)),
-        ]));
-        callee_interiors.push(charge_at(OP_RET, 0));
-        direct.push(Vec::new());
-    }
-    em.next_id += padding;
+    // T76: T63 added Frame.saved_current isolation in qnir/qnir-py, so
+    // dummy padding callees are unnecessary and invalid. Entry value-defining
+    // sids start at n_callees (total key-9 callees), matching make_sids(entry, n_callees);
+    // em.next_id is already n_callees + emitted anchor sids (restored after callee emission).
 
     // Compositional folded callee interiors (reverse topo, K6a): each call
     // site contributes the callee's full interior bound including nested
@@ -1293,7 +1268,7 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
     let digest = cbor.as_ref().map(|c| sha256::hex16(&sha256::sha256(c))).unwrap_or_default();
     LowerResult {
         ok, cbor, sha256: digest, bytes, words, opcodes: em.opcodes, blocks: 1,
-        callees: real_callees, ext_records: 0, b_hat: Some(b_hat),
+        callees: callees.len(), ext_records: 0, b_hat: Some(b_hat),
         budgets: erased.budgets.iter().map(|(n, _, v)| (n.clone(), *v)).collect(),
         budget_checks,
         diagnostics: em.diags,

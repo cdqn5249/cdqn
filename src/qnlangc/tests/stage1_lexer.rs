@@ -160,7 +160,7 @@ fn array_lexer_driver_succeeds_in_rust_and_python() {
         let out = String::from_utf8_lossy(&o.stdout).to_string();
         assert!(out.contains("outcome: SUCCESS"), "rust: {out}");
         assert!(out.contains("B_hat = 6984"), "rust: {out}");
-        assert!(out.contains("final P1 = fe91c35eeef6115be83f38803f8395c77ae9f5243f5a2376c7c7785302e00800"), "rust: {out}");
+        assert!(out.contains("final P1 = 36043a6d62228286f3569061257929e8c982af63f5e0335d567c0b7668512f21"), "rust: {out}");
         Some(out)
     } else {
         eprintln!("SKIP rust parity: {} not built", qnir.display());

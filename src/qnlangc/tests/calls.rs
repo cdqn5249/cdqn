@@ -110,7 +110,7 @@ fn multi_arg_pattern_calls_encode_every_argument() {
         "multiarg",
         MULTIARG,
         92,
-        "c977b21fc2352e8f827e67b2e82326926555b095efc81e17a27a7446da239759",
+        "617fd8306ea6474e7590c2c2d056cb99feb48741bdbb629350dea18d1809065b",
     );
 }
 
@@ -120,7 +120,7 @@ fn call_result_into_arr_set_succeeds() {
         "callset",
         CALL_TO_ARRSET,
         86,
-        "5a150ae50ece4ca831335379789431338167afec2fc7adaace4f14e02cfaf321",
+        "7d44700466e49d7e5c424a26d62779205d539852cb7b77eee8762d5669f5f086",
     );
 }
 
@@ -130,7 +130,7 @@ fn array_accumulator_fold_inside_callee_succeeds() {
         "calleefold",
         CALLEE_FOLD,
         150,
-        "37f958dee9618bac60f6f0d13d4cb57c4cdbfee4bf5fd9d5e5227db1459cd9fb",
+        "2377207fc640b7d6e793adaa970f74b0a12cd007800626bea8f2e52de5834e98",
     );
 }
 
@@ -142,7 +142,7 @@ fn nested_pattern_caller_locals_survive_child_return() {
         "nested",
         NESTED,
         122,
-        "6413af47c088a82aece20be0f1126af5a259651739c4eb0a6608268a79e8346f",
+        "01f79f187708d352816e3988283ff8f5793580f8bdba270590255be245bff0d6",
     );
 }
 

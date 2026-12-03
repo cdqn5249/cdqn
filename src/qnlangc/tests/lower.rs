@@ -13,7 +13,7 @@ fn fixture(name: &str) -> String {
 fn emits_deterministic_cbor_on_declared_subset() {
     let p = parser::parse_source(MINIMAL).unwrap();
     let r = lower::lower(&p, MINIMAL);
-    assert!(r.ok, "diagnostics: {:?}", r.diagnostics.iter().map(|d| &d.code).collect::<Vec<_>>());
+    assert!(r.ok, "diagnostics: {:?}", r.diagnostics.iter().map(|d| (&d.code, &d.short, &d.actual, d.span.line, d.span.col)).collect::<Vec<_>>());
     let bytes = r.cbor.as_ref().unwrap();
     assert_eq!(&bytes[0..1], &[0xaa]); // definite-length map, keys 0..=9
     assert_eq!(bytes.len(), r.bytes);

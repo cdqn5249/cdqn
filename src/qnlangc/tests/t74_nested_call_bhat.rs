@@ -98,13 +98,9 @@ emit receipt;
     assert!(rust.contains("outcome: SUCCESS"), "CMD={}\n{rust}", qnir_cmd().display());
     let qnir_bhat = parse_bhat(&rust);
     assert_eq!(r.b_hat, Some(qnir_bhat), "qnlangc b_hat {:?} != qnir B_hat {qnir_bhat}", r.b_hat);
-    if let Some(py) = run_py(&cbor) {
-        if py.contains("outcome: SUCCESS") {
-            assert_eq!(key_lines(&rust), key_lines(&py), "Rust/Python parity");
-        } else {
-            eprintln!("SKIP python parity (qnir-py limitation): {}", py.lines().last().unwrap_or(""));
-        }
-    }
+    let py = run_py(&cbor).expect("python/qnir-py required for strict parity");
+    assert!(py.contains("outcome: SUCCESS"), "python parity: {py}");
+    assert_eq!(key_lines(&rust), key_lines(&py), "Rust/Python parity");
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -143,13 +139,9 @@ emit receipt;
     assert!(rust.contains("outcome: SUCCESS"), "{rust}");
     let qnir_bhat = parse_bhat(&rust);
     assert_eq!(r.b_hat, Some(qnir_bhat), "qnlangc b_hat {:?} != qnir B_hat {qnir_bhat}", r.b_hat);
-    if let Some(py) = run_py(&cbor) {
-        if py.contains("outcome: SUCCESS") {
-            assert_eq!(key_lines(&rust), key_lines(&py), "Rust/Python parity");
-        } else {
-            eprintln!("SKIP python parity (qnir-py limitation): {}", py.lines().last().unwrap_or(""));
-        }
-    }
+    let py = run_py(&cbor).expect("python/qnir-py required for strict parity");
+    assert!(py.contains("outcome: SUCCESS"), "python parity: {py}");
+    assert_eq!(key_lines(&rust), key_lines(&py), "Rust/Python parity");
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -217,13 +209,9 @@ emit receipt;
     assert!(rust.contains("outcome: SUCCESS"), "{rust}");
     let qnir_bhat = parse_bhat(&rust);
     assert_eq!(r.b_hat, Some(qnir_bhat), "qnlangc b_hat {:?} != qnir B_hat {qnir_bhat}", r.b_hat);
-    if let Some(py) = run_py(&cbor) {
-        if py.contains("outcome: SUCCESS") {
-            assert_eq!(key_lines(&rust), key_lines(&py), "Rust/Python parity");
-        } else {
-            eprintln!("SKIP python parity (qnir-py limitation): {}", py.lines().last().unwrap_or(""));
-        }
-    }
+    let py = run_py(&cbor).expect("python/qnir-py required for strict parity");
+    assert!(py.contains("outcome: SUCCESS"), "python parity: {py}");
+    assert_eq!(key_lines(&rust), key_lines(&py), "Rust/Python parity");
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -268,4 +256,48 @@ Q(pattern) mid(x : u64) -> u64 ![may_emit(receipt)] {
     let rf = lower::lower_with_target(&p, &src_fail, "qir-enc-5");
     assert!(!rf.ok, "boundary fail should reject");
     assert!(rf.diagnostics.iter().any(|d| d.code == "E_SMAX_OR_BUDGET"), "expected E_SMAX_OR_BUDGET, got {:?}", rf.diagnostics.iter().map(|d|&d.code).collect::<Vec<_>>());
+}
+
+#[test]
+fn nonzero_entry_arg_nested_call_value_and_parity() {
+    let src = r#"Q(dcc) d;
+Q(kappa) dyadic;
+Q(domain) Qm;
+Q(mode) L0;
+Q(type) T : u64;
+Q(anchor) za : Q(0) : T;
+Q(pattern) inner(x : u64) -> u64 ![may_emit(receipt)] {
+  x + Q(1) -> y : u64;
+  -> y
+}
+Q(pattern) outer(p : u64) -> u64 ![may_emit(receipt)] {
+  p + Q(1) -> a : u64;
+  inner(a) -> b : u64;
+  p + b -> r : u64;
+  -> r
+}
+Q(7) -> z : u64;
+outer(z) -> out : u64;
+Q(arr_new)<u64, cap(1)> -> arr : Q(array)<u64, cap(1)> ![budget(4 U)];
+Q(arr_set)(arr, za, out) -> arr2 : Q(array)<u64, cap(1)>;
+Q(arr_get)(arr2, za) -> got : u64;
+Q(drop)(arr2);
+emit receipt;
+"#;
+    let r = lower_src(src);
+    let dir = std::env::temp_dir().join(format!("qn_t74_nonzero_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir); fs::create_dir_all(&dir).unwrap();
+    let cbor = dir.join("p.cbor");
+    fs::write(&cbor, r.cbor.as_ref().unwrap()).unwrap();
+    let rust = run_qnir(&cbor);
+    assert!(rust.contains("outcome: SUCCESS"), "CMD={}\n{rust}", qnir_cmd().display());
+    let qnir_bhat = parse_bhat(&rust);
+    assert_eq!(r.b_hat, Some(qnir_bhat), "qnlangc b_hat {:?} != qnir B_hat {qnir_bhat}", r.b_hat);
+    // value-asserting ARR_GET: result must be 16 (7 + (7+1+1)), not 0/overwritten
+    assert!(rust.lines().any(|l| l.contains("op=ARR_GET(19)") && l.contains("out=16")), "rust ARR_GET value mismatch:\n{rust}");
+    let py = run_py(&cbor).expect("python/qnir-py required for strict parity");
+    assert!(py.contains("outcome: SUCCESS"), "python parity: {py}");
+    assert!(py.lines().any(|l| l.contains("op=ARR_GET(19)") && l.contains("out=16")), "python ARR_GET value mismatch:\n{py}");
+    assert_eq!(key_lines(&rust), key_lines(&py), "Rust/Python parity");
+    let _ = fs::remove_dir_all(&dir);
 }
