@@ -9,7 +9,7 @@ const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 const PIN_TYPES: &str = "be1e5d8919845ffdd5d3ab80576edb6a33df05855a1b8c5218ec7c6253865b0e";
 const PIN_LEXER: &str = "172b2f86e8bd846ec3814a0d8978c5a505fd6975ff3d8d057426f51ca5aadcc7";
 const PIN_PARSER: &str = "022b8434cf2ba12d67e38c789cdec5587c322bc15125c41810a6220110748032";
-const PIN_EMIT: &str = "4d8fc5692cd7f9d26b9b90fb7a5c5d82436d9c51e2a2d9b45d2901a64f928007";
+const PIN_EMIT: &str = "89106f59cc6178710824297a7123030174e0d0adfbcc8fe32899bba8190c8ff4";
 const PIN_CBOR: &str = "52d7756d89764b1e2f4c32139f3370e9dd56ae8a7c99b945b3c7c835e4448efa";
 
 fn stage1(name: &str) -> PathBuf {
@@ -196,7 +196,12 @@ fn emit_is_a_pure_library_with_exact_digest_pin() {
     assert_eq!(sha256_file(&stage1("lexer.qnl")), PIN_LEXER);
     assert_eq!(sha256_file(&stage1("parser.qnl")), PIN_PARSER);
     assert_eq!(sha256_file(&stage1("emit.qnl")), PIN_EMIT);
-    for name in ["stage1_emit.qnl", "stage1_emit_zero.qnl"] {
+    for name in [
+        "stage1_emit.qnl",
+        "stage1_emit_zero.qnl",
+        "stage1_emit_one.qnl",
+        "stage1_emit_seven.qnl",
+    ] {
         let text = std::fs::read_to_string(fixture(name)).unwrap();
         for pin in [PIN_LEXER, PIN_PARSER, PIN_EMIT] {
             assert!(text.contains(&format!("sha-256:{pin}")), "{name} pin {pin}");
@@ -210,7 +215,10 @@ struct Variant {
     len: usize,
 }
 
-const VARIANTS: [Variant; 1] = [
+const VARIANTS: [Variant; 4] = [
+    Variant { fixture: "stage1_emit_zero.qnl", digit: '0', len: 283 },
+    Variant { fixture: "stage1_emit_one.qnl", digit: '1', len: 291 },
+    Variant { fixture: "stage1_emit_seven.qnl", digit: '7', len: 291 },
     Variant { fixture: "stage1_emit.qnl", digit: '9', len: 291 },
 ];
 

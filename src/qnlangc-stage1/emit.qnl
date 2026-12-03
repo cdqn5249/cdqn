@@ -10,7 +10,7 @@ Q(anchor) ez : Q(0) : ET;
 Q(pattern) emit_cbor_len(ast : u64) -> u64 ![may_emit(receipt)] {
   Q(bshr)(ast, Q(16)) -> sh : u64;
   Q(band)(sh, Q(255)) -> lv : u64;
-  Q(bshr)(lv + Q(255), Q(8)) -> nz : u64;
+  (lv != Q(48)) -> nz : u64;
   nz * Q(8) -> dext : u64;
   Q(283) + dext -> len : u64;
   -> len
@@ -19,7 +19,7 @@ Q(pattern) emit_cbor_len(ast : u64) -> u64 ![may_emit(receipt)] {
 Q(pattern) emit_key6_word(ast : u64) -> u64 ![may_emit(receipt)] {
   Q(bshr)(ast, Q(16)) -> sh : u64;
   Q(band)(sh, Q(255)) -> lv : u64;
-  Q(bshr)(lv + Q(255), Q(8)) -> nz : u64;
+  (lv != Q(48)) -> nz : u64;
   nz * Q(360576423682899968) -> a1 : u64;
   Q(1) - nz -> onz : u64;
   onz * Q(360576423548682240) -> a0 : u64;
@@ -31,7 +31,7 @@ Q(pattern) emit_w24(ast : u64) -> u64 ![may_emit(receipt)] {
   Q(bshr)(ast, Q(16)) -> sh : u64;
   Q(band)(sh, Q(255)) -> lv : u64;
   lv - Q(48) -> val : u64;
-  Q(bshr)(lv + Q(255), Q(8)) -> nz : u64;
+  (lv != Q(48)) -> nz : u64;
   val * Q(16777216) -> valw : u64;
   nz * valw -> a1 : u64;
   Q(1) - nz -> onz : u64;
@@ -48,7 +48,7 @@ Q(pattern) emit_w26(ast : u64) -> u64 ![may_emit(receipt)] {
   Q(bshr)(ast, Q(16)) -> sh : u64;
   Q(band)(sh, Q(255)) -> lv : u64;
   lv - Q(48) -> val : u64;
-  Q(bshr)(lv + Q(255), Q(8)) -> nz : u64;
+  (lv != Q(48)) -> nz : u64;
   nz * Q(16777216) -> a1 : u64;
   Q(1) - nz -> onz : u64;
   onz * Q(33554431) -> a0 : u64;
@@ -60,7 +60,7 @@ Q(pattern) emit_w27(ast : u64) -> u64 ![may_emit(receipt)] {
   Q(bshr)(ast, Q(16)) -> sh : u64;
   Q(band)(sh, Q(255)) -> lv : u64;
   lv - Q(48) -> val : u64;
-  Q(bshr)(lv + Q(255), Q(8)) -> nz : u64;
+  (lv != Q(48)) -> nz : u64;
   nz * Q(33554431) -> a1 : u64;
   Q(1) - nz -> onz : u64;
   onz * Q(18446744073692774400) -> a0 : u64;
@@ -72,7 +72,7 @@ Q(pattern) emit_w28(ast : u64) -> u64 ![may_emit(receipt)] {
   Q(bshr)(ast, Q(16)) -> sh : u64;
   Q(band)(sh, Q(255)) -> lv : u64;
   lv - Q(48) -> val : u64;
-  Q(bshr)(lv + Q(255), Q(8)) -> nz : u64;
+  (lv != Q(48)) -> nz : u64;
   nz * Q(18446744073692774400) -> a1 : u64;
   Q(1) - nz -> onz : u64;
   onz * Q(0) -> a0 : u64;
@@ -84,7 +84,7 @@ Q(pattern) emit_w29(ast : u64) -> u64 ![may_emit(receipt)] {
   Q(bshr)(ast, Q(16)) -> sh : u64;
   Q(band)(sh, Q(255)) -> lv : u64;
   lv - Q(48) -> val : u64;
-  Q(bshr)(lv + Q(255), Q(8)) -> nz : u64;
+  (lv != Q(48)) -> nz : u64;
   nz * Q(0) -> a1 : u64;
   Q(1) - nz -> onz : u64;
   onz * Q(251658240) -> a0 : u64;
@@ -96,7 +96,7 @@ Q(pattern) emit_w30(ast : u64) -> u64 ![may_emit(receipt)] {
   Q(bshr)(ast, Q(16)) -> sh : u64;
   Q(band)(sh, Q(255)) -> lv : u64;
   lv - Q(48) -> val : u64;
-  Q(bshr)(lv + Q(255), Q(8)) -> nz : u64;
+  (lv != Q(48)) -> nz : u64;
   nz * Q(251658240) -> a1 : u64;
   Q(1) - nz -> onz : u64;
   onz * Q(16777216) -> a0 : u64;
@@ -108,7 +108,7 @@ Q(pattern) emit_w31(ast : u64) -> u64 ![may_emit(receipt)] {
   Q(bshr)(ast, Q(16)) -> sh : u64;
   Q(band)(sh, Q(255)) -> lv : u64;
   lv - Q(48) -> val : u64;
-  Q(bshr)(lv + Q(255), Q(8)) -> nz : u64;
+  (lv != Q(48)) -> nz : u64;
   nz * Q(16777216) -> a1 : u64;
   Q(1) - nz -> onz : u64;
   onz * Q(0) -> a0 : u64;
@@ -124,7 +124,7 @@ Q(pattern) emit_w33(ast : u64) -> u64 ![may_emit(receipt)] {
   Q(bshr)(ast, Q(16)) -> sh : u64;
   Q(band)(sh, Q(255)) -> lv : u64;
   lv - Q(48) -> val : u64;
-  Q(bshr)(lv + Q(255), Q(8)) -> nz : u64;
+  (lv != Q(48)) -> nz : u64;
   nz * Q(0) -> a1 : u64;
   Q(1) - nz -> onz : u64;
   onz * Q(268435456) -> a0 : u64;
@@ -136,7 +136,7 @@ Q(pattern) emit_w34(ast : u64) -> u64 ![may_emit(receipt)] {
   Q(bshr)(ast, Q(16)) -> sh : u64;
   Q(band)(sh, Q(255)) -> lv : u64;
   lv - Q(48) -> val : u64;
-  Q(bshr)(lv + Q(255), Q(8)) -> nz : u64;
+  (lv != Q(48)) -> nz : u64;
   nz * Q(268435456) -> a1 : u64;
   Q(1) - nz -> onz : u64;
   onz * Q(491528) -> a0 : u64;
@@ -148,7 +148,7 @@ Q(pattern) emit_w35(ast : u64) -> u64 ![may_emit(receipt)] {
   Q(bshr)(ast, Q(16)) -> sh : u64;
   Q(band)(sh, Q(255)) -> lv : u64;
   lv - Q(48) -> val : u64;
-  Q(bshr)(lv + Q(255), Q(8)) -> nz : u64;
+  (lv != Q(48)) -> nz : u64;
   nz * Q(491528) -> a1 : u64;
   Q(1) - nz -> onz : u64;
   onz * Q(9226046049133527040) -> a0 : u64;
@@ -160,7 +160,7 @@ Q(pattern) emit_w36(ast : u64) -> u64 ![may_emit(receipt)] {
   Q(bshr)(ast, Q(16)) -> sh : u64;
   Q(band)(sh, Q(255)) -> lv : u64;
   lv - Q(48) -> val : u64;
-  Q(bshr)(lv + Q(255), Q(8)) -> nz : u64;
+  (lv != Q(48)) -> nz : u64;
   nz * Q(9226046049133527040) -> a1 : u64;
   Q(1) - nz -> onz : u64;
   onz * Q(0) -> a0 : u64;
