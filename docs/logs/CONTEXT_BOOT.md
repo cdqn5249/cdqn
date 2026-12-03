@@ -3,7 +3,7 @@
 Truth-source-first. Verify `git rev-parse HEAD`, `git status -s`, run `cargo test --offline`, recompute `sha-256`, re-read source & logs before claiming. Receipt log per task. F19.
 
 ## Current
-`HEAD` `af6a3a69085e6fc18a0948266e2a432051cad0f8` (`main==origin/main`), clean. QnLang `[PENDING]`, QnIR `[PENDING]`. Option B QnLang Alpha. Stage-1 `src/qnlangc-stage1/`.
+`HEAD` 2d89c89198797c94aa41e05fed99c600dbbfe020` (T78 local commit; push/sync pending in this task), clean. QnLang `[PENDING]`, QnIR `[PENDING]`. Option B QnLang Alpha. Stage-1 `src/qnlangc-stage1/`.
 
 ## Session-Boot Protocol
 - New AI Studio chat uploads Point 1 only (docs/logs/CONTEXT_BOOT.md, docs/simemp.md, docs/boc.md).
@@ -21,14 +21,14 @@ Truth-source-first. Verify `git rev-parse HEAD`, `git status -s`, run `cargo tes
 |---|---:|---|
 | `src/qnir` | 31/31 | `cargo test --offline -q` ×3; 84/84 corpus, `E=5a438424...15da`, trace `369ada2b...5866`; F27/F6 PASS; K `e83189cb00a56497`, C `2c96b152f38a7d44`, B `b6e8626488aa936a` |
 | `src/qnir-py` | PASS | `python src/qnir-py/qnir_ref.py` (usage OK); Rust==Python parity on T77 fixtures/traces |
-| `src/qnlangc` | 80/80 | `cargo test --offline -q` (CARGO_INCREMENTAL=0), exit 0; T74/T76 nested-call/entry-sid parity |
+| `src/qnlangc` | 82/82 | `CARGO_INCREMENTAL=0 cargo test --offline -q` ×3, EXIT=0; T78 split/projection Rust==Python parity |
 
 ## Stage-1 `lexer->parser->emit` baseline (`src/qnlangc-stage1/`)
 `types.qnl` 54L `be1e5d89`, `cbor.qnl` 45L `52d7756d`, `driver_test.qnl` 17L `0d948378`, `lexer.qnl` 107L `172b2f86`, `parser.qnl` 86L `022b8434`, `emit.qnl` 252L `4d8fc569` (sha256[:8]).
 
 ## Latest logs
 - QnIR: `docs/logs/qnir/index.md` — `t70-primitive-trace-default`, `t77-undefined-sid-cause-preservation`.
-- QnLang: `docs/logs/qnlang/index.md` — `t74-nested-call-bhat`, `t76-entry-sid-offset`.
+- QnLang: `docs/logs/qnlang/index.md` — `t76-entry-sid-offset`, `t78-split-tuple-parity`.
 
 ## Open Alpha gaps
-`Q(2:split)` / `.0/.1` lowering; `BR/JMP` CFG lowering; broader Stage-1 AST/emit; `OP_CALL` containers. `Chronosa` & `QnKernel` deferred post-Alpha.
+`BR/JMP CFG (blocked on QnIR edge-args & per-site trip_ceiling)`, `Stage-1 emit generalization (D1.1)`, `OP_CALL containers`. `Chronosa` & `QnKernel` deferred post-Alpha.
