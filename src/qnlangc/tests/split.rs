@@ -280,3 +280,52 @@ fn qhash_4tuple_projection_rust_python_parity() {
     assert!(!bad.ok, "Q(hash) projection must be rejected under qir-enc-4");
     assert!(bad.diagnostics.iter().any(|d| d.code == "E_TARGET_MISMATCH"));
 }
+
+#[test]
+fn gate_rejects_static_tuple_arity_and_non_tuple_projections() {
+    const PAIR: &str = "Q(type) Pair : Q(tuple)<u64,u64>;\nQ(2:cons)(Q(1),Q(2))->p:Pair;\n";
+    const HASH: &str = "Q(7)->x:u64;\nQ(hash)(x, Q(64))->h:Q(tuple)<u64,u64,u64,u64>;\n";
+    const OUTER: &str = "Q(2:cons)(Q(2),Q(3))->inner:Q(tuple)<u64,u64>;\nQ(2:cons)(inner,Q(4))->outer:Q(tuple)<Q(tuple)<u64,u64>,u64>;\n";
+    let cases: Vec<(&str, String, bool)> = vec![
+        ("pair_oob", format!("{}p.2->out:u64;\nemit receipt;\n", PAIR), true),
+        ("alias_pair_ok", format!("{}p.1->out:u64;\nemit receipt;\n", PAIR), false),
+        ("alias_pair_oob", format!("{}p.2->out:u64;\nemit receipt;\n", PAIR), true),
+        ("hash_oob", format!("{}h.4->out:u64;\nemit receipt;\n", HASH), true),
+        ("inline_tuple_oob", "(Q(1),Q(2)).2->out:u64;\nemit receipt;\n".to_string(), true),
+        ("cons_oob", "Q(2:cons)(Q(1),Q(2)).2->out:u64;\nemit receipt;\n".to_string(), true),
+        ("scalar_u64", "Q(1)->x:u64;\nx.0->out:u64;\nemit receipt;\n".to_string(), true),
+        ("scalar_qm_alias", "Q(type) M : Qm[-255..255];\nQ(1)->x:M;\nx.0->out:u64;\nemit receipt;\n".to_string(), true),
+        ("scalar_alias", "Q(type) S : u64;\nQ(1)->x:S;\nx.0->out:u64;\nemit receipt;\n".to_string(), true),
+        ("chained_oob", format!("{}outer.0.2->out:u64;\nemit receipt;\n", OUTER), true),
+        ("chained_ok", format!("{}outer.0.1->out:u64;\nemit receipt;\n", OUTER), false),
+    ];
+    for (tag, body, should_reject) in cases {
+        let src = format!("{}{}", GROUND, body);
+        let p = parser::parse_source(&src).unwrap();
+        let ds = gates::check(&p, &src);
+        let has = ds.iter().any(|d| d.code == "E_BOUND_OVERFLOW");
+        assert_eq!(
+            has, should_reject,
+            "{tag}: E_BOUND_OVERFLOW={has}, diagnostics={:?}",
+            ds.iter().map(|d| &d.code).collect::<Vec<_>>()
+        );
+    }
+
+    // G5 still owns Q(array)/Q(table) indexed access: no Gate-2 false positive.
+    let src = format!(
+        "{}Q(arr_new)<u64, cap(2)> -> a : Q(array)<u64, cap(2)>;\nQ(arr_get)(a, Q(0)) -> v : u64;\na.0 -> out : u64;\nQ(drop)(a);\nemit receipt;\n",
+        GROUND
+    );
+    let p = parser::parse_source(&src).unwrap();
+    let ds = gates::check(&p, &src);
+    assert!(
+        !ds.iter().any(|d| d.code == "E_BOUND_OVERFLOW"),
+        "array projection must not be rejected by Gate 2: {:?}",
+        ds.iter().map(|d| &d.code).collect::<Vec<_>>()
+    );
+    assert!(
+        ds.iter().any(|d| d.code == "E_UNPROVED_INDEX"),
+        "array projection must still be rejected by Gate 5: {:?}",
+        ds.iter().map(|d| &d.code).collect::<Vec<_>>()
+    );
+}

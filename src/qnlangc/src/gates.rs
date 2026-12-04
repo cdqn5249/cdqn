@@ -98,6 +98,108 @@ fn array_parts(ty: &str) -> Option<(String, u64)> {
     Some((elem, cap))
 }
 
+/// Depth-aware split of `Q(tuple)<T1,...,Tn>` into declared field qtypes.
+/// `Q(type)` aliases are resolved first; nested tuples count as one field.
+fn tuple_fields(types: &HashMap<String, String>, ty: &str) -> Option<Vec<String>> {
+    let rt = resolve_type(types, ty);
+    let rest = rt.trim().strip_prefix("Q(tuple)<")?;
+    let mut depth = 0i32;
+    let mut end = None;
+    let mut fields = Vec::new();
+    let mut start = 0usize;
+    for (i, c) in rest.char_indices() {
+        match c {
+            '<' | '(' => depth += 1,
+            '>' | ')' => {
+                if depth == 0 {
+                    end = Some(i);
+                    break;
+                }
+                depth -= 1;
+            }
+            ',' if depth == 0 => {
+                fields.push(rest[start..i].trim().to_string());
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    let end = end?;
+    if rest[start..end].trim().is_empty() {
+        return None;
+    }
+    fields.push(rest[start..end].trim().to_string());
+    Some(fields)
+}
+
+/// Statically known scalar qtypes (including `Q(type)` aliases). Arrays and
+/// tables are deliberately excluded: Gate 5 owns their indexed accesses.
+fn is_known_scalar(types: &HashMap<String, String>, ty: &str) -> bool {
+    let rt = resolve_type(types, ty);
+    let t = rt.trim();
+    matches!(t, "u8" | "u16" | "u32" | "u64" | "bool")
+        || t.starts_with("Qm[")
+        || t.starts_with("Qd[")
+        || t.starts_with("rat[")
+        || t.starts_with("Qleaf<")
+        || t.starts_with("Qphy<")
+        || t.starts_with("sim<")
+        || t.starts_with("Q(blade)<")
+}
+
+enum ProjShape {
+    Tuple(usize, Vec<Option<String>>),
+    Scalar,
+    Unknown,
+}
+
+fn shape_of_type(types: &HashMap<String, String>, ty: &str) -> ProjShape {
+    if let Some(fs) = tuple_fields(types, ty) {
+        let n = fs.len();
+        ProjShape::Tuple(n, fs.into_iter().map(Some).collect())
+    } else if is_known_scalar(types, ty) {
+        ProjShape::Scalar
+    } else {
+        ProjShape::Unknown
+    }
+}
+
+/// Static base shape of a `.field` projection. Unknown bases are never
+/// rejected; only statically known tuple arities and scalar qtypes are.
+fn static_proj_base(p: &Program, types: &HashMap<String, String>, id: NodeId) -> ProjShape {
+    match &p.node(id).kind {
+        NodeKind::Ident(s) => types
+            .get(s)
+            .map(|t| shape_of_type(types, t))
+            .unwrap_or(ProjShape::Unknown),
+        NodeKind::Tuple(xs) => ProjShape::Tuple(xs.len(), vec![None; xs.len()]),
+        NodeKind::Call { name, .. } if name == "2:cons" => {
+            ProjShape::Tuple(2, vec![None, None])
+        }
+        NodeKind::Call { name, .. } if name == "hash" => ProjShape::Tuple(
+            4,
+            (0..4).map(|_| Some("u64".to_string())).collect(),
+        ),
+        NodeKind::Postfix { base, ops } if ops.len() == 1 => {
+            if let Some(idx) = ops[0]
+                .strip_prefix('.')
+                .and_then(|s| s.parse::<usize>().ok())
+            {
+                match static_proj_base(p, types, *base) {
+                    ProjShape::Tuple(n, fs) if idx < n => match fs.get(idx).and_then(|x| x.as_deref()) {
+                        Some(t) => shape_of_type(types, t),
+                        None => ProjShape::Unknown,
+                    },
+                    _ => ProjShape::Unknown,
+                }
+            } else {
+                ProjShape::Unknown
+            }
+        }
+        _ => ProjShape::Unknown,
+    }
+}
+
 /// Declared numeric range of a container element qtype, used only for static
 /// `Q(arr_set)` value checks. `elem_bnd` is unsigned, so the lower bound is
 /// always 0 even for a signed `Qm` element type.
@@ -539,6 +641,47 @@ pub fn check(p: &Program, source: &str) -> Vec<Diag> {
                     t,
                     "declare the type with Q(type) before use",
                 ));
+            }
+        }
+    }
+
+    // G2 (T81): static tuple field projection. Reject only statically known
+    // out-of-range indices and statically known non-tuple bases. Arrays/tables
+    // stay with G5 (E_UNPROVED_INDEX); unknown bases stay admitted so the
+    // lowering/QnIR path is unchanged for untyped expressions.
+    for node in &p.arena {
+        if let NodeKind::Postfix { base, ops } = &node.kind {
+            if ops.len() != 1 {
+                continue;
+            }
+            let Some(idx) = ops[0]
+                .strip_prefix('.')
+                .and_then(|s| s.parse::<usize>().ok())
+            else {
+                continue;
+            };
+            match static_proj_base(p, &f.types, *base) {
+                ProjShape::Tuple(n, _) if idx >= n => {
+                    d.push(Diag::new(
+                        "E_BOUND_OVERFLOW",
+                        node.span,
+                        "static tuple field index outside declared arity",
+                        &format!("0 <= idx < {}", n),
+                        idx.to_string(),
+                        "use a declared tuple field or widen the declared Q(tuple)<...>",
+                    ));
+                }
+                ProjShape::Scalar => {
+                    d.push(Diag::new(
+                        "E_BOUND_OVERFLOW",
+                        node.span,
+                        "tuple field projection on a statically non-tuple value",
+                        "Q(tuple)<...> base",
+                        "scalar qtype",
+                        "project only a value with a declared tuple qtype",
+                    ));
+                }
+                _ => {}
             }
         }
     }
