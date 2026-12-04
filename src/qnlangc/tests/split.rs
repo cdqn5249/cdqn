@@ -233,3 +233,50 @@ fn tuple_projection_0_1_chained_rust_python_parity() {
         assert_eq!(p1s.len(), before, "distinct projected leaves must have distinct P1 ({target})");
     }
 }
+
+#[test]
+fn tuple_projection_4tuple_rust_python_parity() {
+    let targets = ["qir-enc-4", "qir-enc-5"];
+    for target in targets {
+        let mut p1s = Vec::new();
+        for idx in 0..4 {
+            let src = format!(
+                "{}(Q(1),Q(2),Q(3),Q(4))->t:Q(tuple)<u64,u64,u64,u64>;\nt.{idx}->out:u64;\nemit receipt;\n",
+                GROUND
+            );
+            let (_r, p1) = eval_parity(&src, target, &format!("proj4_{idx}"));
+            p1s.push(p1);
+        }
+        let before = p1s.len();
+        p1s.sort();
+        p1s.dedup();
+        assert_eq!(p1s.len(), before, "4-tuple fields .0..3 must have distinct P1 ({target})");
+    }
+}
+
+#[test]
+fn qhash_4tuple_projection_rust_python_parity() {
+    let mut p1s = Vec::new();
+    for idx in 0..4 {
+        let src = format!(
+            "{}Q(7)->x:u64;\nQ(hash)(x, Q(64))->h:Q(tuple)<u64,u64,u64,u64>;\nh.{idx}->out:u64;\nemit receipt;\n",
+            GROUND
+        );
+        let (_r, p1) = eval_parity(&src, "qir-enc-5", &format!("qhash_proj_{idx}"));
+        p1s.push(p1);
+    }
+    let before = p1s.len();
+    p1s.sort();
+    p1s.dedup();
+    assert_eq!(p1s.len(), before, "four digest words must have distinct P1");
+
+    let bad_src = format!(
+        "{}Q(7)->x:u64;\nQ(hash)(x, Q(64))->h:Q(tuple)<u64,u64,u64,u64>;\nh.2->out:u64;\nemit receipt;\n",
+        GROUND
+    );
+    let p = parser::parse_source(&bad_src).unwrap();
+    assert!(gates::check(&p, &bad_src).is_empty());
+    let bad = lower::lower_with_target(&p, &bad_src, "qir-enc-4");
+    assert!(!bad.ok, "Q(hash) projection must be rejected under qir-enc-4");
+    assert!(bad.diagnostics.iter().any(|d| d.code == "E_TARGET_MISMATCH"));
+}

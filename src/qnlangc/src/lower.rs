@@ -184,7 +184,7 @@ fn normalize(p: &Program) -> Normalized {
             }
             NodeKind::Call { name, args } if name == "zoom" && args.len() == 2 => {
                 let z = match &p.arena[args[1]].kind {
-                    NodeKind::Ident(s) if s == "z_min" => 0,
+                    NodeKind::Ident(s) if s == "zmin" => 0,
                     NodeKind::QPrim { core, neg, .. } => {
                         let v = core.parse::<i64>().unwrap_or(0);
                         if *neg { -v } else { v }
@@ -475,7 +475,7 @@ impl<'a> Emitter<'a> {
                         if matches!(fname.as_str(), "scale_leaf" | "align" | "leash" | "metabolic_cap"
                             | "modal_as" | "may_emit" | "cut" | "drop" | "reuse") {
                             return self.value(rest[0], declared_ty);
-                        }
+                       }
                         if fname == "zoom" {
                             let (m, z) = self.norm.frozen_zoom.get(&id).copied().unwrap_or((0, 0));
                             let mut ops = vec![TT_ZOOM];
@@ -580,7 +580,7 @@ impl<'a> Emitter<'a> {
                     if let NodeKind::Tuple(pair) = &self.p.node(args[1]).kind {
                         if pair.len() == 2 {
                             let tbl = self.value(args[0], None)?;
-                            let k = self.value(pair[0], None)?;
+                            let k self.value(pair[0], None)?;
                             let v = self.value(pair[1], None)?;
                             let ops = vec![tbl, k, v];
                             return Some(self.emit(OP_TBL_SET, &ops));
@@ -643,11 +643,16 @@ impl<'a> Emitter<'a> {
                 Some(self.emit(tag, &ops))
             }
             NodeKind::Postfix { base, ops } => {
-                // T45: tuple projection .0 / .1 on Q(2:cons)/Q(tuple) -> FIELD.
-                if ops.len() == 1 && (ops[0] == ".0" || ops[0] == ".1") {
-                    let idx: u64 = if ops[0] == ".0" { 0 } else { 1 };
-                    let b = self.value(*base, None)?;
-                    return Some(self.emit(OP_FIELD, &[b, idx]));
+                // T45/T80: tuple projection .<uint> on Q(2:cons)/Q(tuple)/Q(hash)
+                // -> FIELD with the declared field index (no bound witness).
+                if ops.len() == 1 {
+                    if let Some(idx) = ops[0]
+                        .strip_prefix('.')
+                        .and_then(|s| s.parse::<u64>().ok())
+                    {
+                        let b = self.value(*base, None)?;
+                        return Some(self.emit(OP_FIELD, &[b, idx]));
+                    }
                 }
                 if ops.len() == 1 && ops[0] == ".exact?" {
                     // CMP(value, canonical Q(0), rng [0..0]).
@@ -924,7 +929,6 @@ pub fn lower(p: &Program, source: &str) -> LowerResult {
 pub fn analyze_with_target(p: &Program, source: &str, target: &str) -> LowerResult {
     run(p, source, false, target)
 }
-
 pub fn lower_with_target(p: &Program, source: &str, target: &str) -> LowerResult {
     run(p, source, true, target)
 }
