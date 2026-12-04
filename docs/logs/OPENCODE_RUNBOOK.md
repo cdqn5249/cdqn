@@ -1,0 +1,46 @@
+# OPENCODE_RUNBOOK
+
+Reusable OpenCode session/agent process for this repo. Verify current facts first; do not reuse prior test results across a changed `HEAD`.
+
+## 1. Session Boot & `D(Session)` Preflight
+
+- Upload/read `docs/logs/CONTEXT_BOOT.md`, `docs/simemp.md`, `docs/boc.md` (Point 1 only); `CONTEXT_BOOT.md` `<= 40` lines, UTF-8 clean, no BOM.
+- First agent task of a new chat is read-only `D(Session)`: `git rev-parse HEAD`, `git rev-parse origin/main`, `git status -s`, `git diff HEAD --stat`, `docs/logs/{qnir,qnlang}/index.md`, latest receipts, active spec/source slice, `sha-256`.
+- Record `HEAD`, `origin/main`, clean state, digests, and last verified test counts before any edit. Refresh `CONTEXT_BOOT.md` only from verified commit/test receipts; no self-hash amend loops.
+- SIMEMP §1 / Dependencies Determinism: `H(S_t | D(S_t)) = 0`; no implicit/unmeasured dependency, hidden mutation, or unverified boundary crossing; `ImplicitDeps = 0`.
+
+## 2. BOC + SIMEMP Task Gating & `D(Task)` Preflight
+
+- BOC two-stage (`docs/boc.md` §2.3 temporal/receipt validity; §5.1 Tier-1 evidence; `docs/simemp.md` §1): preserve receipts, reassess applicability after `HEAD`/lineage changes; `UNRESOLVED` is not PASS.
+- **Tier-1 gate first**: `I_Id` (`D(Session)`/`D(Task)`, `I_Met`), `I_Met`, `I_Sec`, F19 scope, `ImplicitDeps = 0`, evidence `PASS`/`FAIL`/`UNRESOLVED` (`PASS` only with evidence).
+- **Tier-2 second**: `LexKey(c)` / SIMEMP ranking using `ΔW_worst`, `M_coupling`, `P_gap`; unknown `P_gap` stays `UNRESOLVED`, never zero; INCONCLUSIVE/tied -> closest to SIMEMP Tier-1 / Dependencies Determinism.
+- Run read-only `D(Task)` preflight whenever any fact is `UNRESOLVED`, before implementation; re-run if `HEAD` or inputs change.
+
+## 3. OpenCode Agent Rules
+
+- **Step-0 Pre-Read before editing**: read every concerned file completely, including specs, source, tests, fixtures, receipts, `CONTEXT_BOOT.md`, and current `git diff HEAD --stat`. Fresh/switched agents get the explicit scope and current `HEAD`.
+- **Explicit scope**: list allowed edit/create files; forbid everything else. No unrequested optional variants; no `src/` edit when a docs-only task is stated. Preserve unrelated user work; never delete git-tracked files.
+- **Tests**: targeted `CARGO_INCREMENTAL=0 cargo test --offline -q --test <name>` during work; `git diff --check`. Run full `src/qnlangc` once at final gate only; frozen QnIR `src/qnir`/`src/qnir-py` read-only unless explicitly scoped.
+- **Hard 2-Try STOP Gate**: after two failed targeted attempts, capture exact error/QnIR trace/fatal line, revert all changes cleanly (`git checkout -- ...` / delete new file), restore line endings of files you touched, verify `git diff HEAD --stat` empty, and STOP. No trial-and-error thrashing.
+- **Wait for All Processes**: wait for every shell/build/test/background process to finish completely; capture real exit codes; do not mask `cargo` exit codes. Abort on timeout and report `UNDECIDABLE (TIMEOUT)` with elapsed seconds.
+- **Honest Reporting**: report `SUCCESS`, `FAILURE`, `UNDECIDABLE`, intermediate bugs, fix actions, commands, elapsed time, test counts, and what was/wasn't verified. A check counts only if it could fail.
+
+## 4. Calibrated Consumer-Host Timeouts (`MEASURED` at `d8a97ff`, `CARGO_INCREMENTAL=0`, `cargo test --offline -q`, hard abort)
+
+| scope | limit |
+|---|---:|
+| `src/qnir` | `90s` |
+| `src/qnlangc` `--test stage1_lexer` | `90s` |
+| `src/qnlangc` `--test split` | `90s` |
+| `src/qnlangc` `--test stage1_parser` | `180s` |
+| `src/qnlangc` `--test stage1_emit` | `330s` |
+| `src/qnlangc` full suite, `1x` final gate | `480s` |
+
+All commands here should otherwise finish well under `30s`; hard cap `90s` unless a scope above says otherwise.
+
+## 5. Line Endings, `CONTEXT_BOOT.md`, GitHub MCP Sync
+
+- `git diff --check` `EXIT=0`; LF-clean new/edited text; no BOM; leave untouched autocrlf stat-cache files alone; do not re-normalize untouched files.
+- `CONTEXT_BOOT.md` `<= 40` lines, UTF-8 clean, no self-hash amend loops.
+- Push text via MCP `tools.github.push_files`; binary CBOR fixtures as `.cbor.b64` text, never raw binary.
+- `git fetch origin`; verify `git diff -w --ignore-cr-at-eol --stat HEAD origin/main` empty (raw diff may show CRLF/LF only); `git reset --hard origin/main`; confirm `HEAD == origin/main`, `git diff HEAD --stat` empty.

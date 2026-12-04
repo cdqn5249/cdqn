@@ -3,13 +3,14 @@
 Truth-source-first. Verify `git rev-parse HEAD`, `git status -s`, run `cargo test --offline`, recompute `sha-256`, re-read source & logs before claiming. Receipt log per task. F19.
 
 ## Current
-Verified code baseline `279b9b16c4528d03a354c86d85552817186df6af` (pre-T81; `main == origin/main`, clean). T81: conservative Gate 2 `E_BOUND_OVERFLOW` for statically known tuple projection OOB and non-tuple bases; arrays/tables stay with Gate 5; QnIR panic path closed for known shapes; see `t81-tuple-arity-gate`. QnLang `[PENDING]`, QnIR `[PENDING]`. Option B QnLang Alpha. Stage-1 `src/qnlangc-stage1/`.
+Verified code baseline `d8a97ffe682611debb5b58d8f2f1bf711f28d487` (`main == origin/main`, clean; `src/qnlangc` 85/85 at `d8a97ff`). T81: conservative Gate 2 `E_BOUND_OVERFLOW` for statically known tuple projection OOB and non-tuple bases; arrays/tables stay with Gate 5; see `t81-tuple-arity-gate`. QnLang `[PENDING]`, QnIR `[PENDING]`. Option B QnLang Alpha. Stage-1 `src/qnlangc-stage1/`.
 
 ## Session-Boot Protocol
 - New AI Studio chat uploads Point 1 only (docs/logs/CONTEXT_BOOT.md, docs/simemp.md, docs/boc.md).
 - First OpenCode task of a new chat session: read-only D(Session) preflight (`git rev-parse HEAD`, `git status -s`, `docs/logs/{qnir,qnlang}/index.md`, latest receipts, active spec/source slice).
 - CONTEXT_BOOT.md <= 40 lines; refresh from verified commit/test receipts only. Receipt log per task; truth-sources-first; F19.
 - Two-stage BOC (`docs/simemp.md` §7, `docs/boc.md`) for decisions; if INCONCLUSIVE/tied, choose closest to SIMEMP Tier-1 / Dependencies Determinism.
+- Reusable process: `docs/logs/OPENCODE_RUNBOOK.md`.
 
 ## F19
 - `src/qnir/`+`src/qnir-py/`: QnIR only; NOT `src/qnlangc*`,`docs/qnir*`,`docs/qnir_goldens.md`,`docs/_data/glossary`.
