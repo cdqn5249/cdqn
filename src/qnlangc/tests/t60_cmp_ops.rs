@@ -130,3 +130,106 @@ fn every_comparison_operator_returns_exact_boolean_value() {
     assert_eq!(checked, 56);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// T86: Q(3:cmp)(a, b) lowers to raw trivalent OP_CMP (tag 10) `-1/0/1`,
+// rng=[-1..1], bnd=1; NOT boolean-folded like `=`-family. Rust==Python
+// parity under BOTH qir-enc-4 and qir-enc-5; distinct P1 per <,=,>; tuple
+// operand rejects EXPRESSION_TOO_COMPLEX in both artifacts (T85 parity).
+#[test]
+fn q3_cmp_returns_exact_trivalent_rust_python_parity() {
+    let qnir = repo_path("src/qnir/target/debug/qnir.exe");
+    assert!(qnir.exists(), "qnir binary required for value assertions");
+    let script = repo_path("src/qnir-py/qnir_ref.py");
+    let py = python_cmd();
+    let dir = std::env::temp_dir().join(format!("qnlangc-t86-{}-cases", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+
+    let ground = "Q(dcc) d;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\nQ(anchor) z : Q(0) : Qm[-255..255];\nQ(metric) m : eta(1,1,1);\n";
+    // (label, a decl, b decl, expected raw OP_CMP out, op tag substring)
+    let cases = [
+        ("lt", "-Q(3) -> a : Qm[-255..255];\n", "Q(2) -> b : Qm[-255..255];\n", "-1"),
+        ("eq", "Q(5) -> a : Qm[-255..255];\n", "Q(5) -> b : Qm[-255..255];\n", "0"),
+        ("gt", "Q(7) -> a : Qm[-255..255];\n", "-Q(2) -> b : Qm[-255..255];\n", "1"),
+    ];
+    let key = |s: &str| -> Vec<String> {
+        s.lines()
+            .filter(|l| l.starts_with("B_hat") || l.starts_with("Work(E)") || l.starts_with("outcome:") || l.starts_with("n = ") || l.starts_with("final P1"))
+            .map(|l| l.trim().to_string())
+            .collect()
+    };
+    let p1 = |s: &str| -> String {
+        s.lines().find(|l| l.starts_with("final P1")).map(|l| l.trim().to_string()).unwrap_or_default()
+    };
+    let parse_bhat = |s: &str| -> u64 {
+        s.lines().find(|l| l.trim().starts_with("B_hat = ")).and_then(|l| l.trim().strip_prefix("B_hat = ")).and_then(|x| x.trim().parse().ok()).expect("bhat")
+    };
+
+    for target in ["qir-enc-4", "qir-enc-5"] {
+        let mut p1s = Vec::new();
+        for (label, adecl, bdecl, want) in cases {
+            let body = format!(
+                "{}{}{}Q(3:cmp)(a, b) -> out : Qm[-1..1];\nemit receipt;\n",
+                ground, adecl, bdecl
+            );
+            let p = parser::parse_source(&body).unwrap();
+            let ds = gates::check(&p, &body);
+            assert!(ds.is_empty(), "{} {} gates: {:?}", label, target, ds.iter().map(|d| &d.code).collect::<Vec<_>>());
+            let r = lower::lower_with_target(&p, &body, target);
+            assert!(r.ok, "{} {} lowering: {:?}", label, target, r.diagnostics.iter().map(|d| &d.code).collect::<Vec<_>>());
+
+            let cbor = dir.join(format!("t86_{}_{}.cbor", label, target));
+            std::fs::write(&cbor, r.cbor.as_ref().unwrap()).unwrap();
+            let out = Command::new(&qnir).arg("--eval-cbor").arg(&cbor).output().expect("run qnir");
+            let rust = String::from_utf8_lossy(&out.stdout).to_string();
+            assert_eq!(outcome_of(&rust), "SUCCESS", "{} {} rust: {rust}", label, target);
+            assert_eq!(r.b_hat, Some(parse_bhat(&rust)), "{} {} qnlangc b_hat != qnir B_hat", label, target);
+            // exact raw trivalent OP_CMP out=-1/out=0/out=1 on a CMP(10) line
+            assert!(rust.contains("op=CMP(10)"), "{} {} no CMP(10): {rust}", label, target);
+            assert!(
+                rust.lines().any(|l| l.contains("op=CMP(10)") && l.contains(&format!("out={want}"))),
+                "{} {} expected OP_CMP out={want}: {rust}", label, target
+            );
+
+            if let Some(mut cmd) = py.as_ref().map(|_| Command::new("python")) {
+                let o = cmd.arg(&script).arg("--eval-cbor").arg(&cbor).output().expect("run qnir_ref.py");
+                let pyout = String::from_utf8_lossy(&o.stdout).to_string();
+                assert_eq!(outcome_of(&pyout), "SUCCESS", "{} {} python: {pyout}", label, target);
+                assert_eq!(key(&rust), key(&pyout), "{} {} Rust/Python parity", label, target);
+                assert!(pyout.lines().any(|l| l.contains("op=CMP(10)") && l.contains(&format!("out={want}"))), "{} {} python OP_CMP out={want}: {pyout}", label, target);
+                assert_eq!(p1(&rust), p1(&pyout), "{} {} P1 parity", label, target);
+            }
+            p1s.push(p1(&rust));
+        }
+        let before = p1s.len();
+        p1s.sort();
+        p1s.dedup();
+        assert_eq!(p1s.len(), before, "Q(3:cmp) <,=,> distinct P1 ({target})");
+
+        // non-integer tuple operand: EXPRESSION_TOO_COMPLEX in BOTH artifacts.
+        let tup = format!(
+            "{}Q(type) P : Q(tuple)<Qm[-255..255],Qm[-255..255]>;\nQ(2:cons)(Q(1), Q(2)) -> pa : P;\nQ(3:cmp)(pa, pa) -> out : Qm[-1..1];\nemit receipt;\n",
+            ground
+        );
+        let p = parser::parse_source(&tup).unwrap();
+        let ds = gates::check(&p, &tup);
+        assert!(ds.is_empty(), "tuple {} gates: {:?}", target, ds.iter().map(|d| &d.code).collect::<Vec<_>>());
+        let r = lower::lower_with_target(&p, &tup, target);
+        assert!(r.ok, "tuple {} lowering: {:?}", target, r.diagnostics.iter().map(|d| &d.code).collect::<Vec<_>>());
+        let cbor = dir.join(format!("t86_tuple_{}.cbor", target));
+        std::fs::write(&cbor, r.cbor.as_ref().unwrap()).unwrap();
+        let out = Command::new(&qnir).arg("--eval-cbor").arg(&cbor).output().expect("run qnir");
+        let rust = String::from_utf8_lossy(&out.stdout).to_string();
+        assert_eq!(outcome_of(&rust), "EXPRESSION_TOO_COMPLEX", "tuple {} rust: {rust}", target);
+        assert!(!rust.contains("TypeError"), "tuple {} rust no TypeError: {rust}", target);
+        if let Some(mut cmd) = py.as_ref().map(|_| Command::new("python")) {
+            let o = cmd.arg(&script).arg("--eval-cbor").arg(&cbor).output().expect("run qnir_ref.py");
+            let pyout = String::from_utf8_lossy(&o.stdout).to_string();
+            assert_eq!(outcome_of(&pyout), "EXPRESSION_TOO_COMPLEX", "tuple {} python: {pyout}", target);
+            assert!(!pyout.contains("TypeError"), "tuple {} python no TypeError: {pyout}", target);
+            assert!(!pyout.contains("EVAL_FAIL"), "tuple {} python no crash: {pyout}", target);
+            assert_eq!(key(&rust), key(&pyout), "tuple {} Rust/Python parity", target);
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -548,6 +548,13 @@ impl<'a> Emitter<'a> {
                     ops.extend_from_slice(&bnd(hi));
                     return Some(self.emit(OP_MUL, &ops));
                 }
+                if name == "3:cmp" && args.len() == 2 {
+                    // T86: Q(3:cmp)(a,b) -> raw trivalent OP_CMP (tag 10)
+                    // `-1/0/1`, rng=[-1..1], bnd=1; same as `emit_signed_cmp`.
+                    let a = self.value(args[0], None)?;
+                    let b = self.value(args[1], None)?;
+                    return Some(self.emit_signed_cmp(a, b));
+                }
                 if name == "arr_len" && args.len() == 1 {
                     // §7.1: ARR_LEN, ref(arr), bnd(len <= N), ext = 0; 4 U.
                     let cap = self.array_cap_of(args[0]).unwrap_or(u64::MAX);
