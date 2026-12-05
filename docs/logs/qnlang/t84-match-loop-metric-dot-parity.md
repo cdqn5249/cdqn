@@ -41,11 +41,11 @@ SUCCESS. None of `Q(match)`, `Q(loop)`, `Q(metric_dot)` fails Rust==Python parit
 
 ## Frozen artifacts (unchanged)
 
-14-field CBOR `Rec`, `E`, `trace_root`, 84/84 corpus, K/C/B/F27/F6 blocks+digests; `E=5a438424...15da`, trace `369ada2b...5866`, K `e83189cb00a56497`, C `2c96b152f38a7d44`, B `b6e8626488aa936a`. `src/qnlangc-stage1` `emit.qnl` `PIN_EMIT=89106f59`, `PIN_TYPES=be1e5d89`, `PIN_CBOR=52d7756d`, `PIN_LEXER=172b2f86`, `PIN_PARSER=022b8434`. No `src/qnir*`, `src/qnir-py*`, `src/qnlangc/src`, `src/qnlangc-stage1`, `tests/fixtures`, `docs/qnir*` tracked-content edits. `git diff HEAD --stat (tracked content) lists only `src/qnlangc/tests/bootstrap.rs`, `src/qnlangc/tests/worked.rs` + allowed docs on push.
+14-field CBOR `Rec`, `E`, `trace_root`, 84/84 corpus, K/C/B/F27/F6 blocks+digests; `E=5a438424...15da`, trace `369ada2b...5866`, K `e83189cb00a56497`, C `2c96b152f38a7d44`, B `b6e8626488aa936a`. `src/qnlangc-stage1` `emit.qnl` `PIN_EMIT=89106f59`, `PIN_TYPES=be1e5d89`, `PIN_CBOR=52d7756d`, `PIN_LEXER=172b2f86`, `PIN_PARSER=022b8434`. No `src/qnir*`, `src/qnir-py*`, `src/qnlangc/src`, `src/qnlangc-stage1`, `tests/fixtures`, `docs/qnir*` tracked-content edits. `git diff HEAD --stat` (tracked content) lists only `src/qnlangc/tests/bootstrap.rs`, `src/qnlangc/tests/worked.rs` + allowed docs on push.
 
 ## Line-ending note (no tracked-content change)
 
-Environment `core.autocrlf=true`. `stage1_emit` sha256-pinned `PIN_*` require working-tree line endings; baseline `8f2538a` `stage1_emit` fails under `w/crlf` in this env (`E_DIGEST_MISMATCH`, e.g. lexer `4ce46403...` vs `PIN_LEXER=172b2f86...`, types `50c1960d...` vs `PIN_TYPES=be1e5d89...`). No `src/qnlangc-stage1` source content edited; `git diff HEAD` empty for `src/qnlangc-stage1`. `git diff HEAD --stat empty after sync. `git diff --check EXIT=0.
+Environment `core.autocrlf=true`. `stage1_emit` sha256-pinned `PIN_*` require working-tree line endings; baseline `8f2538a` `stage1_emit` fails under `w/crlf` in this env (`E_DIGEST_MISMATCH`, e.g. lexer `4ce46403...` vs `PIN_LEXER=172b2f86...`, types `50c1960d...` vs `PIN_TYPES=be1e5d89...`). No `src/qnlangc-stage1` source content edited; `git diff HEAD` empty for `src/qnlangc-stage1`. `git diff HEAD --stat` empty after sync. `git diff --check` EXIT=0.
 
 ## Env note (honest, unrelated to T84 edits)
 

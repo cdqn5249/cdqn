@@ -3,7 +3,7 @@
 Truth-source-first. Verify `git rev-parse HEAD`, `git status -s`, run `cargo test --offline`, recompute `sha-256`, re-read source & logs before claiming. Receipt log per task. F19.
 
 ## Current
-Verified code baseline `d8a97ffe682611debb5b58d8f2f1bf711f28d487` (`main == origin/main`, clean; `src/qnlangc` 85/85 at `d8a97ff`). T81: conservative Gate 2 `E_BOUND_OVERFLOW` for statically known tuple projection OOB and non-tuple bases; arrays/tables stay with Gate 5; see `t81-tuple-arity-gate`. QnLang `[PENDING]`, QnIR `[PENDING]`. Option B QnLang Alpha. Stage-1 `src/qnlangc-stage1/`.
+Verified code baseline `8f2538a830c882de4ac30fbcaae42aad2a93ba0d` + T84 (`main == origin/main`, clean; `src/qnlangc` 87/87 at T84; `src/qnir` 31/31). T84: additive Rust==Python execution-parity tests for `Q(match)`+`Q(loop)@trip(3)`, `Q(metric_dot)(pa,pb)=zero`, scalar-Qd orthogonal/non-orthogonal, `SUCCESS` + `r.b_hat==Some(qnir_bhat)` + identical `key_lines` + distinct `P1`, `qir-enc-4`/`qir-enc-5`, reuse `eval_parity`, no `src` edits; see `t84-match-loop-metric-dot-parity`. Prior T81 Gate 2 `E_BOUND_OVERFLOW`; T83 runbook. QnLang `[PENDING]`, QnIR `[PENDING]`. Option B QnLang Alpha. Stage-1 `src/qnlangc-stage1/`.
 
 ## Session-Boot Protocol
 - New AI Studio chat uploads Point 1 only (docs/logs/CONTEXT_BOOT.md, docs/simemp.md, docs/boc.md).
@@ -17,19 +17,19 @@ Verified code baseline `d8a97ffe682611debb5b58d8f2f1bf711f28d487` (`main == orig
 - `src/qnlangc/`+`src/qnlangc-stage1/`: QnLang only; NOT `src/qnir*`,`docs/qnir*`,`docs/qnir_goldens.md`,`docs/_data/glossary`.
 - `docs/logs/qnir/` QnIR receipts; `docs/logs/qnlang/` QnLang receipts. No `docs/index.md`.
 
-## Baseline (verified, 2026-12-04)
+## Baseline (verified, 2026-12-05)
 | area | count | truth |
 |---|---:|---|
-| `src/qnir` | 31/31 | `cargo test --offline -q` ×3; 84/84 corpus, `E=5a438424...15da`, trace `369ada2b...5866`; F27/F6 PASS; K `e83189cb00a56497`, C `2c96b152f38a7d44`, B `b6e8626488aa936a` |
-| `src/qnir-py` | PASS | `python src/qnir-py/qnir_ref.py` (usage OK); Rust==Python parity on T77 fixtures/traces |
-| `src/qnlangc` | 85/85 | `CARGO_INCREMENTAL=0 cargo test --offline -q` ×3, EXIT=0; T78/T80 projection parity, T79 Stage-1 emit byte/parity, T81 tuple-arity gate |
+| `src/qnir` | 31/31 | `cargo test --offline -q`; 84/84 corpus, `E=5a438424...15da`, trace `369ada2b...5866`; F27/F6 PASS; K `e83189cb00a56497`, C `2c96b152f38a7d44`, B `b6e8626488aa936a` |
+| `src/qnir-py` | PASS | `python src/qnir-py/qnir_ref.py` (usage OK); `docs/qnir_goldens.md` EXIT=0; Rust==Python parity |
+| `src/qnlangc` | 87/87 | `CARGO_INCREMENTAL=0 cargo test --offline -q`, EXIT=0; T84 Q(match)/Q(loop)/Q(metric_dot) parity; T78/T80 projection, T79 Stage-1 emit, T81 tuple-arity |
 
 ## Stage-1 `lexer->parser->emit` baseline (`src/qnlangc-stage1/`)
 `types.qnl` 54L `be1e5d89`, `cbor.qnl` 45L `52d7756d`, `driver_test.qnl` 17L `0d948378`, `lexer.qnl` 107L `172b2f86`, `parser.qnl` 86L `022b8434`, `emit.qnl` 252L `89106f59` (sha256[:8]).
 
 ## Latest logs
 - QnIR: `docs/logs/qnir/index.md` — `t70-primitive-trace-default`, `t77-undefined-sid-cause-preservation`.
-- QnLang: `docs/logs/qnlang/index.md` — `t76-entry-sid-offset`, `t78-split-tuple-parity`, `t79-stage1-emit-zero-and-scalars`, `t80-tuple-field-uint-lowering`, `t81-tuple-arity-gate`.
+- QnLang: `docs/logs/qnlang/index.md` — `t80-tuple-field-uint-lowering`, `t81-tuple-arity-gate`, `t84-match-loop-metric-dot-parity`.
 
 ## Open Alpha gaps
 `BR/JMP CFG (blocked on QnIR edge-args & per-site trip_ceiling)`, `Stage-1 emit generalization (multi-digit / negation / arithmetic envelopes)`, `OP_CALL containers`. `Chronosa` & `QnKernel` deferred post-Alpha.
