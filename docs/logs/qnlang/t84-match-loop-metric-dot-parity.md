@@ -45,7 +45,7 @@ SUCCESS. None of `Q(match)`, `Q(loop)`, `Q(metric_dot)` fails Rust==Python parit
 
 ## Line-ending note (no tracked-content change)
 
-Environment `core.autocrlf=true`. `stage1_emit` sha256-pinned `PIN_*` require working-tree line endings; baseline `8f2538a` `stage1_emit` fails under `w/crlf` in this env (`E_DIGEST_MISMATCH\, e.g. lexer `4ce46403...` vs `PIN_LEXER=172b2f86...`, types `50c1960d...` vs `PIN_TYPES=be1e5d89...`). No `src/qnlangc-stage1` source content edited; `git diff HEAD` empty for `src/qnlangc-stage1`. `git diff HEAD --stat empty after sync. `git diff --check EXIT=0.
+Environment `core.autocrlf=true`. `stage1_emit` sha256-pinned `PIN_*` require working-tree line endings; baseline `8f2538a` `stage1_emit` fails under `w/crlf` in this env (`E_DIGEST_MISMATCH`, e.g. lexer `4ce46403...` vs `PIN_LEXER=172b2f86...`, types `50c1960d...` vs `PIN_TYPES=be1e5d89...`). No `src/qnlangc-stage1` source content edited; `git diff HEAD` empty for `src/qnlangc-stage1`. `git diff HEAD --stat empty after sync. `git diff --check EXIT=0.
 
 ## Env note (honest, unrelated to T84 edits)
 
