@@ -548,9 +548,12 @@ impl<'a> Emitter<'a> {
                     ops.extend_from_slice(&bnd(hi));
                     return Some(self.emit(OP_MUL, &ops));
                 }
-                if name == "3:cmp" && args.len() == 2 {
-                    // T86: Q(3:cmp)(a,b) -> raw trivalent OP_CMP (tag 10)
-                    // `-1/0/1`, rng=[-1..1], bnd=1; same as `emit_signed_cmp`.
+                if matches!(name.as_str(), "3:cmp" | "4:zoom_cmp") && args.len() == 2 {
+                    // T86 Q(3:cmp) + T87 Q(4:zoom_cmp): raw trivalent OP_CMP
+                    // (tag 10) `-1/0/1`, rng=[-1..1], bnd=1; `emit_signed_cmp`.
+                    // Q(4:zoom_cmp): QnIR Exec::Cmp Zoom branch + cmp_under_n
+                    // handles Value::Zoom/Value::Int (minimal-zoom N), no QnIR
+                    // change; `zoom(al,z_min)` emits m=0.
                     let a = self.value(args[0], None)?;
                     let b = self.value(args[1], None)?;
                     return Some(self.emit_signed_cmp(a, b));

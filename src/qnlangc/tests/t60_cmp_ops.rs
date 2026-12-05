@@ -233,3 +233,125 @@ fn q3_cmp_returns_exact_trivalent_rust_python_parity() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// T87: Q(4:zoom_cmp)(a, b) lowers to raw trivalent OP_CMP (tag 10) `-1/0/1`,
+// rng=[-1..1], bnd=1, same as Q(3:cmp)/emit_signed_cmp; QnIR Exec::Cmp Zoom
+// branch + cmp_under_n (minimal-zoom N) handles Value::Zoom / Value::Int;
+// `zoom(al, z_min)` emits `OP_CONST TT_ZOOM m=0 z=-z` (m=0; N -> (0,0)).
+// Rust==Python parity under BOTH qir-enc-4 and qir-enc-5; distinct P1 per
+// <,=,>; tuple rejects EXPRESSION_TOO_COMPLEX in both artifacts (T85). No
+// src/qnir* change. NOTE: pure QnLang constructs only `Value::Zoom(0,z)`
+// (zoom m=0), not arbitrary nonzero-m/out-of-range zooms; mixed Zoom+Int,
+// `Value::Zoom` mixed `Value::Tuple`, out-of-range-zoom are proven at QnIR
+// level (read-only), not in pure QnLang here.
+#[test]
+fn q4_zoom_cmp_returns_exact_trivalent_rust_python_parity() {
+    let qnir = repo_path("src/qnir/target/debug/qnir.exe");
+    assert!(qnir.exists(), "qnir binary required for value assertions");
+    let script = repo_path("src/qnir-py/qnir_ref.py");
+    let py = python_cmd();
+    let dir = std::env::temp_dir().join(format!("qnlangc-t87-{}-cases", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+
+    let ground = "Q(dcc) d;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\nQ(type) T : Qm[-255..255];\nQ(anchor) z : Q(0) : T;\nQ(metric) m : eta(1,1,1);\n";
+    // (label, setup, aexpr, bexpr, expected raw OP_CMP out, trivalent-tag)
+    let cases = [
+        // 1. two Value::Zoom (both (0,0) under N) -> out=0
+        ("zoom_zoom", "Q(1) -> a : T;\nQ(1) -> b : T;\nzoom(a, z_min) -> za : T;\nzoom(b, z_min) -> zb : T;\n", "za", "zb", "0"),
+        // 2. mixed Value::Zoom + Value::Int, all three trivalent outcomes
+        ("zoom_int_lt", "Q(1) -> a : T;\nzoom(a, z_min) -> za : T;\n", "za", "Q(1)", "-1"),
+        ("zoom_int_eq", "Q(1) -> a : T;\nzoom(a, z_min) -> za : T;\n", "za", "Q(0)", "0"),
+        ("zoom_int_gt", "Q(1) -> a : T;\nzoom(a, z_min) -> za : T;\n", "za", "-Q(1)", "1"),
+        // 3. two Value::Int
+        ("int_int_lt", "", "-Q(2)", "Q(3)", "-1"),
+        ("int_int_gt", "", "Q(4)", "-Q(1)", "1"),
+    ];
+    let key = |s: &str| -> Vec<String> {
+        s.lines()
+            .filter(|l| l.starts_with("B_hat") || l.starts_with("Work(E)") || l.starts_with("outcome:") || l.starts_with("n = ") || l.starts_with("final P1"))
+            .map(|l| l.trim().to_string())
+            .collect()
+    };
+    let p1 = |s: &str| -> String {
+        s.lines().find(|l| l.starts_with("final P1")).map(|l| l.trim().to_string()).unwrap_or_default()
+    };
+    let parse_bhat = |s: &str| -> u64 {
+        s.lines().find(|l| l.trim().starts_with("B_hat = ")).and_then(|l| l.trim().strip_prefix("B_hat = ")).and_then(|x| x.trim().parse().ok()).expect("bhat")
+    };
+
+    for target in ["qir-enc-4", "qir-enc-5"] {
+        let mut p1_lt = Vec::new();
+        let mut p1_eq = Vec::new();
+        let mut p1_gt = Vec::new();
+        for (label, setup, aexpr, bexpr, want) in cases {
+            let body = format!(
+                "{}{}Q(4:zoom_cmp)({}, {}) -> out : Qm[-1..1];\nemit receipt;\n",
+                ground, setup, aexpr, bexpr
+            );
+            let p = parser::parse_source(&body).unwrap();
+            let ds = gates::check(&p, &body);
+            assert!(ds.is_empty(), "{} {} gates: {:?}", label, target, ds.iter().map(|d| &d.code).collect::<Vec<_>>());
+            let r = lower::lower_with_target(&p, &body, target);
+            assert!(r.ok, "{} {} lowering: {:?}", label, target, r.diagnostics.iter().map(|d| &d.code).collect::<Vec<_>>());
+
+            let cbor = dir.join(format!("t87_{}_{}.cbor", label, target));
+            std::fs::write(&cbor, r.cbor.as_ref().unwrap()).unwrap();
+            let out = Command::new(&qnir).arg("--eval-cbor").arg(&cbor).output().expect("run qnir");
+            let rust = String::from_utf8_lossy(&out.stdout).to_string();
+            assert_eq!(outcome_of(&rust), "SUCCESS", "{} {} rust: {rust}", label, target);
+            assert_eq!(r.b_hat, Some(parse_bhat(&rust)), "{} {} qnlangc b_hat != qnir B_hat", label, target);
+            assert!(rust.contains("op=CMP(10)"), "{} {} no CMP(10): {rust}", label, target);
+            assert!(
+                rust.lines().any(|l| l.contains("op=CMP(10)") && l.contains(&format!("out={want}"))),
+                "{} {} expected OP_CMP out={want}: {rust}", label, target
+            );
+
+            if let Some(mut cmd) = py.as_ref().map(|_| Command::new("python")) {
+                let o = cmd.arg(&script).arg("--eval-cbor").arg(&cbor).output().expect("run qnir_ref.py");
+                let pyout = String::from_utf8_lossy(&o.stdout).to_string();
+                assert_eq!(outcome_of(&pyout), "SUCCESS", "{} {} python: {pyout}", label, target);
+                assert_eq!(key(&rust), key(&pyout), "{} {} Rust/Python parity", label, target);
+                assert!(pyout.lines().any(|l| l.contains("op=CMP(10)") && l.contains(&format!("out={want}"))), "{} {} python OP_CMP out={want}: {pyout}", label, target);
+                assert_eq!(p1(&rust), p1(&pyout), "{} {} P1 parity", label, target);
+            }
+            match want {
+                "-1" => p1_lt.push(p1(&rust)),
+                "0" => p1_eq.push(p1(&rust)),
+                _ => p1_gt.push(p1(&rust)),
+            }
+        }
+        // distinct P1 across `<`, `=`, `>`.
+        assert!(!p1_lt.is_empty() && !p1_eq.is_empty() && !p1_gt.is_empty(), "Q(4:zoom_cmp) coverage ({target})");
+        let lt = p1_lt[0].clone();
+        let eq = p1_eq[0].clone();
+        let gt = p1_gt[0].clone();
+        assert!(lt != eq && eq != gt && lt != gt, "Q(4:zoom_cmp) <,=,> distinct P1 ({target})");
+
+        // 4. non-integer tuple operand: EXPRESSION_TOO_COMPLEX in BOTH artifacts.
+        let tup = format!(
+            "{}Q(type) P : Q(tuple)<T,T>;\nQ(2:cons)(Q(1), Q(2)) -> pa : P;\nQ(4:zoom_cmp)(pa, pa) -> out : Qm[-1..1];\nemit receipt;\n",
+            ground
+        );
+        let p = parser::parse_source(&tup).unwrap();
+        let ds = gates::check(&p, &tup);
+        assert!(ds.is_empty(), "tuple {} gates: {:?}", target, ds.iter().map(|d| &d.code).collect::<Vec<_>>());
+        let r = lower::lower_with_target(&p, &tup, target);
+        assert!(r.ok, "tuple {} lowering: {:?}", target, r.diagnostics.iter().map(|d| &d.code).collect::<Vec<_>>());
+        let cbor = dir.join(format!("t87_tuple_{}.cbor", target));
+        std::fs::write(&cbor, r.cbor.as_ref().unwrap()).unwrap();
+        let out = Command::new(&qnir).arg("--eval-cbor").arg(&cbor).output().expect("run qnir");
+        let rust = String::from_utf8_lossy(&out.stdout).to_string();
+        assert_eq!(outcome_of(&rust), "EXPRESSION_TOO_COMPLEX", "tuple {} rust: {rust}", target);
+        assert!(!rust.contains("TypeError"), "tuple {} rust no TypeError: {rust}", target);
+        if let Some(mut cmd) = py.as_ref().map(|_| Command::new("python")) {
+            let o = cmd.arg(&script).arg("--eval-cbor").arg(&cbor).output().expect("run qnir_ref.py");
+            let pyout = String::from_utf8_lossy(&o.stdout).to_string();
+            assert_eq!(outcome_of(&pyout), "EXPRESSION_TOO_COMPLEX", "tuple {} python: {pyout}", target);
+            assert!(!pyout.contains("TypeError"), "tuple {} python no TypeError: {pyout}", target);
+            assert!(!pyout.contains("EVAL_FAIL"), "tuple {} python no crash: {pyout}", target);
+            assert_eq!(key(&rust), key(&pyout), "tuple {} Rust/Python parity", target);
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
