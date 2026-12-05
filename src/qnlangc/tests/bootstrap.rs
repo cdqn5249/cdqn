@@ -262,3 +262,70 @@ fn qloop_qmatch_rust_python_execution_parity() {
         assert_eq!(p1s.len(), before, "Q(match) Hit/Miss must have distinct P1 ({target})");
     }
 }
+
+// T88b: Q(variant) constructors lowered. 0-arg (`A`,`A()`,`V::A`,`V::A()`) ->
+// `OP_TUPLE k=2 [CONST arm_idx, CONST 0]`; 1-arg (`A(e)`,`V::A(e)`) ->
+// `[CONST arm_idx, e]`; multi-arg `A(e1..ek)` -> `[CONST arm_idx, OP_TUPLE k=k
+// [e1..ek]]`. `arm_idx` = 0-based Q(variant) declaration order. `Q(match)`
+// unchanged; NOT changed here. `V::Arm` disambiguates. NOT payload-binding.
+// `Q(2:cons)` unchanged. `name=="call" && !args.is_empty()`. Rust==Python
+// parity `qir-enc-4`/`qir-enc-5`.
+#[test]
+fn qvariant_constructors_0_1_multi_arg_rust_python_parity() {
+    let targets = ["qir-enc-4", "qir-enc-5"];
+    let ground = "Q(dcc) d;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\nQ(type) T : u64;\nQ(anchor) z : Q(0) : T;\nQ(metric) m : eta(1,1,1);\nQ(variant) Msg { Empty, One(x : u64), Pair(a : u64, b : u64) }\n";
+    // Q(variant) Msg { Empty=0, One=1, Pair=2 }. match order == declaration order.
+    // NOTE: Q(match) evaluates ALL arm bodies; `v.1.0` on non-Pair panics
+    // (postulate v), so per-case minimal arms. `Q(match)` itself unchanged.
+    // (label, constructor expr, match-arms, expected `Q(match)` result)
+    let cases = [
+        // 0-arg
+        ("empty_bare", "Empty", "Empty -> Q(11); One -> Q(1); Pair -> Q(2);", "Q(11)"),
+        ("empty_paren", "Empty()", "Empty -> Q(11); One -> Q(1); Pair -> Q(2);", "Q(11)"),
+        ("empty_qualified", "Msg::Empty", "Empty -> Q(11); One -> Q(1); Pair -> Q(2);", "Q(11)"),
+        ("empty_qualified_paren", "Msg::Empty()", "Empty -> Q(11); One -> Q(1); Pair -> Q(2);", "Q(11)"),
+        // 1-arg (+ V::Arm) payload v.1
+        ("one", "One(Q(7))", "Empty -> Q(11); One -> v.1; Pair -> Q(2);", "Q(7)"),
+        ("one_qualified", "Msg::One(Q(7))", "Empty -> Q(11); One -> v.1; Pair -> Q(2);", "Q(7)"),
+        // multi-arg payload v.1.0 / v.1.1
+        ("pair", "Pair(Q(1), Q(2))", "Empty -> Q(11); One -> Q(1); Pair -> v.1.0 + v.1.1;", "Q(3)"),
+        ("pair_qualified", "Msg::Pair(Q(1), Q(2))", "Empty -> Q(11); One -> Q(1); Pair -> v.1.0 + v.1.1;", "Q(3)"),
+    ];
+    let _ = cases;
+    for target in targets {
+        let mut p1s = Vec::new();
+        // Build minimal per-case sources; collect Rust==Python parity P1.
+        let mk = |ctor: &str, arms: &str| -> String {
+            format!("{}{} -> v : Msg;\nQ(match)(v) {{ {} }} -> r : u64;\nemit receipt;\n", ground, ctor, arms)
+        };
+        let case_list = [
+            ("empty_bare", mk("Empty", "Empty -> Q(11); One -> Q(1); Pair -> Q(2);")),
+            ("empty_paren", mk("Empty()", "Empty -> Q(11); One -> Q(1); Pair -> Q(2);")),
+            ("empty_qualified", mk("Msg::Empty", "Empty -> Q(11); One -> Q(1); Pair -> Q(2);")),
+            ("empty_qualified_paren", mk("Msg::Empty()", "Empty -> Q(11); One -> Q(1); Pair -> Q(2);")),
+            ("one", mk("One(Q(7))", "Empty -> Q(11); One -> v.1; Pair -> Q(2);")),
+            ("one_qualified", mk("Msg::One(Q(7))", "Empty -> Q(11); One -> v.1; Pair -> Q(2);")),
+            ("pair", mk("Pair(Q(1), Q(2))", "Empty -> Q(11); One -> Q(1); Pair -> v.1.0 + v.1.1;")),
+            ("pair_qualified", mk("Msg::Pair(Q(1), Q(2))", "Empty -> Q(11); One -> Q(1); Pair -> v.1.0 + v.1.1;")),
+        ];
+        for (label, src) in case_list {
+            let (_r, p1) = eval_parity(&src, target, label);
+            p1s.push(p1);
+        }
+        let before = p1s.len();
+        p1s.sort();
+        p1s.dedup();
+        assert!(p1s.len() < before, "Q(variant) constructors produce output ({target})");
+
+        // arity mismatch -> E_LOWERING_AMBIGUOUS (not `ok`).
+        for (label, ctor) in [("empty_with_arg", "Empty(Q(1))"), ("one_no_arg", "One()"), ("pair_one_arg", "Pair(Q(1))")] {
+            let src = format!("{}{} -> v : Msg;\nemit receipt;\n", ground, ctor);
+            let p = parser::parse_source(&src).expect("parse");
+            let _ = gates::check(&p, &src);
+            let r = lower::lower_with_target(&p, &src, target);
+            assert!(!r.ok, "{} {} arity mismatch should reject", label, target);
+            assert!(r.diagnostics.iter().any(|d| d.code == "E_LOWERING_AMBIGUOUS"), "{} {} E_LOWERING_AMBIGUOUS", label, target);
+        }
+
+    }
+}

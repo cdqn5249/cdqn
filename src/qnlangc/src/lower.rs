@@ -313,6 +313,68 @@ impl<'a> Emitter<'a> {
         self.emit(OP_CMP, &ops)
     }
 
+    /// T88b: build `OP_TUPLE` arity `k`.
+    fn emit_tuple(&mut self, elems: &[u64], hi: u64) -> u64 {
+        let k = elems.len() as u64;
+        let mut ops = vec![k];
+        for _ in 0..k { ops.extend_from_slice(&bnd(hi)); }
+        ops.extend_from_slice(elems);
+        self.emit(OP_TUPLE, &ops)
+    }
+    /// T88b: build `OP_TUPLE` arity-2 `[a, b]`.
+    fn emit_tuple2(&mut self, a: u64, b: u64, hi: u64) -> u64 {
+        self.emit_tuple(&[a, b], hi)
+    }
+    /// T88b: `Q(variant)` constructor arm name + declared arity.
+    fn arm_name_arity(arm: &str) -> (String, usize) {
+        let trimmed = arm.trim();
+        let n = trimmed.split('(').next().unwrap_or(trimmed).trim().to_string();
+        let arity = match trimmed.find('(') {
+            None => 0,
+            Some(open) => {
+                let rest = &trimmed[open + 1..];
+                let close = rest.find(')').unwrap_or(rest.len());
+                let inside = rest[..close].trim();
+                if inside.is_empty() { 0 } else {
+                    let mut depth = 0i32; let mut commas = 0usize;
+                    for c in inside.chars() {
+                        match c { '(' | '<' => depth += 1, ')' | '>' => depth -= 1, ',' if depth == 0 => commas += 1, _ => {} }
+                    }
+                    commas + 1
+                }
+            }
+        };
+        (n, arity)
+    }
+    /// T88b: resolve `fname` (`Arm` or `V::Arm`) to `(arm_idx, arity)`.
+    fn resolve_variant_arm(&self, fname: &str) -> Result<Option<(u64, usize)>, String> {
+        let (want_variant, want_arm) = match fname.split_once("::") {
+            Some((v, a)) => (Some(v.trim()), a.trim().to_string()),
+            None => (None, fname.trim().to_string()),
+        };
+        let mut found: Option<(u64, usize)> = None;
+        for t in &self.p.tops {
+            if let crate::ast::TopKind::Variant { name, arms } = &t.kind {
+                if let Some(v) = want_variant { if name != v { continue; } }
+                for (idx, arm) in arms.iter().enumerate() {
+                    let (an, arity) = Self::arm_name_arity(arm);
+                    if an == want_arm {
+                        if want_variant.is_some() { return Ok(Some((idx as u64, arity))); }
+                        if found.is_some() { return Err(format!("ambiguous unqualified variant arm {}", fname)); }
+                        found = Some((idx as u64, arity));
+                    }
+                }
+            }
+        }
+        Ok(found)
+    }
+    /// T88b: emit `CONST arm_idx` (`bnd >= arm_idx.max(1)`).
+    fn emit_arm_idx_const(&mut self, arm_idx: u64, hi: u64) -> u64 {
+        let mut tagops = int_pos(arm_idx);
+        tagops.extend_from_slice(&bnd(hi.max(arm_idx).max(1)));
+        self.emit(OP_CONST, &tagops)
+    }
+
     fn charge_now(&self) -> u64 {
         self.op_tags.iter().zip(&self.hash_bnds).map(|(t, b)| charge_at(*t, *b)).sum()
     }
@@ -389,6 +451,30 @@ impl<'a> Emitter<'a> {
                     let mut ops = int_pos(0);
                     ops.extend_from_slice(&bnd(h));
                     return Some(self.emit(OP_CONST, &ops));
+                }
+                // T88b: 0-arg Q(variant) constructor `A` / `V::A` (not bound,
+                // not a blanket): `OP_TUPLE k=2 [CONST arm_idx, CONST 0]`.
+                // `arm_idx` = 0-based declaration order. Registry read from
+                // `self.p.tops`, NOT `self.refs`. `V::A` disambiguates;
+                // unqualified `A` requires uniqueness across `Q(variant)`s.
+                match self.resolve_variant_arm(s) {
+                    Ok(Some((arm_idx, 0))) => {
+                        let tag = self.emit_arm_idx_const(arm_idx, hi);
+                        let mut zops = int_pos(0); zops.extend_from_slice(&bnd(hi));
+                        let zero = self.emit(OP_CONST, &zops);
+                        return Some(self.emit_tuple2(tag, zero, hi));
+                    }
+                    Ok(Some((_, _))) => {
+                        self.diags.push(diag("E_LOWERING_AMBIGUOUS", sp, "construct has no declared lowering",
+                            "a 0-arg Q(variant) constructor arm", &format!("arity mismatch {}", s),
+                            "apply the declared number of arguments")); return None;
+                    }
+                    Ok(None) => {}
+                    Err(e) => {
+                        self.diags.push(diag("E_LOWERING_AMBIGUOUS", sp, "construct has no declared lowering",
+                            "an unambiguous Q(variant) constructor arm", &format!("{}", e),
+                            "use `V::Arm` to disambiguate")); return None;
+                    }
                 }
                 self.diags.push(diag("E_LOWERING_AMBIGUOUS", sp, "construct has no declared lowering",
                     "a declared SSA binding or blanket instantiation", &format!("unbound identifier {}", s),
@@ -468,7 +554,7 @@ impl<'a> Emitter<'a> {
             }
             NodeKind::Call { name, args } => {
                 // Generic postfix call: args[0] names the callee.
-                if name == "call" && args.len() >= 2 {
+                if name == "call" && !args.is_empty() {
                     if let NodeKind::Ident(fname) = &self.p.node(args[0]).kind {
                         let fname = fname.clone();
                         let rest = args[1..].to_vec();
@@ -499,6 +585,40 @@ impl<'a> Emitter<'a> {
                                 self.call_targets.push(cid);
                             }
                             return Some(self.emit(OP_CALL, &ops));
+                        }
+                        // T88b: Q(variant) constructor call `A(...)` / `V::A(...)`
+                        // AFTER scale/zoom/callee; `c = args-1`. NOT Q(match).
+                        //   arity==0 `A()` -> `OP_TUPLE k=2 [arm_idx, 0]`
+                        //   arity==1 `A(e)` -> `OP_TUPLE k=2 [arm_idx, e]`
+                        //   arity>=2 `A(e1..ek)` -> `OP_TUPLE k=2 [arm_idx, OP_TUPLE k=k [e1..ek]]`
+                        // `arm_idx` = 0-based Q(variant) declaration order.
+                        match self.resolve_variant_arm(fname.as_str()) {
+                            Ok(Some((arm_idx, arity))) => {
+                                let call_args = args.len() - 1; // args[0] is callee
+                                if call_args != arity {
+                                    self.diags.push(diag("E_LOWERING_AMBIGUOUS", sp, "construct has no declared lowering",
+                                        "declared Q(variant) arm arity", &format!("{} expects {} args, got {}", fname, arity, call_args),
+                                        "apply the declared number of arguments")); return None;
+                                }
+                                let tag = self.emit_arm_idx_const(arm_idx, hi);
+                                let payload = if arity == 0 {
+                                    let mut zops = int_pos(0); zops.extend_from_slice(&bnd(hi));
+                                    self.emit(OP_CONST, &zops)
+                                } else if arity == 1 {
+                                    self.value(rest[0], None)?
+                                } else {
+                                    let mut vals = Vec::new();
+                                    for a in &rest { vals.push(self.value(*a, None)?); }
+                                    self.emit_tuple(&vals, hi)
+                                };
+                                return Some(self.emit_tuple2(tag, payload, hi));
+                            }
+                            Ok(None) => {}
+                            Err(e) => {
+                                self.diags.push(diag("E_LOWERING_AMBIGUOUS", sp, "construct has no declared lowering",
+                                    "an unambiguous Q(variant) constructor arm", &format!("{}", e),
+                                    "use `V::Arm` to disambiguate")); return None;
+                            }
                         }
                         self.diags.push(diag("E_LOWERING_AMBIGUOUS", sp, "construct has no declared lowering",
                             "a declared call-site callee id", &format!("call site {}", fname),
