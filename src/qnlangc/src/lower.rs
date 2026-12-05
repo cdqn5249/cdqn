@@ -368,6 +368,32 @@ impl<'a> Emitter<'a> {
         }
         Ok(found)
     }
+    /// T89: resolve `(variant_name, decl_idx, arity)` for `Arm`/`V::Arm`.
+    fn resolve_variant_arm_info(&self, fname: &str) -> Option<(String, u64, usize)> {
+        let (want_variant, want_arm) = match fname.split_once("::") {
+            Some((v, a)) => (Some(v.trim()), a.trim().to_string()),
+            None => (None, fname.trim().to_string()),
+        };
+        for t in &self.p.tops {
+            if let crate::ast::TopKind::Variant { name, arms } = &t.kind {
+                if let Some(v) = want_variant { if name != v { continue; } }
+                for (idx, arm) in arms.iter().enumerate() {
+                    let (an, arity) = Self::arm_name_arity(arm);
+                    if an == want_arm { return Some((name.clone(), idx as u64, arity)); }
+                }
+            }
+        }
+        None
+    }
+    /// T89: number of declared arms of a `Q(variant)` by name.
+    fn variant_arity(&self, name: &str) -> Option<usize> {
+        for t in &self.p.tops {
+            if let crate::ast::TopKind::Variant { name: n, arms } = &t.kind {
+                if n == name { return Some(arms.len()); }
+            }
+        }
+        None
+    }
     /// T88b: emit `CONST arm_idx` (`bnd >= arm_idx.max(1)`).
     fn emit_arm_idx_const(&mut self, arm_idx: u64, hi: u64) -> u64 {
         let mut tagops = int_pos(arm_idx);
@@ -994,21 +1020,70 @@ impl<'a> Emitter<'a> {
                 return Some(out);
             }
             NodeKind::Match { scrut, arms } => {
-                // Tagged TUPLE [tag, payload] + FIELD/CMP/MUL/ADD exhaustive
-                // dispatch: each guarded arm contributes its value only when
-                // the variant tag equals the declared arm index.
+                // T89: tagged TUPLE [tag, payload] + FIELD/CMP/MUL/ADD.
+                // Resolve every arm to the SAME declared Q(variant) V, use
+                // its DECLARATION index (not match order), and enforce
+                // exhaustive/unique/valid arms. No Q(match) -> no code.
+                if arms.is_empty() {
+                    self.diags.push(diag("E_LOWERING_AMBIGUOUS", sp, "construct has no declared lowering",
+                        "a Q(match) with at least one arm", "empty Q(match)",
+                        "declare at least one variant arm")); return None;
+                }
+                let mut infos: Vec<(String, u64, NodeId)> = Vec::new();
+                let mut variant: Option<String> = None;
+                for (aname, aexpr) in arms.iter() {
+                    let info = match self.resolve_variant_arm_info(aname) {
+                        Some(i) => i,
+                        None => {
+                            self.diags.push(diag("E_LOWERING_AMBIGUOUS", sp, "construct has no declared lowering",
+                                "a declared Q(variant) arm name", &format!("unknown match arm {}", aname),
+                                "declare the arm in a Q(variant)")); return None;
+                        }
+                    };
+                    if let Some(v) = &variant { if v != &info.0 {
+                        self.diags.push(diag("E_LOWERING_AMBIGUOUS", sp, "construct has no declared lowering",
+                            "arms of one Q(variant)", &format!("mixed variants {} and {}", v, info.0),
+                            "use arms of a single Q(variant)")); return None;
+                    } }
+                    if infos.iter().any(|(n, _, _)| n == aname) {
+                        self.diags.push(diag("E_LOWERING_AMBIGUOUS", sp, "construct has no declared lowering",
+                            "unique Q(match) arm names", &format!("duplicate match arm {}", aname),
+                            "name each arm once")); return None;
+                    }
+                    if variant.is_none() { variant = Some(info.0.clone()); }
+                    infos.push((aname.clone(), info.1, *aexpr));
+                }
+                let vname = variant.unwrap_or_default();
+                // scrut declared Q(variant) check (only when typed).
+                if let NodeKind::Ident(sname) = &self.p.node(*scrut).kind {
+                    let declared = self.types.get(sname).cloned().unwrap_or_default();
+                    let sv = declared.trim().split("::").last().unwrap_or("").trim();
+                    if self.variant_arity(sv).is_some() && sv != vname {
+                        self.diags.push(diag("E_LOWERING_AMBIGUOUS", sp, "construct has no declared lowering",
+                            "arms of the scrutinee Q(variant)", &format!("scrut {} : {} vs arms {}", sname, sv, vname),
+                            "match the scrutinee variant")); return None;
+                    }
+                }
+                // exhaustiveness: all declared arms of V present.
+                if let Some(n) = self.variant_arity(&vname) {
+                    if infos.len() != n {
+                        self.diags.push(diag("E_LOWERING_AMBIGUOUS", sp, "construct has no declared lowering",
+                            "exhaustive Q(match) arms", &format!("{} has {} arms, match has {}", vname, n, infos.len()),
+                            "list every declared arm once")); return None;
+                    }
+                }
                 let s = self.value(*scrut, None)?;
                 let tag = self.emit(OP_FIELD, &[s, 0]);
                 let mut acc: Option<u64> = None;
-                for (idx, (_, arm)) in arms.iter().enumerate() {
-                    let mut cops = int_pos(idx as u64);
+                for (_, decl_idx, arm) in infos {
+                    let mut cops = int_pos(decl_idx);
                     cops.extend_from_slice(&bnd(hi));
                     let ci = self.emit(OP_CONST, &cops);
                     let mut cmpops = vec![tag, ci];
                     cmpops.extend_from_slice(&int_pos(0));
                     cmpops.extend_from_slice(&int_pos(0));
                     let cmp = self.emit(OP_CMP, &cmpops);
-                    let v = self.value(*arm, declared_ty)?;
+                    let v = self.value(arm, declared_ty)?;
                     let mut mops = vec![cmp, v];
                     mops.extend_from_slice(&bnd(hi));
                     let guarded = self.emit(OP_MUL, &mops);

@@ -329,3 +329,87 @@ fn qvariant_constructors_0_1_multi_arg_rust_python_parity() {
 
     }
 }
+
+// T89: Q(match) uses Q(variant) DECLARATION index (not match order) and
+// enforces exhaustive/unique/valid arms. `Q(2:cons)`/`boot_loop` unchanged.
+// Negative diagnostics: E_LOWERING_AMBIGUOUS (ok==false) for empty/missing/
+// duplicate/unknown/cross-variant/mismatched-scrutinee Q(match). No src/qnir.
+#[test]
+fn qmatch_reordered_arms_and_exhaustiveness_rust_python_parity() {
+    let targets = ["qir-enc-4", "qir-enc-5"];
+    let ground = "Q(dcc) d;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\nQ(type) T : u64;\nQ(anchor) z : Q(0) : T;\nQ(metric) m : eta(1,1,1);\n";
+    let msg = "Q(variant) Msg { Empty, One(x : u64), Pair(a : u64, b : u64) }\n";
+    // reordered arms: Pair->30, Empty->10, One->20 (declaration idx 2,0,1)
+    let arms = "Pair -> Q(30); Empty -> Q(10); One -> Q(20);";
+    let reordered = [
+        ("empty", "Empty", "Q(10)"),
+        ("one", "One(Q(7))", "Q(20)"),
+        ("pair", "Pair(Q(1), Q(2))", "Q(30)"),
+    ];
+    for target in targets {
+        let mut p1s = Vec::new();
+        for (label, ctor, _want) in reordered {
+            let src = format!(
+                "{}{}{} -> v : Msg;\nQ(match)(v) {{ {} }} -> r : u64;\nemit receipt;\n",
+                ground, msg, ctor, arms
+            );
+            let (_r, p1) = eval_parity(&src, target, label);
+            p1s.push(p1);
+        }
+        let before = p1s.len();
+        p1s.sort(); p1s.dedup();
+        assert_eq!(p1s.len(), before, "Q(match) reordered arms distinct P1 ({target})");
+
+        // Step reordered, both arm bodies `v.1` (no OP_FIELD panic on scalar).
+        let step = "Q(variant) Step { Hit(o : u64), Miss(o : u64) }\n";
+        let arms2 = "Miss -> v.1 + Q(10); Hit -> v.1;";
+        for (label, ctor) in [("hit", "Hit(Q(5))"), ("miss", "Miss(Q(5))")] {
+            let src = format!(
+                "{}{}{} -> v : Step;\nQ(match)(v) {{ {} }} -> r : u64;\nemit receipt;\n",
+                ground, step, ctor, arms2
+            );
+            let (_r, _p1) = eval_parity(&src, target, label);
+        }
+    }
+
+    // Negative diagnostics: E_LOWERING_AMBIGUOUS, ok == false.
+    let negatives = [
+        ("empty_arms", "Q(match)(v) { } -> r : u64;"),
+        ("missing_arm", "Q(match)(v) { Empty -> Q(1); One -> Q(2); } -> r : u64;"),
+        ("duplicate_arm", "Q(match)(v) { Empty -> Q(1); Empty -> Q(2); One -> Q(3); Pair -> Q(4); } -> r : u64;"),
+        ("unknown_arm", "Q(match)(v) { Bogus -> Q(1); } -> r : u64;"),
+        ("invalid_arm_count", "Q(match)(v) { Empty -> Q(1); One -> Q(2); Pair -> Q(3); Extra -> Q(4); } -> r : u64;"),
+    ];
+    for (label, m) in negatives {
+        for target in targets {
+            let src = format!(
+                "{}{}Empty -> v : Msg;\n{}\nemit receipt;\n",
+                ground, msg, m
+            );
+            let p = parser::parse_source(&src).expect("parse");
+            let _ = gates::check(&p, &src);
+            let r = lower::lower_with_target(&p, &src, target);
+            assert!(!r.ok, "{} {} should reject", label, target);
+            assert!(r.diagnostics.iter().any(|d| d.code == "E_LOWERING_AMBIGUOUS"), "{} {} E_LOWERING_AMBIGUOUS", label, target);
+        }
+    }
+    // cross-variant arm mixing: empty -> v : Msg (scrut Msg), arms Msg+Step.
+    let cross = format!(
+        "{}{}Q(variant) Step {{ Hit(o : u64), Miss(o : u64) }}\nEmpty -> v : Msg;\nQ(match)(v) {{ Empty -> Q(1); Hit -> Q(2); }} -> r : u64;\nemit receipt;\n",
+        ground, msg
+    );
+    // scrutinee variant mismatch: v : Msg matched with Step arms only.
+    let mismatch = format!(
+        "{}{}Q(variant) Step {{ Hit(o : u64), Miss(o : u64) }}\nEmpty -> v : Msg;\nQ(match)(v) {{ Hit -> Q(1); Miss -> Q(2); }} -> r : u64;\nemit receipt;\n",
+        ground, msg
+    );
+    for (label, src) in [("cross_variant", &cross), ("scrutinee_mismatch", &mismatch)] {
+        for target in targets {
+            let p = parser::parse_source(src).expect("parse");
+            let _ = gates::check(&p, src);
+            let r = lower::lower_with_target(&p, src, target);
+            assert!(!r.ok, "{} {} should reject", label, target);
+            assert!(r.diagnostics.iter().any(|d| d.code == "E_LOWERING_AMBIGUOUS"), "{} {} E_LOWERING_AMBIGUOUS", label, target);
+        }
+    }
+}
