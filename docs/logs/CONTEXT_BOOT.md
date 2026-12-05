@@ -3,7 +3,7 @@
 Truth-source-first. Verify `git rev-parse HEAD`, `git status -s`, run `cargo test --offline`, recompute `sha-256`, re-read source & logs before claiming. Receipt log per task. F19.
 
 ## Current
-Verified code baseline `8f2538a830c882de4ac30fbcaae42aad2a93ba0d` + T84 (`main == origin/main`, clean; `src/qnlangc` 87/87 at T84; `src/qnir` 31/31). T84: additive Rust==Python execution-parity tests for `Q(match)`+`Q(loop)@trip(3)`, `Q(metric_dot)(pa,pb)=zero`, scalar-Qd orthogonal/non-orthogonal, `SUCCESS` + `r.b_hat==Some(qnir_bhat)` + identical `key_lines` + distinct `P1`, `qir-enc-4`/`qir-enc-5`, reuse `eval_parity`, no `src` edits; see `t84-match-loop-metric-dot-parity`. Prior T81 Gate 2 `E_BOUND_OVERFLOW`; T83 runbook. QnLang `[PENDING]`, QnIR `[PENDING]`. Option B QnLang Alpha. Stage-1 `src/qnlangc-stage1/`.
+Verified code baseline `7f30624923a8cb6ebb92d470b63af147a1893c5d` + T85 (`main == origin/main`, clean; `src/qnir` **33/33** at T85; `src/qnlangc` 87/87 read-only against updated `qnir_ref.py`; `src/qnir-py` goldens 84/84 + K/C/B/F27/F6 + `E=5a438424...15da` + trace `369ada2b...5866`). T85: Python `_int_at` `type(v) is int` else `Rejection("EXPRESSION_TOO_COMPLEX","EXPRESSION_TOO_COMPLEX")` + non-zoom `do_CMP` via `_int_at`, matching Rust `ref_int`/`Exec::Cmp` on non-integer (`Tuple`/`Zoom`; container `0` handle; no silent-0; no `TypeError`; `Rejection` not swallowed; Zoom branch unchanged; no `src/qnir/src` change); parity tests `t85_non_int_rejection_parity.rs`; see `docs/logs/qnir/t85-non-int-parity`. Prior T84 Q(match)/Q(loop)/Q(metric_dot); T83 runbook; T81 Gate 2. QnLang `[PENDING]`, QnIR `[PENDING]`. Option B QnLang Alpha. Stage-1 `src/qnlangc-stage1/`. Nuance: Python big-int vs Rust `checked_*` i128 not fixed.
 
 ## Session-Boot Protocol
 - New AI Studio chat uploads Point 1 only (docs/logs/CONTEXT_BOOT.md, docs/simemp.md, docs/boc.md).
@@ -20,16 +20,16 @@ Verified code baseline `8f2538a830c882de4ac30fbcaae42aad2a93ba0d` + T84 (`main =
 ## Baseline (verified, 2026-12-05)
 | area | count | truth |
 |---|---:|---|
-| `src/qnir` | 31/31 | `cargo test --offline -q`; 84/84 corpus, `E=5a438424...15da`, trace `369ada2b...5866`; F27/F6 PASS; K `e83189cb00a56497`, C `2c96b152f38a7d44`, B `b6e8626488aa936a` |
-| `src/qnir-py` | PASS | `python src/qnir-py/qnir_ref.py` (usage OK); `docs/qnir_goldens.md` EXIT=0; Rust==Python parity |
-| `src/qnlangc` | 87/87 | `CARGO_INCREMENTAL=0 cargo test --offline -q`, EXIT=0; T84 Q(match)/Q(loop)/Q(metric_dot) parity; T78/T80 projection, T79 Stage-1 emit, T81 tuple-arity |
+| `src/qnir` | 33/33 | `cargo test --offline -q`; 84/84 corpus, `E=5a438424...15da`, trace `369ada2b...5866`; F27/F6 PASS; K `e83189cb00a56497`, C `2c96b152f38a7d44`, B `b6e8626488aa936a`; T85 `t85_non_int_rejection_parity` |
+| `src/qnir-py` | PASS | `python src/qnir-py/qnir_ref.py` (usage OK); `docs/qnir_goldens.md` EXIT=0; Rust==Python parity; T85 `_int_at`+`do_CMP` non-int rejection |
+| `src/qnlangc` | 87/87 | read-only `CARGO_INCREMENTAL=0 cargo test --offline -q`, EXIT=0; T84 Q(match)/Q(loop)/Q(metric_dot); T78/T80 projection, T79 Stage-1 emit, T81 tuple-arity |
 
 ## Stage-1 `lexer->parser->emit` baseline (`src/qnlangc-stage1/`)
 `types.qnl` 54L `be1e5d89`, `cbor.qnl` 45L `52d7756d`, `driver_test.qnl` 17L `0d948378`, `lexer.qnl` 107L `172b2f86`, `parser.qnl` 86L `022b8434`, `emit.qnl` 252L `89106f59` (sha256[:8]).
 
 ## Latest logs
-- QnIR: `docs/logs/qnir/index.md` — `t70-primitive-trace-default`, `t77-undefined-sid-cause-preservation`.
+- QnIR: `docs/logs/qnir/index.md` — `t70-primitive-trace-default`, `t77-undefined-sid-cause-preservation`, `t85-non-int-parity`.
 - QnLang: `docs/logs/qnlang/index.md` — `t80-tuple-field-uint-lowering`, `t81-tuple-arity-gate`, `t84-match-loop-metric-dot-parity`.
 
 ## Open Alpha gaps
-`BR/JMP CFG (blocked on QnIR edge-args & per-site trip_ceiling)`, `Stage-1 emit generalization (multi-digit / negation / arithmetic envelopes)`, `OP_CALL containers`. `Chronosa` & `QnKernel` deferred post-Alpha.
+`BR/JMP CFG (blocked on QnIR edge-args & per-site trip_ceiling)`, `Stage-1 emit generalization (multi-digit / negation / arithmetic envelopes)`, `OP_CALL containers`. Python big-int vs Rust `checked_*` i128. `Chronosa` & `QnKernel` deferred post-Alpha.

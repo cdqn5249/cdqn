@@ -1509,7 +1509,13 @@ class Machine:
 
     def _int_at(self, sid):
         v = self.read(sid)
-        return v if isinstance(v, int) else 0
+        if type(v) is int:
+            return v
+        # T85: match Rust ref_int/value_as_i128 (integer-only). Non-integer
+        # values (Tuple, Zoom, ...) are rejected with the exact ref_int cause,
+        # not silently coerced to 0. Container sids hold opaque integer `0`
+        # handles (Rust put_container Value::int(0)) -> still integer 0.
+        raise Rejection("EXPRESSION_TOO_COMPLEX", "EXPRESSION_TOO_COMPLEX")
 
     def _sid(self, pc):
         rows = getattr(self, "_cur_sids", self.sids)
@@ -1737,7 +1743,11 @@ class Machine:
             r = cmp_under_n(x, y)
             self.mint(ins["sid"], r)
             return None
-        a, b = x, y
+        # T85: non-zoom operands match Rust Exec::Cmp (ref_int integer-only).
+        # Use _int_at so Value::Tuple / non-integer operands raise
+        # Rejection("EXPRESSION_TOO_COMPLEX", ...) instead of raw `<`/TypeError
+        # or silently comparing tuples; container sids read opaque integer `0`.
+        a, b = self._int_at(ins["a"]), self._int_at(ins["b"])
         self.mint(ins["sid"], -1 if a < b else (1 if a > b else 0))
 
     def do_BR(self, ins, pc, events, io_ids):
