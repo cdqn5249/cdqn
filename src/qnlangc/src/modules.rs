@@ -28,9 +28,10 @@ pub fn load_program(root: &Path) -> Result<Program, Diag> {
 
 struct LoadCtx {
     stack: Vec<PathBuf>,
-    /// (canonical path, sha-256 hex) -> alias chosen at first load. A diamond
-    /// dependency is linked once; later importers are rewritten to that alias.
-    loaded: HashMap<(PathBuf, String), String>,
+    /// (canonical path, sha-256 hex) -> (alias chosen at first load, resolved
+    /// DCC profile). A diamond dependency is linked once; later importers are
+    /// rewritten to that alias and attenuated by the cached profile.
+    loaded: HashMap<(PathBuf, String), (String, crate::dcc::DccProfile)>,
 }
 
 fn remap_alias(n: &Node, from: &str, to: &str) -> Node {
@@ -82,6 +83,10 @@ fn load(path: &Path, ctx: &mut LoadCtx) -> Result<Program, Diag> {
         })
         .collect();
     let root_domains = domains_of(&prog);
+    // T94: monotonic attenuation P_eff = P_inner ⊓ P_ctx over this module and
+    // every transitive Q(use) import (may_emit stays the module root's).
+    let own_ident = crate::dcc::dcc_ident(&prog).map(|s| s.to_string());
+    let mut eff = crate::dcc::profile_of(&prog).unwrap_or_default();
     let mut imported: Vec<TopDecl> = Vec::new();
     let mut extra: Vec<Node> = Vec::new();
     let mut seen_aliases: HashSet<String> = HashSet::new();
@@ -122,10 +127,11 @@ fn load(path: &Path, ctx: &mut LoadCtx) -> Result<Program, Diag> {
             ));
         }
         let key = (imp_canon.clone(), actual.to_lowercase());
-        if let Some(canonical_alias) = ctx.loaded.get(&key).cloned() {
+        if let Some((canonical_alias, cached_prof)) = ctx.loaded.get(&key).cloned() {
             // Diamond dependency: already linked under the first alias.
             // Rewrite this importer's references to that alias and skip the
             // second merge so tops and key-9 callees stay singular.
+            eff = crate::dcc::attenuate(&eff, &cached_prof);
             if canonical_alias != alias {
                 for node in prog.arena.iter_mut() {
                     *node = remap_alias(node, &alias, &canonical_alias);
@@ -134,6 +140,8 @@ fn load(path: &Path, ctx: &mut LoadCtx) -> Result<Program, Diag> {
             continue;
         }
         let lib = load(&import_path, ctx)?;
+        let lib_prof = crate::dcc::profile_of(&lib).unwrap_or_default();
+        eff = crate::dcc::attenuate(&eff, &lib_prof);
         if !is_pure_library(&lib) {
             return Err(diag_span(
                 "E_IMPURE_LIBRARY_IMPORT", span, "imported module is not a pure Library",
@@ -156,7 +164,7 @@ fn load(path: &Path, ctx: &mut LoadCtx) -> Result<Program, Diag> {
         if !gate_diags.is_empty() {
             return Err(gate_diags.into_iter().next().unwrap());
         }
-        ctx.loaded.insert(key, alias.clone());
+        ctx.loaded.insert(key, (alias.clone(), lib_prof.clone()));
         // Merge the imported arena under a fresh node-id offset so child
         // references remain valid in the combined program.
         let base = prog.arena.len() + extra.len();
@@ -176,6 +184,20 @@ fn load(path: &Path, ctx: &mut LoadCtx) -> Result<Program, Diag> {
     ctx.stack.pop();
     prog.arena.extend(extra);
     prog.tops.extend(imported);
+    // T94: surface the attenuated effective profile on the in-memory header so
+    // the downstream gates/lowering see P_eff (source text is never rewritten).
+    // The baseline stays `d`; only a strict/pure attenuation rewrites it.
+    if let Some(own) = own_ident {
+        let canon = crate::dcc::canonical_ident(&eff);
+        let keep = match own.as_str() {
+            "dcc_pure_1" => canon == "dcc_pure_1",
+            "dcc_strict_1" => canon == "dcc_strict_1",
+            _ => canon == "d",
+        };
+        if !keep {
+            crate::dcc::set_profile(&mut prog, canon);
+        }
+    }
     Ok(prog)
 }
 

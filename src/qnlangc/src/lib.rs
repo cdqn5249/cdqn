@@ -2,6 +2,7 @@
 
 pub mod ast;
 pub mod cbor;
+pub mod dcc;
 pub mod diag;
 pub mod exposer;
 pub mod gates;

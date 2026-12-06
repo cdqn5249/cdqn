@@ -28,6 +28,14 @@ struct Facts {
     halt_withs: Vec<Span>,
     budgets: Vec<u64>,
     contracts: Vec<String>,
+    /// T94: the resolved DCC profile of the program being checked.
+    dcc: crate::dcc::DccProfile,
+    /// T94: `emit` sites rejected when the profile forbids emission.
+    emit_sites: Vec<Span>,
+    /// T94: (enclosing callee, called callee) edges for the call-depth check.
+    call_edges: Vec<(Option<String>, String)>,
+    /// T94: the callee whose body is being walked, if any.
+    current_callee: Option<String>,
 }
 
 fn num(s: &str) -> Option<i64> {
@@ -315,6 +323,12 @@ fn walk(f: &mut Facts, p: &Program, id: NodeId) {
             if name == "zoom" {
                 f.zoom_args.push((args.clone(), sp));
             }
+            // T94: record call-graph edges for the declared depth ceiling.
+            if name == "call" && !args.is_empty() {
+                if let NodeKind::Ident(fname) = &p.node(args[0]).kind {
+                    f.call_edges.push((f.current_callee.clone(), fname.clone()));
+                }
+            }
             for &a in args {
                 walk(f, p, a);
             }
@@ -355,7 +369,12 @@ fn walk(f: &mut Facts, p: &Program, id: NodeId) {
             walk(f, p, *init);
             walk(f, p, *body);
         }
-        NodeKind::Loop { body, .. } => walk(f, p, *body),
+        NodeKind::Loop { trip, body } => {
+            // T94: record the declared trip count so Gate 14's per-site and
+            // Cartesian-product ceilings are actually checked.
+            f.loops.push((*trip, sp));
+            walk(f, p, *body);
+        }
         NodeKind::Load { tbl, key, target, or_else, .. } => {
             f.loads.push((or_else.is_some(), sp));
             push_name(f, target, sp);
@@ -399,7 +418,11 @@ fn walk(f: &mut Facts, p: &Program, id: NodeId) {
             }
             walk(f, p, *base);
         }
-        NodeKind::Emit(_) => {}
+        NodeKind::Emit(_) => {
+            // T94: recorded unconditionally; `check` rejects them when the
+            // resolved DCC profile declares `may_emit = false`.
+            f.emit_sites.push(sp);
+        }
     }
 }
 
@@ -477,14 +500,18 @@ fn collect(p: &Program) -> Facts {
                     f.types.insert(name.clone(), ret.clone());
                 }
                 scan_contract(&mut f, contract);
+                f.current_callee = Some(name.clone());
                 walk(&mut f, p, *body);
+                f.current_callee = None;
             }
             TopKind::Conjecture { name, contract, body }
             | TopKind::Falsify { name, contract, body } => {
                 push_name(&mut f, name, t.span);
                 f.current_scope = if is_top_stmt { 0 } else { new_scope(&mut f) };
                 scan_contract(&mut f, contract);
+                f.current_callee = if is_top_stmt { None } else { Some(name.clone()) };
                 walk(&mut f, p, *body);
+                f.current_callee = None;
             }
             TopKind::Experiment { name, for_name, contract, .. } => {
                 push_name(&mut f, name, t.span);
@@ -534,7 +561,10 @@ pub fn gate_list() -> Vec<(usize, &'static str)> {
 }
 
 pub fn check(p: &Program, source: &str) -> Vec<Diag> {
-    let f = collect(p);
+    let mut f = collect(p);
+    // T94: resolve the closed DCC registry entry; an unregistered identifier
+    // falls back to the baseline for the remaining gates (G10 reports it).
+    f.dcc = crate::dcc::profile_of(p).unwrap_or_default();
     let mut d = Vec::new();
 
     // §8.2 / T56: OP_CALL and OP_RET transfer integers only. A linear
@@ -791,6 +821,14 @@ pub fn check(p: &Program, source: &str) -> Vec<Diag> {
             d.push(Diag::new("E_GROUNDING_VIOLATION", Span { line: 1, col: 1 }, "missing grounding header", h, "absent", "declare the header explicitly"));
         }
     }
+    // T94: the Q(dcc) identifier is closed over the registry (docs/dcc_profile.md §3).
+    if let Some(id) = crate::dcc::dcc_ident(p) {
+        if crate::dcc::for_ident(id).is_none() {
+            d.push(Diag::new("E_GROUNDING_VIOLATION", Span { line: 1, col: 1 },
+                "unregistered Q(dcc) identifier", "a registered DCC profile", id,
+                "register the profile in docs/dcc_profile.md"));
+        }
+    }
 
     // G11 — local genesis.
     if f.anchors == 0 && source.contains("Q(0)") {
@@ -817,16 +855,102 @@ pub fn check(p: &Program, source: &str) -> Vec<Diag> {
             d.push(Diag::new("E_UNDECLARED_TERMINAL_STATUS", *sp, "terminal exit without may_emit", "may_emit(...) authorization", "absent", "authorize the terminal receipt"));
         }
     }
+    // T94: a `may_emit = false` DCC profile forbids emission outright,
+    // regardless of any declared may_emit(...) tag.
+    if !f.dcc.may_emit {
+        for sp in &f.emit_sites {
+            d.push(Diag::new("E_UNDECLARED_TERMINAL_STATUS", *sp, "emit under a may_emit=false DCC profile", "a profile permitting emission", "emit", "use a profile with may_emit"));
+        }
+        for sp in &f.halt_withs {
+            d.push(Diag::new("E_UNDECLARED_TERMINAL_STATUS", *sp, "Q(halt_with) under a may_emit=false DCC profile", "a profile permitting emission", "halt_with", "use a profile with may_emit"));
+        }
+        for (name, _, sp) in &f.calls {
+            if name == "halt_with" {
+                d.push(Diag::new("E_UNDECLARED_TERMINAL_STATUS", *sp, "Q(halt_with) under a may_emit=false DCC profile", "a profile permitting emission", "halt_with", "use a profile with may_emit"));
+            }
+        }
+        if f.contracts.iter().any(|c| c.contains("may_emit(")) {
+            d.push(Diag::new("E_UNDECLARED_TERMINAL_STATUS", Span { line: 1, col: 1 }, "may_emit(...) under a may_emit=false DCC profile", "a profile permitting emission", "may_emit(...)", "use a profile with may_emit"));
+        }
+    }
 
-    // G14 — structural/budget ceiling.
+    // G14 — structural/budget ceiling (T94: the resolved profile's S_max).
     for b in &f.budgets {
-        if *b > 4096 {
-            d.push(Diag::new("E_SMAX_OR_BUDGET", Span { line: 1, col: 1 }, "budget above S_max", "budget <= 4096 U", format!("{} U", b), "lower the declared budget"));
+        if *b > f.dcc.s_max {
+            d.push(Diag::new("E_SMAX_OR_BUDGET", Span { line: 1, col: 1 }, "budget above S_max", &format!("budget <= {} U", f.dcc.s_max), format!("{} U", b), "lower the declared budget"));
         }
     }
     for (trip, sp) in &f.loops {
-        if *trip > 4096 {
-            d.push(Diag::new("E_SMAX_OR_BUDGET", *sp, "trip ceiling above S_max", "trip(K) with K <= 4096", trip.to_string(), "lower the declared trip ceiling"));
+        if *trip > f.dcc.s_max {
+            d.push(Diag::new("E_SMAX_OR_BUDGET", *sp, "trip ceiling above S_max", &format!("trip(K) with K <= {}", f.dcc.s_max), trip.to_string(), "lower the declared trip ceiling"));
+        }
+    }
+    // T94: the declared trip product (the Cartesian state bound) must fit S_max.
+    let mut product: u128 = 1;
+    for (trip, _) in &f.loops {
+        product = match product.checked_mul((*trip as u128) + 1) {
+            Some(v) => v,
+            None => {
+                d.push(Diag::new("E_SMAX_OR_BUDGET", Span { line: 1, col: 1 }, "loop state product overflows S_max", &format!("product <= {} states", f.dcc.s_max), "overflow", "reduce trip counts or nesting"));
+                u128::MAX
+            }
+        };
+    }
+    if product > f.dcc.s_max as u128 {
+        d.push(Diag::new("E_SMAX_OR_BUDGET", Span { line: 1, col: 1 }, "loop state product above S_max", &format!("product <= {} states", f.dcc.s_max), format!("{} states", product), "reduce trip counts or nesting"));
+    }
+    // T94: declared call-chain depth and frame argument ceiling. Depth is the
+    // longest OP_CALL chain (NOT the callee count: the Stage-1 driver declares
+    // 24 callees at depth 1). Cycles are rejected by depth growth.
+    {
+        let callee_set: HashSet<String> = p
+            .tops
+            .iter()
+            .filter_map(|t| match &t.kind {
+                TopKind::Pattern { name, .. }
+                | TopKind::Workflow { name, .. }
+                | TopKind::Falsify { name, .. } => Some(name.clone()),
+                _ => None,
+            })
+            .collect();
+        let mut depth: HashMap<String, u64> = HashMap::new();
+        for _ in 0..=callee_set.len() {
+            let mut changed = false;
+            for (caller, callee) in &f.call_edges {
+                if !callee_set.contains(callee) {
+                    continue;
+                }
+                let base = match caller {
+                    None => 0,
+                    Some(c) => depth.get(c).copied().unwrap_or(0),
+                };
+                if caller.is_none() || base > 0 {
+                    let want = base + 1;
+                    if depth.get(callee).copied().unwrap_or(0) < want {
+                        depth.insert(callee.clone(), want);
+                        changed = true;
+                    }
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+        let max_depth = depth.values().copied().max().unwrap_or(0);
+        if max_depth > f.dcc.c_max {
+            d.push(Diag::new("E_SMAX_OR_BUDGET", Span { line: 1, col: 1 }, "call-chain depth above C_max", &format!("depth <= {}", f.dcc.c_max), format!("depth = {}", max_depth), "flatten the call chain or raise the profile"));
+        }
+        let max_argc = p
+            .tops
+            .iter()
+            .filter_map(|t| match &t.kind {
+                TopKind::Pattern { params, .. } | TopKind::Workflow { params, .. } => Some(params.len() as u64),
+                _ => None,
+            })
+            .max()
+            .unwrap_or(0);
+        if max_argc > f.dcc.f_max {
+            d.push(Diag::new("E_SMAX_OR_BUDGET", Span { line: 1, col: 1 }, "frame arguments above F_max", &format!("argc <= {}", f.dcc.f_max), format!("argc = {}", max_argc), "reduce the callee's declared parameters"));
         }
     }
 

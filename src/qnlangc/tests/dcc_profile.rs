@@ -1,0 +1,256 @@
+//! T94: closed DCC profile registry, monotonic attenuation and the
+//! `enc_max`/`may_emit`/`s_max`/`c_max`/`f_max` gates, plus `V.prof` emission.
+//! Candidate spec consumption only (`docs/dcc_profile.md`); no `src/qnir*`
+//! change. Existing `Q(dcc)` identifiers keep their byte-stable behavior.
+
+use qnlangc::{gates, lower, modules, parser, sha256};
+use std::path::PathBuf;
+use std::process::Command;
+
+const ROOT: &str = env!("CARGO_MANIFEST_DIR");
+
+fn repo(rel: &str) -> PathBuf {
+    PathBuf::from(ROOT).join("../..").join(rel)
+}
+
+fn ground(dcc: &str) -> String {
+    format!(
+        "Q(dcc) {};\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\nQ(type) T : u64;\nQ(anchor) z : Q(0) : T;\nQ(metric) m : eta(1,1,1);\n",
+        dcc
+    )
+}
+
+fn qnir_cmd() -> PathBuf {
+    let rel = repo("src/qnir/target/release/qnir.exe");
+    if rel.exists() {
+        return rel;
+    }
+    let dbg = repo("src/qnir/target/debug/qnir.exe");
+    if dbg.exists() {
+        return dbg;
+    }
+    repo("src/qnir/target/release/qnir")
+}
+
+fn python_cmd() -> Option<Command> {
+    for exe in ["python", "python3"] {
+        let mut c = Command::new(exe);
+        c.arg("--version");
+        if c.output().map(|o| o.status.success()).unwrap_or(false) {
+            return Some(Command::new(exe));
+        }
+    }
+    None
+}
+
+fn key_lines(out: &str) -> Vec<String> {
+    out.lines()
+        .filter(|l| {
+            l.starts_with("B_hat")
+                || l.starts_with("outcome:")
+                || l.starts_with("cause:")
+                || l.starts_with("Work(E)")
+                || l.starts_with("n = ")
+                || l.starts_with("final P1")
+        })
+        .map(|l| l.trim().to_string())
+        .collect()
+}
+
+fn parse_bhat(out: &str) -> u64 {
+    for l in out.lines() {
+        if let Some(rest) = l.trim().strip_prefix("B_hat = ") {
+            if let Ok(v) = rest.trim().parse() {
+                return v;
+            }
+        }
+    }
+    panic!("no B_hat in {out}");
+}
+
+fn parse_p1(out: &str) -> String {
+    for l in out.lines() {
+        if let Some(rest) = l.trim().strip_prefix("final P1 = ") {
+            return rest.trim().to_string();
+        }
+    }
+    panic!("no final P1 in {out}");
+}
+
+fn run_qnir(cbor: &PathBuf) -> String {
+    let o = Command::new(qnir_cmd())
+        .arg("--eval-cbor")
+        .arg(cbor)
+        .arg("--budget")
+        .arg("200000")
+        .output()
+        .expect("qnir");
+    String::from_utf8_lossy(&o.stdout).to_string()
+}
+
+fn run_py(cbor: &PathBuf) -> String {
+    let script = repo("src/qnir-py/qnir_ref.py");
+    let mut cmd = python_cmd().expect("python required for strict parity");
+    let o = cmd
+        .arg(&script)
+        .arg("--eval-cbor")
+        .arg(cbor)
+        .arg("--budget")
+        .arg("200000")
+        .output()
+        .expect("py");
+    String::from_utf8_lossy(&o.stdout).to_string()
+}
+
+fn lower_ok(src: &str, target: &str) -> lower::LowerResult {
+    let p = parser::parse_source(src).expect("parse");
+    let ds = gates::check(&p, src);
+    assert!(ds.is_empty(), "gates: {:?}", ds.iter().map(|d| (&d.code, &d.short)).collect::<Vec<_>>());
+    let r = lower::lower_with_target(&p, src, target);
+    assert!(r.ok, "lower: {:?}", r.diagnostics.iter().map(|d| &d.code).collect::<Vec<_>>());
+    r
+}
+
+/// Execute a lowered program in both artifacts and assert full parity.
+fn assert_exec_parity(src: &str, target: &str, label: &str) -> String {
+    let r = lower_ok(src, target);
+    let dir = std::env::temp_dir().join(format!("qnlangc-t94-{}-{}", label, std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let cbor = dir.join("p.cbor");
+    std::fs::write(&cbor, r.cbor.as_ref().unwrap()).unwrap();
+    let rust = run_qnir(&cbor);
+    assert!(rust.contains("outcome: SUCCESS"), "rust {label} {target}:\n{rust}");
+    let qnir_bhat = parse_bhat(&rust);
+    assert_eq!(r.b_hat, Some(qnir_bhat), "qnlangc b_hat != qnir B_hat ({label} {target})");
+    let py = run_py(&cbor);
+    assert!(py.contains("outcome: SUCCESS"), "python {label} {target}:\n{py}");
+    assert_eq!(key_lines(&rust), key_lines(&py), "Rust/Python parity ({label} {target})");
+    let p1 = parse_p1(&rust);
+    assert_eq!(p1, parse_p1(&py), "P1 parity ({label} {target})");
+    let _ = std::fs::remove_dir_all(&dir);
+    p1
+}
+
+fn has_code(src: &str, code: &str) -> bool {
+    let p = parser::parse_source(src).expect("parse");
+    gates::check(&p, src).iter().any(|d| d.code == code)
+}
+
+#[test]
+fn unregistered_dcc_is_rejected() {
+    let src = format!("{}Q(1) -> a : T;\n", ground("bogus"));
+    assert!(has_code(&src, "E_GROUNDING_VIOLATION"), "unregistered Q(dcc) must reject at Gate 10");
+}
+
+#[test]
+fn pure_profile_compiles_without_emit_and_runs() {
+    let src = format!("{}Q(1) -> a : T;\na + Q(1) -> c : T;\n", ground("dcc_pure_1"));
+    let r = lower_ok(&src, "qir-enc-4");
+    let text = String::from_utf8_lossy(r.cbor.as_ref().unwrap());
+    assert!(text.contains("qir-prof-pure-1"), "key 3 must be qir-prof-pure-1");
+    let p1 = assert_exec_parity(&src, "qir-enc-4", "pure_no_emit");
+    assert!(!p1.is_empty());
+}
+
+#[test]
+fn pure_profile_rejects_emission() {
+    let with_emit = format!("{}Q(1) -> a : T;\nemit receipt;\n", ground("dcc_pure_1"));
+    assert!(has_code(&with_emit, "E_UNDECLARED_TERMINAL_STATUS"), "emit under pure must reject");
+    let with_halt = format!("{}Q(1) -> a : T;\nQ(halt_with)(receipt);\n", ground("dcc_pure_1"));
+    assert!(has_code(&with_halt, "E_UNDECLARED_TERMINAL_STATUS"), "halt_with under pure must reject");
+    let with_tag = format!(
+        "{}Q(pattern) f(x : u64) -> u64 ![may_emit(receipt)] {{ -> x }}\n",
+        ground("dcc_pure_1")
+    );
+    assert!(has_code(&with_tag, "E_UNDECLARED_TERMINAL_STATUS"), "may_emit tag under pure must reject");
+}
+
+#[test]
+fn strict_profile_limits() {
+    let src = format!("{}Q(1) -> a : T;\na + Q(1) -> c : T;\nemit receipt;\n", ground("dcc_strict_1"));
+    let r = lower_ok(&src, "qir-enc-4");
+    let text = String::from_utf8_lossy(r.cbor.as_ref().unwrap());
+    assert!(text.contains("qir-prof-strict-1"), "key 3 must be qir-prof-strict-1");
+    assert_exec_parity(&src, "qir-enc-4", "strict_ok");
+
+    // enc_max = qir-enc-4: the bootstrap target is refused.
+    let p = parser::parse_source(&src).unwrap();
+    assert!(gates::check(&p, &src).is_empty());
+    let bad = lower::lower_with_target(&p, &src, "qir-enc-5");
+    assert!(!bad.ok);
+    assert!(bad.diagnostics.iter().any(|d| d.code == "E_TARGET_MISMATCH"), "strict must reject qir-enc-5");
+
+    // c_max = 4: a depth-5 call chain is refused.
+    let chain = format!(
+        "{}Q(pattern) p4() -> T ![Qlog] {{ Q(4) -> x : T; -> x }}\nQ(pattern) p3() -> T ![Qlog] {{ p4() -> x : T; -> x }}\nQ(pattern) p2() -> T ![Qlog] {{ p3() -> x : T; -> x }}\nQ(pattern) p1() -> T ![Qlog] {{ p2() -> x : T; -> x }}\nQ(pattern) p0() -> T ![Qlog] {{ p1() -> x : T; -> x }}\np0() -> r : T;\nemit receipt;\n",
+        ground("dcc_strict_1")
+    );
+    assert!(has_code(&chain, "E_SMAX_OR_BUDGET"), "depth-5 chain must exceed c_max=4");
+
+    // s_max = 1024: twelve independent trip(1) loops (2^12 = 4096 states).
+    let mut loops = ground("dcc_strict_1");
+    for i in 0..12 {
+        loops.push_str(&format!("Q(loop) @[trip(1)] {{ Q(1) -> x{} : u64; -> x{} }} -> y{} : u64;\n", i, i, i));
+    }
+    loops.push_str("emit receipt;\n");
+    assert!(has_code(&loops, "E_SMAX_OR_BUDGET"), "2^12 states must exceed s_max=1024");
+}
+
+#[test]
+fn use_attenuation_meet() {
+    let dir = std::env::temp_dir().join(format!("qnlangc-t94-use-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    // Minimal library headers: only the four grounding headers, so the
+    // merged namespace cannot collide with the root's Q(type)/Q(anchor)/Q(metric).
+    let lib_src = "Q(dcc) dcc_strict_1;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\nQ(pattern) leaf(x : u64) -> u64 ![Qlog] { x + Q(1) -> y : u64; -> y }\n".to_string();
+    let lib_path = dir.join("strict_lib.qnl");
+    std::fs::write(&lib_path, &lib_src).unwrap();
+    let pin = sha256::hex(&sha256::sha256(lib_src.as_bytes()));
+    let head = format!(
+        "Q(dcc) d;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\nQ(use) lib : \"strict_lib.qnl\" @ sha-256:{};\nQ(type) T : u64;\nQ(anchor) z : Q(0) : T;\nQ(metric) m : eta(1,1,1);\n",
+        pin
+    );
+    let root_path = dir.join("root.qnl");
+
+    // A: the strict import attenuates enc_max to qir-enc-4 -> qir-enc-5 refused.
+    let simple = format!("{}lib::leaf(Q(1)) -> r : u64;\nemit receipt;\n", head);
+    std::fs::write(&root_path, &simple).unwrap();
+    let p = modules::load_program(&root_path).expect("modules load");
+    let ds = gates::check(&p, &simple);
+    assert!(ds.is_empty(), "attenuated simple program must pass gates: {:?}", ds.iter().map(|d| (&d.code, &d.short)).collect::<Vec<_>>());
+    let bad = lower::lower_with_target(&p, &simple, "qir-enc-5");
+    assert!(!bad.ok);
+    assert!(bad.diagnostics.iter().any(|d| d.code == "E_TARGET_MISMATCH"), "attenuated enc_max must reject qir-enc-5");
+
+    // B: depth 5 through the strict import is refused (c_max = 4).
+    let deep = format!(
+        "{}Q(pattern) q3() -> u64 ![Qlog] {{ lib::leaf(Q(1)) -> x : u64; -> x }}\nQ(pattern) q2() -> u64 ![Qlog] {{ q3() -> x : u64; -> x }}\nQ(pattern) q1() -> u64 ![Qlog] {{ q2() -> x : u64; -> x }}\nQ(pattern) q0() -> u64 ![Qlog] {{ q1() -> x : u64; -> x }}\nq0() -> r : u64;\nemit receipt;\n",
+        head
+    );
+    std::fs::write(&root_path, &deep).unwrap();
+    let p = modules::load_program(&root_path).expect("modules load");
+    let ds = gates::check(&p, &deep);
+    assert!(ds.iter().any(|d| d.code == "E_SMAX_OR_BUDGET"), "depth-5 through strict import must reject: {:?}", ds.iter().map(|d| &d.code).collect::<Vec<_>>());
+
+    // C: valid qir-enc-4 within the attenuated bounds succeeds with parity.
+    std::fs::write(&root_path, &simple).unwrap();
+    let p = modules::load_program(&root_path).expect("modules load");
+    let r = lower::lower_with_target(&p, &simple, "qir-enc-4");
+    assert!(r.ok, "valid attenuated program must lower: {:?}", r.diagnostics.iter().map(|d| &d.code).collect::<Vec<_>>());
+    let text = String::from_utf8_lossy(r.cbor.as_ref().unwrap());
+    assert!(text.contains("qir-prof-strict-1"), "attenuated key 3 must be qir-prof-strict-1");
+    let dir2 = dir.join("exec");
+    std::fs::create_dir_all(&dir2).unwrap();
+    let cbor = dir2.join("p.cbor");
+    std::fs::write(&cbor, r.cbor.as_ref().unwrap()).unwrap();
+    let rust = run_qnir(&cbor);
+    assert!(rust.contains("outcome: SUCCESS"), "attenuated rust:\n{rust}");
+    assert_eq!(r.b_hat, Some(parse_bhat(&rust)));
+    let py = run_py(&cbor);
+    assert!(py.contains("outcome: SUCCESS"), "attenuated python:\n{py}");
+    assert_eq!(key_lines(&rust), key_lines(&py), "attenuated Rust/Python parity");
+    assert_eq!(parse_p1(&rust), parse_p1(&py));
+    let _ = std::fs::remove_dir_all(&dir);
+}

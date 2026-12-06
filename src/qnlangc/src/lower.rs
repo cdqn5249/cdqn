@@ -1241,6 +1241,8 @@ fn folded_interior(own_cost: &[u64], direct: &[Vec<usize>]) -> Vec<u64> {
 
 fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResult {
     let bootstrap = target == "qir-enc-5";
+    // T94: the resolved DCC profile of this (already attenuated) program.
+    let dcc_prof = crate::dcc::profile_of(p).unwrap_or_default();
     let norm = normalize(p);
     let erased = erase_domains(p);
     let mut callee_ids = HashMap::new();
@@ -1400,6 +1402,14 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
     em.segments.push(("$entry".into(), em.charge_now() - start));
     em.push(insn(OP_HALT, &[]));
 
+    // T94: the target encoding must be admitted by the DCC profile's enc_max.
+    if crate::dcc::enc_rank(target).map(|r| r > dcc_prof.enc_max).unwrap_or(true) {
+        em.diags.push(diag("E_TARGET_MISMATCH", Span { line: 1, col: 1 },
+            "target encoding above the DCC profile's enc_max",
+            "an encoding admitted by Q(dcc)", target,
+            "select a lower target or a wider Q(dcc) profile"));
+    }
+
     // Budget enforcement: B_hat = gateway + compositional interior charge,
     // with each call site adding its callee's folded interior bound once
     // (§8.4 compositional rule).
@@ -1464,7 +1474,9 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
             (Cbor::UInt(0), Cbor::Bytes(b"QnIR-Intent".to_vec())),
             (Cbor::UInt(1), Cbor::Text("v0.3.0-draft.8.4".into())),
             (Cbor::UInt(2), Cbor::Text(target.into())),
-            (Cbor::UInt(3), Cbor::Text(if bootstrap { "qir-prof-ext-bootstrap-1" } else { "qir-prof-ext-calls-1" }.into())),
+            // T94: emit the resolved DCC profile name (baseline keeps the
+            // target-selected committed strings for byte stability).
+            (Cbor::UInt(3), Cbor::Text(crate::dcc::qnir_name(&dcc_prof, bootstrap).into())),
             (Cbor::UInt(4), Cbor::Array(Vec::new())),
             (Cbor::UInt(5), Cbor::UInt(1u64)),
             (Cbor::UInt(6), Cbor::Bytes(words_to_bytes(&framed))),
