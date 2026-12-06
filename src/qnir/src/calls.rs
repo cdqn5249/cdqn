@@ -100,6 +100,77 @@ fn depth_ok(depth: u64) -> Result<(), String> {
 fn frame_ok(live: u64) -> Result<(), String> {
     if live > F_MAX { Err("statically illegal — F_max exceedance".to_string()) } else { Ok(()) }
 }
+
+/// T93: collect `OP_CALL` callee ids from one encoded instruction stream.
+/// `dec_insn_gated` discards the callee id from its operand summary, so the
+/// tag word is peeked before each decode (the reader's word list and index
+/// are public) and the following word read as the callee id.
+pub fn call_targets(stream: &[u8], n_blocks: u64, allow_ext: bool) -> Result<Vec<u64>, String> {
+    let words = crate::value::words_of(stream)?;
+    let mut r = crate::value::WordReader::new(&words);
+    let mut out = Vec::new();
+    for _ in 0..n_blocks {
+        r.next("block id")?;
+        let argc = r.take_count("block argument signature")?;
+        for _ in 0..argc {
+            let rtag = r.next("instruction")?;
+            if rtag != 1 && rtag != 3 {
+                return Err("unknown result type tag".to_string());
+            }
+            crate::value::skip_value(&mut r)?;
+        }
+        let cnt = r.take_count("instruction count")?;
+        for _ in 0..cnt {
+            if r.i < words.len() && words[r.i] == OP_CALL {
+                if r.i + 1 >= words.len() {
+                    return Err("trailing partial instruction".to_string());
+                }
+                out.push(words[r.i + 1]);
+            }
+            crate::insn::dec_insn_gated(&mut r, allow_ext)?;
+        }
+    }
+    Ok(out)
+}
+
+/// T93: declared call depth = longest `OP_CALL` chain from the entry block
+/// through the callee graph (callee ids are topologically ordered, so one
+/// ascending pass suffices).
+pub fn declared_depth(entry_targets: &[u64], callee_targets: &[Vec<u64>]) -> u64 {
+    let mut d = vec![0u64; callee_targets.len()];
+    for &t in entry_targets {
+        if let Some(x) = d.get_mut(t as usize) {
+            *x = (*x).max(1);
+        }
+    }
+    for i in 0..callee_targets.len() {
+        if d[i] == 0 {
+            continue;
+        }
+        let base = d[i] + 1;
+        for &t in &callee_targets[i] {
+            if let Some(x) = d.get_mut(t as usize) {
+                *x = (*x).max(base);
+            }
+        }
+    }
+    d.into_iter().max().unwrap_or(0)
+}
+
+/// T93: enforce the resolved profile's declared call ceilings. `depth` is the
+/// declared call-chain length and `max_argc` the largest declared callee
+/// argument count (the frame's declared live argument values).
+/// `src/qnir/src/interp.rs` keeps its hardcoded runtime backstop
+/// (`depth >= 8`, `argc > 64`) unchanged.
+pub fn calls_ok_with_limits(depth: u64, max_argc: u64, c_max: u64, f_max: u64) -> Result<(), String> {
+    if depth > c_max {
+        return Err(format!("statically illegal — C_max exceedance ({} > {})", depth, c_max));
+    }
+    if max_argc > f_max {
+        return Err(format!("statically illegal — F_max exceedance ({} > {})", max_argc, f_max));
+    }
+    Ok(())
+}
 fn call_charge(argc: u64) -> u64 { 4 + 2 * argc }
 fn ret_charge(retc: u64) -> u64 { 4 + 2 * retc }
 

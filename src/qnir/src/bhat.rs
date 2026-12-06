@@ -17,6 +17,22 @@ pub struct Profile {
     pub trip_ceiling: u32,
     /// Declared pre-DP structural state-cardinality ceiling (`S_max`).
     pub s_max: u64,
+    /// T93 registry fields: declared profile name, maximum encoding rank
+    /// (1 = qir-enc-1 … 5 = qir-enc-5), emission capability, and the call
+    /// extension's declared depth/frame ceilings (`docs/qnir_calls.md` §8.4).
+    pub name: String,
+    pub enc_max: u32,
+    pub may_emit: bool,
+    pub c_max: u64,
+    pub f_max: u64,
+}
+
+fn base_charge() -> [u64; 17] {
+    let mut charge = [0u64; 17];
+    for tag in 1..=16u64 {
+        charge[tag as usize] = 4;
+    }
+    charge
 }
 
 /// The declared profile of the corpus (`qir-prof-golden-2`): gateway 20 U,
@@ -25,16 +41,58 @@ pub struct Profile {
 /// versions is retired — F26, v0.3.0-draft.22), and the pre-DP structural
 /// state-cardinality ceiling `S_max = 4096` (Wave 1A, draft.31).
 pub fn golden_profile() -> Profile {
-    let mut charge = [0u64; 17];
-    for tag in 1..=16u64 {
-        charge[tag as usize] = 4;
-    }
     Profile {
         gateway: 20,
-        charge,
+        charge: base_charge(),
         trip_ceiling: 1,
         s_max: 4096,
+        name: "qir-prof-golden-2".to_string(),
+        enc_max: 2,
+        may_emit: true,
+        c_max: 8,
+        f_max: 64,
     }
+}
+
+/// T93: encoding-version rank for `enc_max` comparison; `None` for an
+/// unrecognized version (the registry gate then refuses).
+pub fn enc_rank(enc: &str) -> Option<u32> {
+    match enc {
+        "qir-enc-1" => Some(1),
+        "qir-enc-2" => Some(2),
+        "qir-enc-3" => Some(3),
+        "qir-enc-4" => Some(4),
+        "qir-enc-5" => Some(5),
+        _ => None,
+    }
+}
+
+/// T93: the closed named-profile registry (`docs/dcc_profile.md` §3). The
+/// frozen profiles carry the committed numeric parameters unchanged;
+/// `qir-prof-bootstrap-1` is the legacy fixture alias of the bootstrap
+/// extension and `qir-prof-golden-1` the historical golden alias. Unknown
+/// names return `None` and are refused with `REJECTION_BY_GATEWAY`.
+pub fn profile_for_name(name: &str) -> Option<Profile> {
+    let (enc_max, may_emit, s_max, c_max, f_max, canonical) = match name {
+        "qir-prof-golden-2" | "qir-prof-golden-1" => (2u32, true, 4096u64, 8u64, 64u64, "qir-prof-golden-2"),
+        "qir-prof-ext-containers-1" => (3, true, 4096, 8, 64, "qir-prof-ext-containers-1"),
+        "qir-prof-ext-calls-1" => (4, true, 4096, 8, 64, "qir-prof-ext-calls-1"),
+        "qir-prof-ext-bootstrap-1" | "qir-prof-bootstrap-1" => (5, true, 4096, 8, 64, "qir-prof-ext-bootstrap-1"),
+        "qir-prof-pure-1" => (5, false, 1024, 4, 32, "qir-prof-pure-1"),
+        "qir-prof-strict-1" => (4, true, 1024, 4, 32, "qir-prof-strict-1"),
+        _ => return None,
+    };
+    Some(Profile {
+        gateway: 20,
+        charge: base_charge(),
+        trip_ceiling: 1,
+        s_max,
+        name: canonical.to_string(),
+        enc_max,
+        may_emit,
+        c_max,
+        f_max,
+    })
 }
 
 /// Static block-graph edges: every edge of every terminator (BR: both edges;

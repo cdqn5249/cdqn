@@ -3512,6 +3512,87 @@ def _try(fn):
         return False
 
 
+# T93: closed named-profile registry (docs/dcc_profile.md §3). Frozen profiles
+# keep the committed numeric parameters; qir-prof-bootstrap-1 is the legacy
+# fixture alias of the bootstrap extension and qir-prof-golden-1 the
+# historical golden alias. Unknown names are refused (REJECTION_BY_GATEWAY).
+ENC_RANK = {"qir-enc-1": 1, "qir-enc-2": 2, "qir-enc-3": 3,
+            "qir-enc-4": 4, "qir-enc-5": 5}
+
+
+def profile_for_name(name):
+    spec = {
+        "qir-prof-golden-2": ("qir-prof-golden-2", 2, True, 4096, 8, 64),
+        "qir-prof-golden-1": ("qir-prof-golden-2", 2, True, 4096, 8, 64),
+        "qir-prof-ext-containers-1": ("qir-prof-ext-containers-1", 3, True, 4096, 8, 64),
+        "qir-prof-ext-calls-1": ("qir-prof-ext-calls-1", 4, True, 4096, 8, 64),
+        "qir-prof-ext-bootstrap-1": ("qir-prof-ext-bootstrap-1", 5, True, 4096, 8, 64),
+        "qir-prof-bootstrap-1": ("qir-prof-ext-bootstrap-1", 5, True, 4096, 8, 64),
+        "qir-prof-pure-1": ("qir-prof-pure-1", 5, False, 1024, 4, 32),
+        "qir-prof-strict-1": ("qir-prof-strict-1", 4, True, 1024, 4, 32),
+    }.get(name)
+    if spec is None:
+        return None
+    cname, enc_max, may_emit, s_max, c_max, f_max = spec
+    return {"name": cname, "gateway": 20,
+            "charges": {c: 4 for c in set(CLASS_OF.values())},
+            "trip_ceiling": 1, "s_max": s_max, "enc_max": enc_max,
+            "may_emit": may_emit, "c_max": c_max, "f_max": f_max}
+
+
+def calls_ok_with_limits(depth, max_argc, c_max, f_max):
+    """T93 mirror of src/qnir/src/calls.rs: declared call ceilings."""
+    if depth > c_max:
+        return f"statically illegal - C_max exceedance ({depth} > {c_max})"
+    if max_argc > f_max:
+        return f"statically illegal - F_max exceedance ({max_argc} > {f_max})"
+    return None
+
+
+def declared_depth(entry_targets, callee_targets):
+    """T93 mirror: longest OP_CALL chain through the topologically ordered
+    callee graph."""
+    d = [0] * len(callee_targets)
+    for t in entry_targets:
+        if t < len(d):
+            d[t] = max(d[t], 1)
+    for i in range(len(d)):
+        if d[i] == 0:
+            continue
+        for t in callee_targets[i]:
+            if t < len(d):
+                d[t] = max(d[t], d[i] + 1)
+    return max(d, default=0)
+
+
+def call_targets(blocks):
+    """T93 mirror: every OP_CALL callee id in decoded blocks."""
+    out = []
+    for b in blocks:
+        for ins in b["instrs"]:
+            if ins["op"] == "OP_CALL":
+                out.append(ins.get("callee_id", 0))
+    return out
+
+
+def intent_has_emit(env):
+    """T93: OP_EMIT anywhere in the entry blocks or a callee stream."""
+    for b in env["blocks"]:
+        for ins in b["instrs"]:
+            if ins["op"] == "EMIT":
+                return True
+    for rec in env.get("callees", []):
+        try:
+            cb = decode_stream(rec[3], 1, True)
+        except Exception:
+            continue
+        for b in cb:
+            for ins in b["instrs"]:
+                if ins["op"] == "EMIT":
+                    return True
+    return False
+
+
 def eval_cbor(path, budget=1000):
     """Standalone qir-enc-4/5 envelope execution (no QnLang content in this tool)."""
     with open(path, "rb") as fh:
@@ -3529,9 +3610,35 @@ def eval_cbor(path, budget=1000):
         return 1
     print(f"ENVELOPE {path} ({len(raw)} bytes) V = ({env['sem']}, {env['enc']}, {env['prof']}) "
           f"blocks={env['n_blocks']} callees={len(env['callees'])}")
-    profile = {"name": "qir-prof-ext-calls-1", "gateway": 20,
-               "charges": {c: 4 for c in set(CLASS_OF.values())},
-               "trip_ceiling": 1, "s_max": 4096}
+    # T93: resolve the envelope's declared profile through the closed registry
+    # and enforce its declared capabilities/ceilings (parity with Rust
+    # eval_cbor); violations are the typed gateway rejection.
+    profile = profile_for_name(env["prof"])
+    if profile is None:
+        print("outcome: REJECTION_BY_GATEWAY")
+        print("cause: REJECTION_BY_GATEWAY")
+        return 1
+    if ENC_RANK.get(env["enc"], 99) > profile["enc_max"]:
+        print("outcome: REJECTION_BY_GATEWAY")
+        print("cause: REJECTION_BY_GATEWAY")
+        return 1
+    if not profile["may_emit"] and intent_has_emit(env):
+        print("outcome: REJECTION_BY_GATEWAY")
+        print("cause: REJECTION_BY_GATEWAY")
+        return 1
+    callee_blocks = []
+    for rec in env.get("callees", []):
+        try:
+            callee_blocks.append(decode_stream(rec[3], 1, True))
+        except Exception:
+            callee_blocks.append([])
+    callee_targets = [call_targets(cb) for cb in callee_blocks]
+    depth = declared_depth(call_targets(env["blocks"]), callee_targets)
+    max_argc = max((len(rec[1]) // 32 for rec in env.get("callees", [])), default=0)
+    if calls_ok_with_limits(depth, max_argc, profile["c_max"], profile["f_max"]):
+        print("outcome: REJECTION_BY_GATEWAY")
+        print("cause: REJECTION_BY_GATEWAY")
+        return 1
     blocks = env["blocks"]
     # The committed inventory has execution rules for these opcodes only;
     # validate the whole stream before running (the Rust artifact pre-decodes

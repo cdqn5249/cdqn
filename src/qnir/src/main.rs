@@ -2038,6 +2038,39 @@ fn artifact_cmp_selftest() -> usize {
     got.iter().zip(expected.iter()).filter(|(g, w)| g == w).count()
 }
 
+/// T93: the entry instruction stream (envelope key 6) of a decoded envelope.
+fn envelope_stream_bytes(bytes: &[u8]) -> Option<Vec<u8>> {
+    match cbor::decode(bytes) {
+        Ok(Cbor::Map(entries)) => entries.into_iter().find_map(|(k, v)| match (k, v) {
+            (Cbor::UInt(6), Cbor::Bytes(b)) => Some(b),
+            _ => None,
+        }),
+        _ => None,
+    }
+}
+
+/// T93: does the Intent (entry blocks or any callee stream) carry `OP_EMIT`?
+fn intent_has_emit(intent: &insn::Intent) -> bool {
+    fn scan(blocks: &[insn::Block]) -> bool {
+        blocks.iter().any(|b| b.insns.iter().any(|i| i.tag == insn::OP_EMIT))
+    }
+    if scan(&intent.blocks) {
+        return true;
+    }
+    for rec in &intent.callees {
+        if let Cbor::Array(f) = rec {
+            if let Some(Cbor::Bytes(b)) = f.get(3) {
+                if let Ok(cb) = insn::decode_stream_gated(b, 1, true) {
+                    if scan(&cb) {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    false
+}
+
 /// Standalone qir-enc-4 envelope execution (no QnLang content in this tool).
 fn eval_cbor(path: &str, budget: u64) {
     let bytes = match fs::read(path) {
@@ -2061,7 +2094,54 @@ fn eval_cbor(path: &str, budget: u64) {
         "ENVELOPE {path} ({} bytes) V = ({}, {}, {}) blocks={} callees={}",
         bytes.len(), intent.sem, intent.enc, intent.prof, intent.n_blocks, intent.callees.len()
     );
-    let profile = bhat::golden_profile();
+    // T93: the closed V.prof registry (docs/dcc_profile.md §3) replaces the
+    // hardwired golden profile; capability/ceiling violations are the typed
+    // gateway rejection, not a panic or a silent default.
+    let profile = match bhat::profile_for_name(&intent.prof) {
+        Some(p) => p,
+        None => {
+            println!("outcome: REJECTION_BY_GATEWAY");
+            println!("cause: REJECTION_BY_GATEWAY");
+            return;
+        }
+    };
+    let enc_ok = bhat::enc_rank(&intent.enc).map(|r| r <= profile.enc_max).unwrap_or(false);
+    if !enc_ok {
+        println!("outcome: REJECTION_BY_GATEWAY");
+        println!("cause: REJECTION_BY_GATEWAY");
+        return;
+    }
+    if !profile.may_emit && intent_has_emit(&intent) {
+        println!("outcome: REJECTION_BY_GATEWAY");
+        println!("cause: REJECTION_BY_GATEWAY");
+        return;
+    }
+    // Declared call ceilings: exact call-chain depth from the encoded streams
+    // (callee ids are discarded by the operand summary, so calls::call_targets
+    // peeks the tag word) and the largest declared callee argc.
+    let mut callee_targets: Vec<Vec<u64>> = Vec::new();
+    let mut max_argc = 0u64;
+    for rec in &intent.callees {
+        if let Cbor::Array(f) = rec {
+            if let Some(Cbor::Bytes(b)) = f.get(3) {
+                callee_targets.push(calls::call_targets(b, 1, true).unwrap_or_default());
+            } else {
+                callee_targets.push(Vec::new());
+            }
+            if let Some(Cbor::Bytes(x)) = f.get(1) {
+                max_argc = max_argc.max((x.len() / 8 / 4) as u64);
+            }
+        }
+    }
+    let entry_targets = envelope_stream_bytes(&bytes)
+        .and_then(|st| calls::call_targets(&st, intent.n_blocks, true).ok())
+        .unwrap_or_default();
+    let depth = calls::declared_depth(&entry_targets, &callee_targets);
+    if calls::calls_ok_with_limits(depth, max_argc, profile.c_max, profile.f_max).is_err() {
+        println!("outcome: REJECTION_BY_GATEWAY");
+        println!("cause: REJECTION_BY_GATEWAY");
+        return;
+    }
     match run_vector(&bytes, budget, &profile, &[]) {
         Ok(run) => {
             // The compositional surrogate (callee interiors folded at OP_CALL
