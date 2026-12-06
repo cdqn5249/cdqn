@@ -388,3 +388,141 @@ fn mixed_meet_fails_closed() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// T98: write a strict library plus a root importing it, then run the real
+/// module loader (attenuation included). The library declares only the four
+/// grounding headers to avoid merged-namespace collisions with the root.
+fn use_case(
+    dir: &std::path::Path,
+    root_dcc: &str,
+    lib_dcc: &str,
+    lib_pattern: &str,
+    root_tail: &str,
+) -> Result<qnlangc::ast::Program, qnlangc::diag::Diag> {
+    std::fs::create_dir_all(dir).unwrap();
+    let lib_src = format!(
+        "Q(dcc) {};\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\n{}\n",
+        lib_dcc, lib_pattern
+    );
+    std::fs::write(dir.join("lib.qnl"), &lib_src).unwrap();
+    let pin = sha256::hex(&sha256::sha256(lib_src.as_bytes()));
+    let src = format!(
+        "Q(dcc) {};\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\nQ(use) lib : \"lib.qnl\" @ sha-256:{};\n{}",
+        root_dcc, pin, root_tail
+    );
+    let root = dir.join("root.qnl");
+    std::fs::write(&root, &src).unwrap();
+    modules::load_program(&root)
+}
+
+const LEAF: &str = "Q(pattern) leaf(x : u64) -> u64 ![Qlog] { x + Q(1) -> y : u64; -> y }";
+
+// T98: unknown Q(dcc) identifiers fail closed at Gate 10, and an unclosed meet
+// (baseline root ⊓ pure library) is a typed grounding violation, never a `d`
+// fallback envelope.
+#[test]
+fn unclosed_meet_and_unknown_dcc_fail_closed() {
+    let base = std::env::temp_dir().join(format!("qnlangc-t98-failclosed-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).unwrap();
+
+    let exe = PathBuf::from(env!("CARGO_BIN_EXE_qnlangc"));
+    for id in ["bogus", "DCC_PURE_1", "dcc_pure_strict_2", "dcc5"] {
+        let src = format!("{}Q(1) -> a : T;\nemit receipt;\n", ground(id));
+        let p = parser::parse_source(&src).unwrap();
+        assert!(qnlangc::dcc::for_ident(id).is_none(), "{id} must be unregistered");
+        let ds = gates::check(&p, &src);
+        assert!(
+            ds.iter().any(|d| d.code == "E_GROUNDING_VIOLATION"),
+            "{id}: Gate 10 E_GROUNDING_VIOLATION, got {:?}",
+            ds.iter().map(|d| &d.code).collect::<Vec<_>>()
+        );
+        let dir = base.join(format!("cli_{}", id.replace('-', "_")));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("p.qnl");
+        std::fs::write(&file, &src).unwrap();
+        let out = Command::new(&exe).arg("--check").arg(&file).output().unwrap();
+        assert!(!out.status.success(), "{id} --check must reject");
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(text.contains("E_GROUNDING_VIOLATION"), "{id} --check output: {text}");
+        let cbor = dir.join("p.cbor");
+        let out = Command::new(&exe)
+            .arg("--emit-qir")
+            .arg(&file)
+            .arg("--target")
+            .arg("qir-enc-4")
+            .arg("-o")
+            .arg(&cbor)
+            .output()
+            .unwrap();
+        assert!(!out.status.success(), "{id} --emit-qir must reject");
+        assert!(!cbor.exists(), "{id} must never fall back to a `d` envelope");
+    }
+
+    // Unclosed meet: attenuate(baseline, pure) has no canonical lattice member.
+    let dir = base.join("unclosed");
+    match use_case(&dir, "d", "dcc_pure_1", LEAF, "lib::leaf(Q(1)) -> r : u64;\n") {
+        Ok(_) => panic!("baseline ⊓ pure is not a closed meet member"),
+        Err(e) => assert_eq!(e.code, "E_GROUNDING_VIOLATION", "unclosed meet must fail closed: {:?}", e),
+    }
+
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+// T98: mixed-meet Q(use) compositions match docs/dcc_profile.md §3/§4:
+// monotonic min ceilings, root may_emit preserved, no escalation.
+#[test]
+fn use_meet_table_matches_declared_lattice() {
+    let base = std::env::temp_dir().join(format!("qnlangc-t98-meet-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).unwrap();
+    // (root dcc, library dcc, expected effective ident or None, may_emit, enc_max)
+    let cases: &[(&str, &str, Option<&str>, bool, u32)] = &[
+        ("d", "d", Some("d"), true, 5),
+        ("d", "dcc_strict_1", Some("dcc_strict_1"), true, 4),
+        ("d", "dcc_pure_1", None, false, 0),
+        ("d", "dcc_pure_strict_1", Some("dcc_strict_1"), true, 4),
+        ("dcc_pure_1", "dcc_strict_1", Some("dcc_pure_strict_1"), false, 4),
+        ("dcc_strict_1", "dcc_pure_1", Some("dcc_strict_1"), true, 4),
+        ("dcc_pure_1", "dcc_pure_1", Some("dcc_pure_1"), false, 5),
+        ("dcc_pure_strict_1", "dcc_pure_1", Some("dcc_pure_strict_1"), false, 4),
+        ("dcc_pure_strict_1", "dcc_strict_1", Some("dcc_pure_strict_1"), false, 4),
+        ("dcc_pure_1", "dcc_pure_strict_1", Some("dcc_pure_strict_1"), false, 4),
+        ("dcc_strict_1", "dcc_strict_1", Some("dcc_strict_1"), true, 4),
+    ];
+    for (root_dcc, lib_dcc, want, want_emit, want_enc) in cases {
+        let dir = base.join(format!("{}_{}", root_dcc, lib_dcc));
+        match use_case(&dir, root_dcc, lib_dcc, LEAF, "lib::leaf(Q(1)) -> r : u64;\n") {
+            Ok(p) => {
+                let got = qnlangc::dcc::dcc_ident(&p).map(|s| s.to_string());
+                assert_eq!(got.as_deref(), *want, "{} ⊓ {}: effective ident {:?}", root_dcc, lib_dcc, got);
+                let prof = qnlangc::dcc::profile_of(&p).expect("resolved profile");
+                assert_eq!(prof.may_emit, *want_emit, "{} ⊓ {} may_emit", root_dcc, lib_dcc);
+                assert_eq!(prof.enc_max, *want_enc, "{} ⊓ {} enc_max", root_dcc, lib_dcc);
+                assert!(prof.s_max <= 1024 || *want_enc == 5, "{} ⊓ {} s_max", root_dcc, lib_dcc);
+            }
+            Err(e) => {
+                assert!(want.is_none(), "{} ⊓ {} unexpected error {:?}", root_dcc, lib_dcc, e);
+                assert_eq!(e.code, "E_GROUNDING_VIOLATION", "{} ⊓ {} must fail closed", root_dcc, lib_dcc);
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+// T98: a pure library declaring may_emit is rejected cleanly by its own gates.
+#[test]
+fn pure_library_with_may_emit_rejects_cleanly() {
+    let dir = std::env::temp_dir().join(format!("qnlangc-t98-purity-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let pat = "Q(pattern) leaf(x : u64) -> u64 ![may_emit(receipt)] { -> x }";
+    match use_case(&dir, "dcc_strict_1", "dcc_pure_1", pat, "lib::leaf(Q(1)) -> r : u64;\n") {
+        Ok(_) => panic!("pure library may_emit must be rejected"),
+        Err(e) => assert_eq!(e.code, "E_UNDECLARED_TERMINAL_STATUS", "unexpected: {:?}", e),
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
