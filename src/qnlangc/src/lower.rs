@@ -6,6 +6,7 @@
 use crate::ast::*;
 use crate::cbor::{words_to_bytes, Cbor};
 use crate::diag::{Diag, Span};
+use crate::qtype::QType;
 use crate::sha256;
 use std::collections::HashMap;
 
@@ -99,70 +100,28 @@ fn charge_at(tag: u64, b_bnd: u64) -> u64 {
 }
 
 fn bound_hi(ty: &str) -> Option<u64> {
-    let t = ty.trim();
-    let inner = if let Some(x) = t.strip_prefix("Qm[") {
-        x.strip_suffix(']')?
-    } else if t.starts_with("Qd[") {
-        t.trim_start_matches("Qd[").trim_end_matches(']').split(',').next()?.trim_start_matches('-')
-    } else if let Some(x) = t.strip_prefix("rat[") {
-        x.strip_suffix(']')?.split(',').next()?
-    } else {
-        return match t {
-            "bool" => Some(1),
-            "u8" => Some(255),
-            "u16" => Some(65535),
-            "u32" => Some(u32::MAX as u64),
-            "u64" => Some(u64::MAX),
-            _ => None,
-        };
-    };
-    inner.split("..").last()?.trim().parse::<u64>().ok()
+    QType::parse(ty).bound_hi()
 }
 fn width_of_hi(hi: u64) -> u64 {
     if hi <= 255 { 8 } else if hi <= 65535 { 16 } else if hi <= u32::MAX as u64 { 32 } else { 64 }
 }
 
-fn cap_of(ty: &str) -> Option<u64> {
-    let i = ty.find("cap(")?;
-    ty[i + 4..].split(')').next()?.parse::<u64>().ok()
+
+/// First declared `cap(N)` in source order (legacy string scan).
+fn cap_any(t: &QType) -> Option<u64> {
+    match t {
+        QType::Array { elem, cap } => cap_any(elem).or(Some(*cap)),
+        QType::Table { key, val, cap } => cap_any(key).or_else(|| cap_any(val)).or(Some(*cap)),
+        QType::Tuple(fs) => fs.iter().find_map(cap_any),
+        QType::Blade { elem, .. } | QType::Qphy { elem, .. } => cap_any(elem),
+        QType::Contract { base, .. } => cap_any(base),
+        _ => None,
+    }
 }
 
-/// Split `Q(array)<T, cap(N)>` into the element qtype and declared capacity.
-/// Nested `<...>` is balanced; only the last top-level comma separates the
-/// `cap(N)` clause.
-fn array_parts(ty: &str) -> Option<(String, u64)> {
-    let rest = ty.trim().strip_prefix("Q(array)<")?;
-    let mut depth = 0i32;
-    let mut last_comma: Option<usize> = None;
-    let mut end: Option<usize> = None;
-    for (i, c) in rest.char_indices() {
-        match c {
-            '<' => depth += 1,
-            '>' => {
-                if depth == 0 {
-                    end = Some(i);
-                    break;
-                }
-                depth -= 1;
-            }
-            ',' if depth == 0 => last_comma = Some(i),
-            _ => {}
-        }
-    }
-    let end = end?;
-    let comma = last_comma?;
-    if comma >= end {
-        return None;
-    }
-    let elem = rest[..comma].trim().to_string();
-    let cap = rest[comma + 1..end]
-        .trim()
-        .strip_prefix("cap(")?
-        .strip_suffix(')')?
-        .trim()
-        .parse::<u64>()
-        .ok()?;
-    Some((elem, cap))
+/// `cap(N)` of an `arr_new`/`tbl_new` ctor argument text (`T|cap(N)`).
+fn ctor_cap(args: &str) -> Option<u64> {
+    args.split("cap(").nth(1)?.split(')').next()?.trim().parse().ok()
 }
 
 struct Normalized {
@@ -205,7 +164,7 @@ struct Erased {
     caps: HashMap<String, u64>,
     blankets: HashMap<String, u64>,
     /// Raw `Q(type)` definitions, used only to resolve array element/cap types.
-    type_defs: HashMap<String, String>,
+    type_defs: HashMap<String, QType>,
     /// (declaration name, span, amount) for top-declaration budgets only.
     budgets: Vec<(String, Span, u64)>,
 }
@@ -222,8 +181,8 @@ fn erase_domains(p: &Program) -> Erased {
         match &t.kind {
             TopKind::Type { name, ty } => {
                 if let Some(h) = bound_hi(ty) { e.bounds.insert(name.clone(), h); }
-                if let Some(c) = cap_of(ty) { e.caps.insert(name.clone(), c); }
-                e.type_defs.insert(name.clone(), ty.clone());
+                if let Some(c) = cap_any(&QType::parse(ty)) { e.caps.insert(name.clone(), c); }
+                e.type_defs.insert(name.clone(), QType::parse(ty));
             }
             TopKind::Blanket { name, params } => {
                 let h = params.first().and_then(|(_, ty)| bound_hi(ty)).unwrap_or(255);
@@ -257,7 +216,7 @@ struct Emitter<'a> {
     opcodes: usize,
     refs: HashMap<String, u64>,
     /// Declared qtype of each bound name (used only by array read/update rows).
-    types: HashMap<String, String>,
+    types: HashMap<String, QType>,
     next_id: u64,
     callee_ids: HashMap<String, u64>,
     store_idx: HashMap<String, u64>,
@@ -413,29 +372,22 @@ impl<'a> Emitter<'a> {
     fn bind_ref(&mut self, name: String, ty: Option<&str>, r: u64) {
         self.refs.insert(name.clone(), r);
         if let Some(t) = ty {
-            self.types.insert(name, t.to_string());
+            self.types.insert(name, QType::parse(t));
         }
     }
 
-    fn resolve_ty(&self, ty: &str) -> String {
-        let mut cur = ty.trim().to_string();
-        for _ in 0..32 {
-            match self.erased.type_defs.get(&cur) {
-                Some(next) if next.trim() != cur => cur = next.trim().to_string(),
-                _ => break,
-            }
-        }
-        cur
+    fn resolve_ty(&self, ty: &QType) -> QType {
+        ty.resolve(&self.erased.type_defs)
     }
 
     /// Declared `(elem, cap(N))` of an array-valued expression: a bound
     /// identifier's qtype, or the explicit generic args of an `arr_new` ctor.
-    fn array_parts_of(&self, id: NodeId) -> Option<(String, u64)> {
+    fn array_parts_of(&self, id: NodeId) -> Option<(QType, u64)> {
         match &self.p.node(id).kind {
-            NodeKind::Ident(s) => array_parts(&self.resolve_ty(self.types.get(s)?)),
+            NodeKind::Ident(s) => self.resolve_ty(self.types.get(s)?).array_parts(),
             NodeKind::Ctor { name, args } if name == "arr_new" => {
                 let elem = args.split('|').next()?.trim().to_string();
-                Some((elem, cap_of(args)?))
+                Some((QType::parse(&elem), ctor_cap(args)?))
             }
             _ => None,
         }
@@ -449,8 +401,11 @@ impl<'a> Emitter<'a> {
     /// Declared `elem_bnd(T)` of an array-valued expression.
     fn array_elem_hi(&self, id: NodeId) -> Option<u64> {
         let (elem, _) = self.array_parts_of(id)?;
-        let elem = self.resolve_ty(&elem);
-        bound_hi(&elem).or_else(|| self.erased.bounds.get(&elem).copied())
+        let resolved = elem.resolve(&self.erased.type_defs);
+        resolved.bound_hi().or_else(|| match &resolved {
+            QType::Alias(n) => self.erased.bounds.get(n).copied(),
+            _ => None,
+        })
     }
 
     fn value(&mut self, id: NodeId, declared_ty: Option<&str>) -> Option<u64> {
@@ -783,7 +738,7 @@ impl<'a> Emitter<'a> {
                         "a declared container ctor", name, "declare the lowering mapping"));
                     return None;
                 }
-                let cap = cap_of(args).unwrap_or(0);
+                let cap = ctor_cap(args).unwrap_or(0);
                 let elem_name = args
                     .split('|')
                     .next()
@@ -1056,8 +1011,11 @@ impl<'a> Emitter<'a> {
                 let vname = variant.unwrap_or_default();
                 // scrut declared Q(variant) check (only when typed).
                 if let NodeKind::Ident(sname) = &self.p.node(*scrut).kind {
-                    let declared = self.types.get(sname).cloned().unwrap_or_default();
-                    let sv = declared.trim().split("::").last().unwrap_or("").trim();
+                    let declared = match self.types.get(sname) {
+                        Some(QType::Alias(n)) => n.clone(),
+                        _ => String::new(),
+                    };
+                    let sv = declared.split("::").last().unwrap_or("").trim();
                     if self.variant_arity(sv).is_some() && sv != vname {
                         self.diags.push(diag("E_LOWERING_AMBIGUOUS", sp, "construct has no declared lowering",
                             "arms of the scrutinee Q(variant)", &format!("scrut {} : {} vs arms {}", sname, sv, vname),

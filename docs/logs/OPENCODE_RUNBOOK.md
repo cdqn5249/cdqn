@@ -34,9 +34,9 @@ Reusable OpenCode session/agent process for this repo. Verify current facts firs
 | `src/qnlangc` `--test split` | `90s` |
 | `src/qnlangc` `--test stage1_parser` | `180s` |
 | `src/qnlangc` `--test stage1_emit` | `330s` |
-| `src/qnlangc` full suite, `1x` final gate | `540s` |
+| `src/qnlangc` full suite, `1x` final gate | `600s` |
 
-Full-suite timeout calibration (T92): raised from `480s` to `540s` after T91's read-only full `src/qnlangc` run measured `470.6s` — only `9.4s` of margin under the old `480s` hard abort on the consumer host. Earlier full runs: T88b `391.1s`, T89 `376.1s`, T90 `368.2s`, T87 `383.4s`. Re-calibrate at a later HEAD if the host changes; a `540s` exceedance is still `UNDECIDABLE (TIMEOUT)`.
+Full-suite timeout calibration (T97): raised from `540s` to `600s` after the T96 read-only full `src/qnlangc` run measured `523.7s` at `5768fd7` (`98/98`; only `16.3s` of margin); the T92 calibration had raised `480s` to `540s` after T91's read-only full `src/qnlangc` run measured `470.6s` — only `9.4s` of margin under the old `480s` hard abort on the consumer host. Earlier full runs: T88b `391.1s`, T89 `376.1s`, T90 `368.2s`, T87 `383.4s`. Re-calibrate at a later HEAD if the host changes; a `540s` exceedance is still `UNDECIDABLE (TIMEOUT)`.
 
 All commands here should otherwise finish well under `30s`; hard cap `90s` unless a scope above says otherwise.
 

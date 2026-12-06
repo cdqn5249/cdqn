@@ -10,4 +10,5 @@ pub mod lexer;
 pub mod lower;
 pub mod modules;
 pub mod parser;
+pub mod qtype;
 pub mod sha256;

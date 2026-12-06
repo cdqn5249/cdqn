@@ -4,6 +4,7 @@
 
 use crate::ast::*;
 use crate::diag::{Diag, Span};
+use crate::qtype::QType;
 use std::collections::{HashMap, HashSet};
 
 #[derive(Default)]
@@ -12,7 +13,10 @@ struct Facts {
     names: Vec<(String, Span, usize)>,
     current_scope: usize,
     next_scope: usize,
-    types: HashMap<String, String>,
+    types: HashMap<String, QType>,
+    /// Declared unit text of a binder (`@unit:<name>`), kept separate from
+    /// the structural qtype map.
+    units: HashMap<String, String>,
     containers: Vec<(String, Span, bool)>, // name, span, consumed
     qprim_bounds: Vec<(String, Option<String>, Option<String>, Span)>, // core, target ty, unit, span
     calls: Vec<(String, Vec<NodeId>, Span)>,
@@ -42,130 +46,34 @@ fn num(s: &str) -> Option<i64> {
     s.trim().parse::<i64>().ok()
 }
 
-fn qm_bounds(ty: &str) -> Option<(i64, i64)> {
-    let t = ty.trim();
-    if let Some(rest) = t.strip_prefix("Qm[") {
-        if let Some(inner) = rest.strip_suffix(']') {
-            let mut it = inner.split("..");
-            let lo = num(it.next()?)?;
-            let hi = num(it.next()?)?;
-            return Some((lo, hi));
-        }
-    }
-    None
-}
-
 /// Follow `Q(type)` aliases to their declared qtype. Cycles are bounded and
 /// never consulted by equality; this is only a static type read.
-fn resolve_type(types: &HashMap<String, String>, ty: &str) -> String {
-    let mut cur = ty.trim().to_string();
-    for _ in 0..32 {
-        match types.get(&cur) {
-            Some(next) if next.trim() != cur => cur = next.trim().to_string(),
-            _ => break,
-        }
-    }
-    cur
+fn resolve_type(types: &HashMap<String, QType>, ty: &str) -> QType {
+    QType::parse(ty).resolve(types)
 }
 
 /// Split `Q(array)<T, cap(N)>` into the element qtype and declared capacity.
 /// Nested `<...>` (e.g. `Q(tuple)<u64,u64>`) is balanced; only the last
 /// top-level comma separates the `cap(N)` clause.
-fn array_parts(ty: &str) -> Option<(String, u64)> {
-    let rest = ty.trim().strip_prefix("Q(array)<")?;
-    let mut depth = 0i32;
-    let mut last_comma: Option<usize> = None;
-    let mut end: Option<usize> = None;
-    for (i, c) in rest.char_indices() {
-        match c {
-            '<' => depth += 1,
-            '>' => {
-                if depth == 0 {
-                    end = Some(i);
-                    break;
-                }
-                depth -= 1;
-            }
-            ',' if depth == 0 => last_comma = Some(i),
-            _ => {}
-        }
-    }
-    let end = end?;
-    let comma = last_comma?;
-    if comma >= end {
-        return None;
-    }
-    let elem = rest[..comma].trim().to_string();
-    let cap = rest[comma + 1..end]
-        .trim()
-        .strip_prefix("cap(")?
-        .strip_suffix(')')?
-        .trim()
-        .parse::<u64>()
-        .ok()?;
-    Some((elem, cap))
-}
 
 /// Depth-aware split of `Q(tuple)<T1,...,Tn>` into declared field qtypes.
 /// `Q(type)` aliases are resolved first; nested tuples count as one field.
-fn tuple_fields(types: &HashMap<String, String>, ty: &str) -> Option<Vec<String>> {
-    let rt = resolve_type(types, ty);
-    let rest = rt.trim().strip_prefix("Q(tuple)<")?;
-    let mut depth = 0i32;
-    let mut end = None;
-    let mut fields = Vec::new();
-    let mut start = 0usize;
-    for (i, c) in rest.char_indices() {
-        match c {
-            '<' | '(' => depth += 1,
-            '>' | ')' => {
-                if depth == 0 {
-                    end = Some(i);
-                    break;
-                }
-                depth -= 1;
-            }
-            ',' if depth == 0 => {
-                fields.push(rest[start..i].trim().to_string());
-                start = i + 1;
-            }
-            _ => {}
-        }
-    }
-    let end = end?;
-    if rest[start..end].trim().is_empty() {
-        return None;
-    }
-    fields.push(rest[start..end].trim().to_string());
-    Some(fields)
-}
 
 /// Statically known scalar qtypes (including `Q(type)` aliases). Arrays and
 /// tables are deliberately excluded: Gate 5 owns their indexed accesses.
-fn is_known_scalar(types: &HashMap<String, String>, ty: &str) -> bool {
-    let rt = resolve_type(types, ty);
-    let t = rt.trim();
-    matches!(t, "u8" | "u16" | "u32" | "u64" | "bool")
-        || t.starts_with("Qm[")
-        || t.starts_with("Qd[")
-        || t.starts_with("rat[")
-        || t.starts_with("Qleaf<")
-        || t.starts_with("Qphy<")
-        || t.starts_with("sim<")
-        || t.starts_with("Q(blade)<")
-}
 
 enum ProjShape {
-    Tuple(usize, Vec<Option<String>>),
+    Tuple(usize, Vec<Option<QType>>),
     Scalar,
     Unknown,
 }
 
-fn shape_of_type(types: &HashMap<String, String>, ty: &str) -> ProjShape {
-    if let Some(fs) = tuple_fields(types, ty) {
+fn shape_of_type(types: &HashMap<String, QType>, ty: &QType) -> ProjShape {
+    let ty = ty.resolve(types);
+    if let Some(fs) = ty.tuple_fields() {
         let n = fs.len();
         ProjShape::Tuple(n, fs.into_iter().map(Some).collect())
-    } else if is_known_scalar(types, ty) {
+    } else if ty.is_known_scalar() {
         ProjShape::Scalar
     } else {
         ProjShape::Unknown
@@ -174,7 +82,7 @@ fn shape_of_type(types: &HashMap<String, String>, ty: &str) -> ProjShape {
 
 /// Static base shape of a `.field` projection. Unknown bases are never
 /// rejected; only statically known tuple arities and scalar qtypes are.
-fn static_proj_base(p: &Program, types: &HashMap<String, String>, id: NodeId) -> ProjShape {
+fn static_proj_base(p: &Program, types: &HashMap<String, QType>, id: NodeId) -> ProjShape {
     match &p.node(id).kind {
         NodeKind::Ident(s) => types
             .get(s)
@@ -186,7 +94,7 @@ fn static_proj_base(p: &Program, types: &HashMap<String, String>, id: NodeId) ->
         }
         NodeKind::Call { name, .. } if name == "hash" => ProjShape::Tuple(
             4,
-            (0..4).map(|_| Some("u64".to_string())).collect(),
+            (0..4).map(|_| Some(QType::UInt { bits: 64 })).collect(),
         ),
         NodeKind::Postfix { base, ops } if ops.len() == 1 => {
             if let Some(idx) = ops[0]
@@ -194,10 +102,11 @@ fn static_proj_base(p: &Program, types: &HashMap<String, String>, id: NodeId) ->
                 .and_then(|s| s.parse::<usize>().ok())
             {
                 match static_proj_base(p, types, *base) {
-                    ProjShape::Tuple(n, fs) if idx < n => match fs.get(idx).and_then(|x| x.as_deref()) {
-                        Some(t) => shape_of_type(types, t),
-                        None => ProjShape::Unknown,
-                    },
+                    ProjShape::Tuple(n, fs) if idx < n => fs
+                        .get(idx)
+                        .and_then(|x| x.as_ref())
+                        .map(|t| shape_of_type(types, t))
+                        .unwrap_or(ProjShape::Unknown),
                     _ => ProjShape::Unknown,
                 }
             } else {
@@ -211,34 +120,42 @@ fn static_proj_base(p: &Program, types: &HashMap<String, String>, id: NodeId) ->
 /// Declared numeric range of a container element qtype, used only for static
 /// `Q(arr_set)` value checks. `elem_bnd` is unsigned, so the lower bound is
 /// always 0 even for a signed `Qm` element type.
-fn type_range(types: &HashMap<String, String>, ty: &str) -> Option<(i128, i128)> {
-    let rt = resolve_type(types, ty);
-    if let Some((_lo, hi)) = qm_bounds(&rt) {
-        return Some((0, hi.max(0) as i128));
-    }
-    match rt.as_str() {
-        "u8" => Some((0, 255)),
-        "u16" => Some((0, 65535)),
-        "u32" => Some((0, u32::MAX as i128)),
-        "u64" => Some((0, u64::MAX as i128)),
-        "bool" => Some((0, 1)),
-        _ => None,
-    }
+fn type_range(types: &HashMap<String, QType>, ty: &QType) -> Option<(i128, i128)> {
+    ty.resolve(types).range()
 }
 
 /// True when a declared qtype is a linear container. Resolves `Q(type)`
 /// aliases so a callee signature cannot hide a container behind an alias.
-fn is_container_ty(types: &HashMap<String, String>, ty: &str) -> bool {
-    let rt = resolve_type(types, ty);
-    rt.contains("Q(array)") || rt.contains("Q(table)")
+fn has_container(t: &QType) -> bool {
+    match t {
+        QType::Array { .. } | QType::Table { .. } => true,
+        QType::Tuple(fs) => fs.iter().any(has_container),
+        QType::Blade { elem, .. } | QType::Qphy { elem, .. } => has_container(elem),
+        QType::Contract { base, .. } => has_container(base),
+        _ => false,
+    }
+}
+
+fn has_cap(t: &QType) -> bool {
+    match t {
+        QType::Array { .. } | QType::Table { .. } => true,
+        QType::Tuple(fs) => fs.iter().any(has_cap),
+        QType::Blade { elem, .. } | QType::Qphy { elem, .. } => has_cap(elem),
+        QType::Contract { base, .. } => has_cap(base),
+        _ => false,
+    }
+}
+
+fn is_container_ty(types: &HashMap<String, QType>, ty: &str) -> bool {
+    has_container(&resolve_type(types, ty))
 }
 
 /// Static type read of a split arm's tail expression: a named binding uses its
 /// declared qtype, a container ctor is itself a container, and a nested block
 /// is read through its tail.
-fn expr_is_container(p: &Program, types: &HashMap<String, String>, id: NodeId) -> bool {
+fn expr_is_container(p: &Program, types: &HashMap<String, QType>, id: NodeId) -> bool {
     match &p.node(id).kind {
-        NodeKind::Ident(s) => types.get(s).map(|t| is_container_ty(types, t)).unwrap_or(false),
+        NodeKind::Ident(s) => types.get(s).map(|t| has_container(t)).unwrap_or(false),
         NodeKind::Ctor { name, .. } => name == "arr_new" || name == "tbl_new",
         NodeKind::Block { tail: Some(t), .. } => expr_is_container(p, types, *t),
         _ => false,
@@ -251,16 +168,6 @@ fn static_qprim(p: &Program, id: NodeId) -> Option<i128> {
             let v = core.parse::<i128>().ok()?;
             Some(if *neg { -v } else { v })
         }
-        _ => None,
-    }
-}
-
-fn width_of(ty: &str) -> Option<u32> {
-    match ty.trim() {
-        "u8" => Some(8),
-        "u16" => Some(16),
-        "u32" => Some(32),
-        "u64" => Some(64),
         _ => None,
     }
 }
@@ -357,8 +264,8 @@ fn walk(f: &mut Facts, p: &Program, id: NodeId) {
                 .types
                 .get(&seq_name)
                 .map(|t| {
-                    let rt = resolve_type(&f.types, t);
-                    (rt.contains("Q(array)") || rt.contains("Q(table)")) && rt.contains("cap(")
+                    let rt = t.resolve(&f.types);
+                    has_container(&rt) && has_cap(&rt)
                 })
                 .unwrap_or(false);
             f.folds.push((seq_name, cap, sp));
@@ -395,7 +302,7 @@ fn walk(f: &mut Facts, p: &Program, id: NodeId) {
         NodeKind::Bind { target, ty, value } => {
             push_name(f, target, sp);
             if let Some(t) = ty {
-                f.types.insert(target.clone(), t.clone());
+                f.types.insert(target.clone(), QType::parse(t));
                 if t.contains("Q(array)") || t.contains("Q(table)") {
                     f.containers.push((target.clone(), sp, false));
                 }
@@ -462,15 +369,15 @@ fn collect(p: &Program) -> Facts {
         match &t.kind {
             TopKind::Type { name, ty } => {
                 push_name(&mut f, name, t.span);
-                f.types.insert(name.clone(), ty.clone());
+                f.types.insert(name.clone(), QType::parse(ty));
                 if let Some(u) = unit_of(ty) {
-                    f.types.insert(format!("@unit:{}", name), u);
+                    f.units.insert(format!("@unit:{}", name), u);
                 }
             }
             TopKind::Anchor { name, core, ty } => {
                 f.anchors += 1;
                 push_name(&mut f, name, t.span);
-                f.types.insert(name.clone(), ty.clone());
+                f.types.insert(name.clone(), QType::parse(ty));
                 f.qprim_bounds.push((core.clone(), Some(ty.clone()), unit_of(ty), t.span));
             }
             TopKind::Metric { name, .. } => push_name(&mut f, name, t.span),
@@ -478,7 +385,7 @@ fn collect(p: &Program) -> Facts {
                 push_name(&mut f, name, t.span);
                 for (n, ty) in params {
                     push_name(&mut f, n, t.span);
-                    f.types.insert(n.clone(), ty.clone());
+                    f.types.insert(n.clone(), QType::parse(ty));
                 }
             }
             TopKind::Variant { name, arms } => {
@@ -494,10 +401,10 @@ fn collect(p: &Program) -> Facts {
                 f.current_scope = new_scope(&mut f);
                 for (n, ty) in params {
                     push_name(&mut f, n, t.span);
-                    f.types.insert(n.clone(), ty.clone());
+                    f.types.insert(n.clone(), QType::parse(ty));
                 }
                 if !ret.is_empty() {
-                    f.types.insert(name.clone(), ret.clone());
+                    f.types.insert(name.clone(), QType::parse(ret));
                 }
                 scan_contract(&mut f, contract);
                 f.current_callee = Some(name.clone());
@@ -649,7 +556,7 @@ pub fn check(p: &Program, source: &str) -> Vec<Diag> {
     let declared: HashSet<&str> = f.types.keys().map(|s| s.as_str()).collect();
     for (core, ty, _unit, sp) in &f.qprim_bounds {
         if let Some(t) = ty {
-            if let Some((lo, hi)) = qm_bounds(t) {
+            if let QType::Qm { lo, hi } = QType::parse(t) {
                 if let Some(v) = num(core) {
                     if !(lo..=hi).contains(&v) {
                         d.push(Diag::new(
@@ -756,7 +663,7 @@ pub fn check(p: &Program, source: &str) -> Vec<Diag> {
         }
     }
     for (nm, sp) in &f.indices {
-        if f.types.get(nm).map(|t| t.contains("Q(array)") || t.contains("Q(table)")).unwrap_or(false)
+        if f.types.get(nm).map(has_container).unwrap_or(false)
             && !f.contracts.iter().any(|c| c.contains("proof"))
         {
             d.push(Diag::new("E_UNPROVED_INDEX", *sp, "indexed access without proof", "an explicit proof contract", nm, "prove the index before access"));
@@ -806,7 +713,7 @@ pub fn check(p: &Program, source: &str) -> Vec<Diag> {
             if op == "+" || op == "-" {
                 let ln = p_node_name(p, *lhs);
                 let rn = p_node_name(p, *rhs);
-                if let (Some(lu), Some(ru)) = (f.types.get(&format!("@unit:{}", ln)), f.types.get(&format!("@unit:{}", rn))) {
+                if let (Some(lu), Some(ru)) = (f.units.get(&format!("@unit:{}", ln)), f.units.get(&format!("@unit:{}", rn))) {
                     if lu != ru {
                         d.push(Diag::new("E_UNIT_MISMATCH", node.span, "mixed Qphy units", lu, ru, "align units before the operation"));
                     }
@@ -992,8 +899,12 @@ pub fn check(p: &Program, source: &str) -> Vec<Diag> {
                 NodeKind::Ident(s) => f.types.get(s).cloned(),
                 _ => None,
             };
+            let w = match ty {
+                Some(QType::UInt { bits }) => Some(bits as u32),
+                _ => None,
+            };
             if let (Some(w), NodeKind::QPrim { core, neg: false, .. }) =
-                (ty.as_deref().and_then(width_of), &p.node(args[1]).kind)
+                (w, &p.node(args[1]).kind)
             {
                 if let Ok(s) = core.parse::<u64>() {
                     if s >= w as u64 {
@@ -1016,15 +927,15 @@ pub fn check(p: &Program, source: &str) -> Vec<Diag> {
         }
         let parts = match &p.node(args[0]).kind {
             NodeKind::Ident(s) => {
-                let rty = f.types.get(s).map(|t| resolve_type(&f.types, t));
-                let parts = rty.as_deref().and_then(array_parts);
+                let rty = f.types.get(s).map(|t| t.resolve(&f.types));
+                let parts = rty.as_ref().and_then(|t| t.array_parts());
                 if rty.is_some() && parts.is_none() {
                     d.push(Diag::new(
                         "E_BOUND_OVERFLOW",
                         *sp,
                         "array built-in applied to a non-array receiver",
                         "Q(array)<T, cap(N)>",
-                        rty.clone().unwrap_or_default(),
+                        f.types.get(s).map(|t| format!("{:?}", t)).unwrap_or_default(),
                         "bind the value with a declared Q(array)<T, cap(N)> type",
                     ));
                 }
@@ -1036,7 +947,7 @@ pub fn check(p: &Program, source: &str) -> Vec<Diag> {
                     .find("cap(")
                     .and_then(|i| cargs[i + 4..].split(')').next())
                     .and_then(|n| n.trim().parse::<u64>().ok())
-                    .map(|c| (elem, c))
+                    .map(|c| (QType::parse(&elem), c))
             }
             _ => {
                 d.push(Diag::new(
@@ -1058,13 +969,13 @@ pub fn check(p: &Program, source: &str) -> Vec<Diag> {
                     NodeKind::Ident(s) => f.types.get(s),
                     _ => None,
                 } {
-                    if resolve_type(&f.types, t) != "u64" {
+                    if t.resolve(&f.types) != (QType::UInt { bits: 64 }) {
                         d.push(Diag::new(
                             "E_BOUND_OVERFLOW",
                             *sp,
                             "array index is not u64",
                             "idx : u64",
-                            resolve_type(&f.types, t),
+                            format!("{:?}", t),
                             "declare the index as u64",
                         ));
                     }

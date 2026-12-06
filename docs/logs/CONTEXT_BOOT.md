@@ -3,7 +3,7 @@
 Truth-source-first. Verify `git rev-parse HEAD`, `git status -s`, run `cargo test --offline`, recompute `sha-256`, re-read source & logs before claiming. Receipt log per task. F19.
 
 ## Current
-Verified code baseline `6503495fc2733971a6d926e9b0bd893643c0efe0` + T96 (`main == origin/main`, clean; `src/qnlangc` **98/98**; `src/qnir` 48/48; `src/qnir-py` goldens 84/84 + K/C/B/F27/F6 + `E=5a438424...15da` + trace `369ada2b...5866`). T96: `dcc_pure_strict_1` -> `qir-prof-pure-strict-1`; `canonical_ident`/`qnir_name` total over the 4 closed lattice states with NO `d` fallback (an unclosed meet is `E_GROUNDING_VIOLATION`, never an escalation); mixed-meet `Q(use)` parity; see `docs/logs/qnlang/t96-dcc-lattice-fail-closed`. Prior T95 QnIR pure-strict registry; T94 QnLang DCC registry/attenuation; T93 QnIR `V.prof`. QnLang `[PENDING]`, QnIR `[PENDING]`. Option B QnLang Alpha. Stage-1 `src/qnlangc-stage1/`. Nuance: fail-closed guard not fixture-exercised; Rust CONST/DIV panic corners remain.
+Verified code baseline `5768fd7e3bad277cf01fd8da02a2914b1de8b8be` + T97 (`main == origin/main`, clean; `src/qnlangc` **104/104**; `src/qnir` 48/48; `src/qnir-py` goldens 84/84 + K/C/B/F27/F6 + `E=5a438424...15da` + trace `369ada2b...5866`). T97: structural `QType` in `src/qnlangc/src/qtype.rs` (total `parse`, visited-set `resolve`, `bound_hi`/`range`/`tuple_fields`/`array_parts`/`is_known_scalar`; legacy `Contract` quirks preserved); `Facts.types`/`Erased.type_defs`/`Emitter.types` migrated; duplicate `cap_of`/`array_parts` removed; 6 differential tests; runbook full-suite `540s` -> `600s`. See `docs/logs/qnlang/t97-qtype-structural-typing`. Prior T96 DCC lattice fail-closed; T95 QnIR pure-strict; T94 QnLang DCC registry; T93 QnIR `V.prof`. QnLang `[PENDING]`, QnIR `[PENDING]`. Option B QnLang Alpha. Stage-1 `src/qnlangc-stage1/`. Nuance: legacy Contract quirks preserved, not fixed.
 
 ## Session-Boot Protocol
 - New AI Studio chat uploads Point 1 only (docs/logs/CONTEXT_BOOT.md, docs/simemp.md, docs/boc.md).
@@ -22,14 +22,14 @@ Verified code baseline `6503495fc2733971a6d926e9b0bd893643c0efe0` + T96 (`main =
 |---|---:|---|
 | `src/qnir` | 48/48 | `cargo test --offline -q`; 84/84 corpus, `E=5a438424...15da`, trace `369ada2b...5866`; F27/F6 PASS; K `e83189cb00a56497`, C `2c96b152f38a7d44`, B `b6e8626488aa936a`; T95 pure-strict, T93 registry, T90 i128, T91 typed fatal |
 | `src/qnir-py` | PASS | `python src/qnir-py/qnir_ref.py` (usage OK); `docs/qnir_goldens.md` EXIT=0; Rust==Python parity; T95 pure-strict, T93 profile registry, T90 i128/DIV/MOD, T91 typed fatal |
-| `src/qnlangc` | 98/98 | `CARGO_INCREMENTAL=0 cargo test --offline -q`, EXIT=0; T96 DCC lattice fail-closed, T94 registry/attenuation, T89 `Q(match)`, T88 `Q(variant)`, T87/T86 `OP_CMP` |
+| `src/qnlangc` | 104/104 | `CARGO_INCREMENTAL=0 cargo test --offline -q`, EXIT=0; T97 structural QType, T96 DCC lattice, T94 registry/attenuation, T89 `Q(match)`, T88 `Q(variant)` |
 
 ## Stage-1 `lexer->parser->emit` baseline (`src/qnlangc-stage1/`)
 `types.qnl` 54L `be1e5d89`, `cbor.qnl` 45L `52d7756d`, `driver_test.qnl` 17L `0d948378`, `lexer.qnl` 107L `172b2f86`, `parser.qnl` 86L `022b8434`, `emit.qnl` 252L `89106f59` (sha256[:8]).
 
 ## Latest logs
 - QnIR: `docs/logs/qnir/index.md` - `t91-panic-to-typed-fatal-parity`, `t93-profile-registry-parity`, `t95-pure-strict-lattice-parity`.
-- QnLang: `docs/logs/qnlang/index.md` - `t87-q4-zoom-cmp-lowering`, `t88-variant-constructors`, `t89-qmatch-decl-tag-exhaustiveness`, `t94-dcc-profile-attenuation-lowering`, `t96-dcc-lattice-fail-closed`.
+- QnLang: `docs/logs/qnlang/index.md` - `t88-variant-constructors`, `t89-qmatch-decl-tag-exhaustiveness`, `t94-dcc-profile-attenuation-lowering`, `t96-dcc-lattice-fail-closed`, `t97-qtype-structural-typing`.
 
 ## Open Alpha gaps
 `BR/JMP CFG (blocked on QnIR edge-args & per-site trip_ceiling)`, `Stage-1 emit generalization (multi-digit / negation / arithmetic envelopes)`, `OP_CALL containers`. Python big-int vs Rust `checked_*` i128. `Chronosa` & `QnKernel` deferred post-Alpha.
