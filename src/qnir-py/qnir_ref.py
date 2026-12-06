@@ -1048,6 +1048,10 @@ OUTCOME = {"SUCCESS": 1, "NO_SOLUTION": 2, "EXPRESSION_TOO_COMPLEX": 3,
 OUTCOME_NAME = {v: k for k, v in OUTCOME.items()}
 
 
+# T90: Rust i128 arithmetic range (checked_add/sub/mul, raw DIV/MOD).
+I128_MIN = -(1 << 127)
+I128_MAX = (1 << 127) - 1
+
 class Rejection(Exception):
     """A typed rejection surface (§2.5): fatal, sited; every check precedes
     every mutation, so the pre-state is the configuration at raise time."""
@@ -1692,39 +1696,59 @@ class Machine:
 
     def do_ADD(self, ins, pc, events, io_ids):
         r = self._int_at(ins["a"]) + self._int_at(ins["b"])
+        # T90: Rust checked_add/sub/mul rejects i128 overflow BEFORE rbnd.
+        if r < I128_MIN or r > I128_MAX:
+            raise Rejection("EXPRESSION_TOO_COMPLEX", "EXPRESSION_TOO_COMPLEX")
         if r > ins["rbnd"]:
             raise Rejection("EXPRESSION_TOO_COMPLEX")
         self.mint(ins["sid"], r)
 
     def do_SUB(self, ins, pc, events, io_ids):
         r = self._int_at(ins["a"]) - self._int_at(ins["b"])
+        # T90: Rust checked_add/sub/mul rejects i128 overflow BEFORE rbnd.
+        if r < I128_MIN or r > I128_MAX:
+            raise Rejection("EXPRESSION_TOO_COMPLEX", "EXPRESSION_TOO_COMPLEX")
         if r > ins["rbnd"]:
             raise Rejection("EXPRESSION_TOO_COMPLEX")
         self.mint(ins["sid"], r)
 
     def do_MUL(self, ins, pc, events, io_ids):
         r = self._int_at(ins["a"]) * self._int_at(ins["b"])
+        # T90: Rust checked_add/sub/mul rejects i128 overflow BEFORE rbnd.
+        if r < I128_MIN or r > I128_MAX:
+            raise Rejection("EXPRESSION_TOO_COMPLEX", "EXPRESSION_TOO_COMPLEX")
         if r > ins["rbnd"]:
             raise Rejection("EXPRESSION_TOO_COMPLEX")
         self.mint(ins["sid"], r)
 
     def do_DIV(self, ins, pc, events, io_ids):
-        a, b = self.read(ins["a"]), self.read(ins["b"])
+        # T90: Rust Exec::Arith tag8: ref_int(b)? then zero-divisor, then
+        # ref_int(a)?, then x/y (trunc toward zero), then bound.
+        b = self._int_at(ins["b"])
         if b == 0:
             # the zero divisor births STATUS_DOMAIN_ERROR (§2.3 DIV row)
             raise Rejection("STATUS_DOMAIN_ERROR", "DIV by zero")
+        a = self._int_at(ins["a"])
         q = abs(a) // abs(b)
         if (a < 0) != (b < 0):
             q = -q
+        # T90: Rust i128 result bound on DIV (raw x/y; MIN/-1 is a Rust panic corner).
+        if q < I128_MIN or q > I128_MAX:
+            raise Rejection("EXPRESSION_TOO_COMPLEX", "EXPRESSION_TOO_COMPLEX")
         if q > ins["rbnd"]:
             raise Rejection("EXPRESSION_TOO_COMPLEX")
         self.mint(ins["sid"], q)
 
     def do_MOD(self, ins, pc, events, io_ids):
-        a, b = self.read(ins["a"]), self.read(ins["b"])
+        # T90: Rust tag9: ref_int(b)? then zero-divisor, then ref_int(a)?,
+        # then (x % y).abs() (non-negative), then bound.
+        b = self._int_at(ins["b"])
         if b == 0:
             raise Rejection("STATUS_DOMAIN_ERROR", "MOD by zero")
+        a = self._int_at(ins["a"])
         r = abs(a) % abs(b)
+        if r < I128_MIN or r > I128_MAX:
+            raise Rejection("EXPRESSION_TOO_COMPLEX", "EXPRESSION_TOO_COMPLEX")
         if r > ins["rbnd"]:
             raise Rejection("EXPRESSION_TOO_COMPLEX")
         self.mint(ins["sid"], r)
