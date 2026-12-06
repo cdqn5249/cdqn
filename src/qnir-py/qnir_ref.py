@@ -3530,6 +3530,8 @@ def profile_for_name(name):
         "qir-prof-bootstrap-1": ("qir-prof-ext-bootstrap-1", 5, True, 4096, 8, 64),
         "qir-prof-pure-1": ("qir-prof-pure-1", 5, False, 1024, 4, 32),
         "qir-prof-strict-1": ("qir-prof-strict-1", 4, True, 1024, 4, 32),
+        # T95: the meet of pure-1 and strict-1 closes the lattice.
+        "qir-prof-pure-strict-1": ("qir-prof-pure-strict-1", 4, False, 1024, 4, 32),
     }.get(name)
     if spec is None:
         return None

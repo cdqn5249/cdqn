@@ -80,6 +80,8 @@ pub fn profile_for_name(name: &str) -> Option<Profile> {
         "qir-prof-ext-bootstrap-1" | "qir-prof-bootstrap-1" => (5, true, 4096, 8, 64, "qir-prof-ext-bootstrap-1"),
         "qir-prof-pure-1" => (5, false, 1024, 4, 32, "qir-prof-pure-1"),
         "qir-prof-strict-1" => (4, true, 1024, 4, 32, "qir-prof-strict-1"),
+        // T95: the meet of pure-1 and strict-1 closes the lattice.
+        "qir-prof-pure-strict-1" => (4, false, 1024, 4, 32, "qir-prof-pure-strict-1"),
         _ => return None,
     };
     Some(Profile {
