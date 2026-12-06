@@ -2,8 +2,8 @@
 layout: default
 title: Qn Primitive Envelope — Governed Qn Artifact Model
 description: Governed Qn artifact model — operational axioms, payload profiles, and Category B optimization primitives
-version: 1.4.1
-updated: 2026-11-18
+version: 1.4.2
+updated: 2026-12-06
 author: Christophe Duy Quang Nguyen
 license: Scaling Source License (SSL) 1.0
 license_file: LICENSE.md
@@ -77,6 +77,10 @@ terms_used:
 ## Revision Record (v1.4.1)
 
 Under **Axiom 13** this is a new versioned artifact; the `Review Integration Record (v1.4.0)`, its rubric table (including the historical `P_coverage` column at its recorded rows), and all earlier records are preserved verbatim — the retired metric appears there as historical record only and is not a current minimization component. §5.9 replaces the unregistered `HALTED` pseudo-terminal with the sealed Axiom-6 dispositions (`FAILURE`, or `REJECTION_BY_GATEWAY` on pre-dispatch refusal), full `W_gross_reserve` release, and the fallback/`STATUS_LOOKUP_MISS` settlement under Conservation Identity 3; it also registers `RECEIPT_DIMENSIONAL_BUDGET_EXHAUSTED` as circuit-breaker item 5, mapping `FRAME_SIGNATURE_INSUFFICIENT` to `EXPRESSION_TOO_COMPLEX`. No new term includes are introduced.
+
+## Revision Record (v1.4.2)
+
+Under **Axiom 13** this is a new versioned artifact; the `Revision Record (v1.4.1)` and all earlier records and tables are preserved verbatim. This amendment resolves verified open findings of `AiReviews/AiReviewQnIRv0.6_DeepReview.md`: §3 Axiom 9 now declares the canonical numeric entity as the 5-tuple `⟨σ, q_z, z, r_z, d⟩` of `docs/qm.md` §3, matching its orientation `σ` and consolidated magnitude quotient `q_z` fields instead of the abbreviated `⟨z, r, d⟩`; and §1.10 clarifies that the ten artifact lifecycle states of §10.1 are distinct from the twelve sealed Axiom-6 operation terminal statuses, which admit no `HALTED` terminal status. No new term includes are introduced.
 
 ## Purpose and Scope
 
@@ -180,7 +184,7 @@ The finite measurement boundary declaring resource limits on storage, expression
 The governed protection boundary declaring authority limits, delegation proofs, Post-Quantum Cryptography (PQC) algorithm identifiers, and swappable revocation paths via the {% include term.html id="security-envelope" %}.
 
 ### 1.10. Lifecycle State
-The discrete operational status of an artifact: candidate, constructed, sealed, verified, rejected, halted, quarantined, exportable, exported, or revoked via the {% include term.html id="lifecycle-state" %}.
+The discrete operational status of an artifact: candidate, constructed, sealed, verified, rejected, halted, quarantined, exportable, exported, or revoked via the {% include term.html id="lifecycle-state" %}. These ten artifact lifecycle states (§10.1) are distinct from the twelve sealed Axiom-6 operation terminal statuses (§3 Axiom 6), which admit no `HALTED` terminal status.
 
 ### 1.11. Receipt
 A bounded, immutable record of a state transition, fault translation, or boundary traversal, acting as a dissipative {% include term.html id="receipt" %} exporting operational entropy.
@@ -261,9 +265,11 @@ Receipts are mandatory for lifecycle state transitions, gateway crossings, seali
 Artifact identifiers are rooted locally. Raw local Qn artifacts are never exposed directly to remote nodes across {% include term.html id="cdqn" %} without explicit authorization and bounded public attestation under {% include term.html id="local-first" %} rules.
 
 ### Axiom 9 — Numeric Precision Explicitness
-Every numeric Qn artifact must declare finite precision bounds, explicit {% include term.html id="zoom-z" text="Zoom z" %}, {% include term.html id="remainder-r" text="Remainder r" %}, and {% include term.html id="dimension-d" text="Dimension d" %}. Implicit rounding and truncation are prohibited:
+Every numeric Qn artifact must declare finite precision bounds, explicit orientation `σ`, consolidated magnitude quotient `q_z`, {% include term.html id="zoom-z" text="Zoom z" %}, {% include term.html id="remainder-r" text="Remainder r" %}, and {% include term.html id="dimension-d" text="Dimension d" %}. Implicit rounding and truncation are prohibited:
 
-$$\text{NumericValue} = \langle z, \, r, \, d \rangle$$
+$$\text{NumericValue} = \langle \sigma, \, q_z, \, z, \, r_z, \, d \rangle$$
+
+This is the canonical Qn numeric entity of `docs/qm.md` §3. The earlier abbreviated `⟨z, r, d⟩` display omitted the orientation and consolidated quotient fields and is superseded here under Axiom 13.
 
 ### Axiom 10 — No Floating-Point Semantics
 IEEE 754 floating-point representations are forbidden at the Qn semantic layer. Non-deterministic mantissa rounding and platform-dependent approximations are rejected.
