@@ -1468,6 +1468,17 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
             b_hat += v;
         }
     }
+    // T96: the profile name is total over the closed lattice; an unclosed
+    // meet fails closed (Gate 10) instead of escalating to the baseline `d`.
+    let prof_name = match crate::dcc::qnir_name(&dcc_prof, bootstrap) {
+        Some(n) => n,
+        None => {
+            em.diags.push(diag("E_GROUNDING_VIOLATION", Span { line: 1, col: 1 },
+                "unclosed DCC profile meet", "a registered profile", &format!("{:?}", dcc_prof),
+                "extend the DCC registry in docs/dcc_profile.md"));
+            ""
+        }
+    };
     let ok = em.diags.is_empty();
     let cbor = if materialize && ok {
         let entries = vec![
@@ -1476,7 +1487,7 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
             (Cbor::UInt(2), Cbor::Text(target.into())),
             // T94: emit the resolved DCC profile name (baseline keeps the
             // target-selected committed strings for byte stability).
-            (Cbor::UInt(3), Cbor::Text(crate::dcc::qnir_name(&dcc_prof, bootstrap).into())),
+            (Cbor::UInt(3), Cbor::Text(prof_name.into())),
             (Cbor::UInt(4), Cbor::Array(Vec::new())),
             (Cbor::UInt(5), Cbor::UInt(1u64)),
             (Cbor::UInt(6), Cbor::Bytes(words_to_bytes(&framed))),

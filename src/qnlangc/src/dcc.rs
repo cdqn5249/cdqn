@@ -86,6 +86,20 @@ impl DccProfile {
             work_budget: None,
         }
     }
+
+    /// `qir-prof-pure-strict-1`: the meet of `pure-1` and `strict-1`.
+    pub fn pure_strict() -> Self {
+        DccProfile {
+            ident: "dcc_pure_strict_1".to_string(),
+            enc_max: 4,
+            may_emit: false,
+            s_max: 1024,
+            trip_ceiling: BASE_TRIP_CEILING,
+            c_max: 4,
+            f_max: 32,
+            work_budget: None,
+        }
+    }
 }
 
 /// Encoding-version rank for `enc_max` comparisons; `None` if unknown.
@@ -108,6 +122,7 @@ pub fn for_ident(id: &str) -> Option<DccProfile> {
         "d" | "dc" | "dcc0" | "dcc1" | "dcc2" | "dcc3" | "dcc4" => Some(DccProfile::baseline()),
         "dcc_pure_1" => Some(DccProfile::pure()),
         "dcc_strict_1" => Some(DccProfile::strict()),
+        "dcc_pure_strict_1" => Some(DccProfile::pure_strict()),
         _ => None,
     }
 }
@@ -160,30 +175,41 @@ pub fn attenuate(inner: &DccProfile, ctx: &DccProfile) -> DccProfile {
     }
 }
 
-/// The canonical `Q(dcc)` identifier of an effective profile. The baseline is
-/// reported as `d`; the tight profiles are reported only when both the
-/// emission capability and the ceilings match their declaration.
-pub fn canonical_ident(p: &DccProfile) -> &'static str {
-    if !p.may_emit && p.s_max <= 1024 && p.c_max <= 4 && p.f_max <= 32 {
-        "dcc_pure_1"
-    } else if p.may_emit && p.enc_max <= 4 && p.s_max <= 1024 && p.c_max <= 4 && p.f_max <= 32 {
-        "dcc_strict_1"
+/// The canonical `Q(dcc)` identifier of an effective profile, over the four
+/// closed lattice states (T96). `None` means the meet produced a combination
+/// outside the closed set: the caller MUST fail closed (Gate 10
+/// `E_GROUNDING_VIOLATION`), never escalate to the baseline `d`.
+pub fn canonical_ident(p: &DccProfile) -> Option<&'static str> {
+    let tight = p.s_max <= 1024 && p.c_max <= 4 && p.f_max <= 32;
+    if tight && !p.may_emit && p.enc_max == 4 {
+        Some("dcc_pure_strict_1")
+    } else if tight && !p.may_emit && p.enc_max >= 5 {
+        Some("dcc_pure_1")
+    } else if tight && p.may_emit && p.enc_max == 4 {
+        Some("dcc_strict_1")
+    } else if p.may_emit
+        && p.enc_max >= 5
+        && p.s_max == BASE_S_MAX
+        && p.c_max == BASE_C_MAX
+        && p.f_max == BASE_F_MAX
+    {
+        Some("d")
     } else {
-        "d"
+        None
     }
 }
 
-/// The `V.prof` string emitted into the QnIR envelope for a profile.
-pub fn qnir_name(p: &DccProfile, bootstrap: bool) -> &'static str {
-    match canonical_ident(p) {
-        "dcc_pure_1" => "qir-prof-pure-1",
-        "dcc_strict_1" => "qir-prof-strict-1",
-        _ => {
-            if bootstrap {
-                "qir-prof-ext-bootstrap-1"
-            } else {
-                "qir-prof-ext-calls-1"
-            }
-        }
+/// The `V.prof` string emitted into the QnIR envelope for a profile. `None`
+/// for an unclosed combination (fail closed; the caller emits Gate 10).
+pub fn qnir_name(p: &DccProfile, bootstrap: bool) -> Option<&'static str> {
+    match canonical_ident(p)? {
+        "dcc_pure_strict_1" => Some("qir-prof-pure-strict-1"),
+        "dcc_pure_1" => Some("qir-prof-pure-1"),
+        "dcc_strict_1" => Some("qir-prof-strict-1"),
+        _ => Some(if bootstrap {
+            "qir-prof-ext-bootstrap-1"
+        } else {
+            "qir-prof-ext-calls-1"
+        }),
     }
 }

@@ -188,14 +188,24 @@ fn load(path: &Path, ctx: &mut LoadCtx) -> Result<Program, Diag> {
     // the downstream gates/lowering see P_eff (source text is never rewritten).
     // The baseline stays `d`; only a strict/pure attenuation rewrites it.
     if let Some(own) = own_ident {
-        let canon = crate::dcc::canonical_ident(&eff);
-        let keep = match own.as_str() {
-            "dcc_pure_1" => canon == "dcc_pure_1",
-            "dcc_strict_1" => canon == "dcc_strict_1",
-            _ => canon == "d",
-        };
-        if !keep {
-            crate::dcc::set_profile(&mut prog, canon);
+        let own_prof = crate::dcc::for_ident(&own).unwrap_or_default();
+        if eff != own_prof {
+            match crate::dcc::canonical_ident(&eff) {
+                Some(canon) => {
+                    crate::dcc::set_profile(&mut prog, canon);
+                }
+                None => {
+                    // Fail closed: an unclosed meet is a grounding violation,
+                    // never an escalation to the baseline `d`.
+                    return Err(diag(
+                        "E_GROUNDING_VIOLATION",
+                        "unclosed DCC profile meet",
+                        "a registered profile",
+                        &format!("{:?}", eff),
+                        "extend the DCC registry in docs/dcc_profile.md",
+                    ));
+                }
+            }
         }
     }
     Ok(prog)

@@ -254,3 +254,137 @@ fn use_attenuation_meet() {
     assert_eq!(parse_p1(&rust), parse_p1(&py));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+fn write_root(dir: &std::path::Path, lib_src: &str, root_headers: &str, root_body: &str) -> (PathBuf, String) {
+    std::fs::write(dir.join("lib.qnl"), lib_src).unwrap();
+    let pin = sha256::hex(&sha256::sha256(lib_src.as_bytes()));
+    let src = format!(
+        "{}Q(use) lib : \"lib.qnl\" @ sha-256:{};\n{}",
+        root_headers, pin, root_body
+    );
+    let root = dir.join("root.qnl");
+    std::fs::write(&root, &src).unwrap();
+    (root, src)
+}
+
+fn mini_headers(dcc: &str) -> String {
+    format!("Q(dcc) {};\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\n", dcc)
+}
+
+// T96: standalone `dcc_pure_strict_1` is a closed lattice member: key 3
+// `qir-prof-pure-strict-1`, parity success, and the pure+strict rejections.
+#[test]
+fn pure_strict_standalone_lattice() {
+    let ok_src = format!("{}Q(1) -> a : T;\na + Q(1) -> c : T;\n", ground("dcc_pure_strict_1"));
+    let r = lower_ok(&ok_src, "qir-enc-4");
+    let text = String::from_utf8_lossy(r.cbor.as_ref().unwrap());
+    assert!(text.contains("qir-prof-pure-strict-1"), "key 3 must be qir-prof-pure-strict-1");
+    assert_exec_parity(&ok_src, "qir-enc-4", "pure_strict_ok");
+
+    let p = parser::parse_source(&ok_src).unwrap();
+    assert!(gates::check(&p, &ok_src).is_empty());
+    let bad = lower::lower_with_target(&p, &ok_src, "qir-enc-5");
+    assert!(!bad.ok);
+    assert!(bad.diagnostics.iter().any(|d| d.code == "E_TARGET_MISMATCH"), "pure-strict must reject qir-enc-5");
+
+    for (label, tail) in [
+        ("emit", "emit receipt;\n"),
+        ("halt", "Q(halt_with)(receipt);\n"),
+    ] {
+        let src = format!("{}Q(1) -> a : T;\n{}", ground("dcc_pure_strict_1"), tail);
+        assert!(has_code(&src, "E_UNDECLARED_TERMINAL_STATUS"), "{} must reject under pure-strict", label);
+    }
+    let tag_src = format!(
+        "{}Q(pattern) f(x : u64) -> u64 ![may_emit(receipt)] {{ -> x }}\n",
+        ground("dcc_pure_strict_1")
+    );
+    assert!(has_code(&tag_src, "E_UNDECLARED_TERMINAL_STATUS"), "may_emit tag must reject under pure-strict");
+
+    let chain = format!(
+        "{}Q(pattern) p4() -> T ![Qlog] {{ Q(4) -> x : T; -> x }}\nQ(pattern) p3() -> T ![Qlog] {{ p4() -> x : T; -> x }}\nQ(pattern) p2() -> T ![Qlog] {{ p3() -> x : T; -> x }}\nQ(pattern) p1() -> T ![Qlog] {{ p2() -> x : T; -> x }}\nQ(pattern) p0() -> T ![Qlog] {{ p1() -> x : T; -> x }}\np0() -> r : T;\n",
+        ground("dcc_pure_strict_1")
+    );
+    assert!(has_code(&chain, "E_SMAX_OR_BUDGET"), "depth-5 must exceed c_max=4");
+
+    let mut loops = ground("dcc_pure_strict_1");
+    for i in 0..12 {
+        loops.push_str(&format!("Q(loop) @[trip(1)] {{ Q(1) -> x{} : u64; -> x{} }} -> y{} : u64;\n", i, i, i));
+    }
+    assert!(has_code(&loops, "E_SMAX_OR_BUDGET"), "2^12 states must exceed s_max=1024");
+}
+
+// T96: mixed meets stay in the closed lattice and never escalate to `d`.
+#[test]
+fn mixed_meet_fails_closed() {
+    let dir = std::env::temp_dir().join(format!("qnlangc-t96-mixed-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+
+    // A: root pure-1 imports strict-1 -> pure-strict-1.
+    let lib_strict = "Q(dcc) dcc_strict_1;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\nQ(pattern) leaf(x : u64) -> u64 ![Qlog] { x + Q(1) -> y : u64; -> y }\n";
+    let (root, src) = write_root(&dir, lib_strict, &mini_headers("dcc_pure_1"), "lib::leaf(Q(1)) -> r : u64;\n");
+    let p = modules::load_program(&root).expect("modules load");
+    assert!(gates::check(&p, &src).is_empty(), "mixed pure-strict gates: {:?}", gates::check(&p, &src).iter().map(|d| &d.code).collect::<Vec<_>>());
+    let r = lower::lower_with_target(&p, &src, "qir-enc-4");
+    assert!(r.ok, "mixed pure-strict lower: {:?}", r.diagnostics.iter().map(|d| &d.code).collect::<Vec<_>>());
+    let text = String::from_utf8_lossy(r.cbor.as_ref().unwrap());
+    assert!(text.contains("qir-prof-pure-strict-1"), "mixed meet must be qir-prof-pure-strict-1 (NOT d)");
+    let d2 = dir.join("exec");
+    std::fs::create_dir_all(&d2).unwrap();
+    let cbor = d2.join("p.cbor");
+    std::fs::write(&cbor, r.cbor.as_ref().unwrap()).unwrap();
+    let rust = run_qnir(&cbor);
+    assert!(rust.contains("outcome: SUCCESS"), "mixed rust:\n{rust}");
+    assert_eq!(r.b_hat, Some(parse_bhat(&rust)));
+    let py = run_py(&cbor);
+    assert!(py.contains("outcome: SUCCESS"), "mixed python:\n{py}");
+    assert_eq!(key_lines(&rust), key_lines(&py), "mixed Rust/Python parity");
+    assert_eq!(parse_p1(&rust), parse_p1(&py));
+
+    // A: root pure-strict rejects emit, enc-5, depth-5 and the 2^12 product.
+    let (root, src) = write_root(&dir, lib_strict, &mini_headers("dcc_pure_1"), "lib::leaf(Q(1)) -> r : u64;\nemit receipt;\n");
+    let p = modules::load_program(&root).expect("modules load");
+    assert!(gates::check(&p, &src).iter().any(|d| d.code == "E_UNDECLARED_TERMINAL_STATUS"), "mixed pure-strict must reject emit");
+    let (root, src) = write_root(&dir, lib_strict, &mini_headers("dcc_pure_1"), "lib::leaf(Q(1)) -> r : u64;\n");
+    let p = modules::load_program(&root).expect("modules load");
+    let bad = lower::lower_with_target(&p, &src, "qir-enc-5");
+    assert!(!bad.ok && bad.diagnostics.iter().any(|d| d.code == "E_TARGET_MISMATCH"), "mixed pure-strict must reject qir-enc-5");
+    let deep = "Q(pattern) q3() -> u64 ![Qlog] { lib::leaf(Q(1)) -> x : u64; -> x }\nQ(pattern) q2() -> u64 ![Qlog] { q3() -> x : u64; -> x }\nQ(pattern) q1() -> u64 ![Qlog] { q2() -> x : u64; -> x }\nQ(pattern) q0() -> u64 ![Qlog] { q1() -> x : u64; -> x }\nq0() -> r : u64;\n";
+    let (root, src) = write_root(&dir, lib_strict, &mini_headers("dcc_pure_1"), deep);
+    let p = modules::load_program(&root).expect("modules load");
+    assert!(gates::check(&p, &src).iter().any(|d| d.code == "E_SMAX_OR_BUDGET"), "mixed pure-strict must reject depth-5");
+    let mut loops = String::new();
+    for i in 0..12 {
+        loops.push_str(&format!("Q(loop) @[trip(1)] {{ Q(1) -> x{} : u64; -> x{} }} -> y{} : u64;\n", i, i, i));
+    }
+    let (root, src) = write_root(&dir, lib_strict, &mini_headers("dcc_pure_1"), &loops);
+    let p = modules::load_program(&root).expect("modules load");
+    assert!(gates::check(&p, &src).iter().any(|d| d.code == "E_SMAX_OR_BUDGET"), "mixed pure-strict must reject 2^12 states");
+
+    // B: root strict-1 imports pure-1 -> strict-1; the root keeps may_emit.
+    let lib_pure = "Q(dcc) dcc_pure_1;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\nQ(pattern) leaf(x : u64) -> u64 ![Qlog] { x + Q(1) -> y : u64; -> y }\n";
+    let (root, src) = write_root(&dir, lib_pure, &mini_headers("dcc_strict_1"), "lib::leaf(Q(1)) -> r : u64;\nemit receipt;\n");
+    let p = modules::load_program(&root).expect("modules load");
+    assert!(gates::check(&p, &src).is_empty(), "mixed strict gates: {:?}", gates::check(&p, &src).iter().map(|d| &d.code).collect::<Vec<_>>());
+    let r = lower::lower_with_target(&p, &src, "qir-enc-4");
+    assert!(r.ok, "mixed strict lower: {:?}", r.diagnostics.iter().map(|d| &d.code).collect::<Vec<_>>());
+    let text = String::from_utf8_lossy(r.cbor.as_ref().unwrap());
+    assert!(text.contains("qir-prof-strict-1"), "mixed meet must be qir-prof-strict-1");
+    let cbor = d2.join("p2.cbor");
+    std::fs::write(&cbor, r.cbor.as_ref().unwrap()).unwrap();
+    let rust = run_qnir(&cbor);
+    assert!(rust.contains("outcome: SUCCESS"), "mixed strict rust:\n{rust}");
+    let py = run_py(&cbor);
+    assert!(py.contains("outcome: SUCCESS"), "mixed strict python:\n{py}");
+    assert_eq!(key_lines(&rust), key_lines(&py), "mixed strict Rust/Python parity");
+
+    // B: a pure library declaring may_emit is rejected by its own gates.
+    let lib_bad = "Q(dcc) dcc_pure_1;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\nQ(pattern) leaf(x : u64) -> u64 ![may_emit(receipt)] { -> x }\n";
+    let (root, _src) = write_root(&dir, lib_bad, &mini_headers("dcc_strict_1"), "lib::leaf(Q(1)) -> r : u64;\n");
+    match modules::load_program(&root) {
+        Ok(_) => panic!("pure library may_emit must be rejected"),
+        Err(e) => assert_eq!(e.code, "E_UNDECLARED_TERMINAL_STATUS", "unexpected diag: {:?}", e.code),
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
