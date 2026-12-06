@@ -176,18 +176,20 @@ fn value_as_i128(v: &Value, what: &str) -> Result<i128, String> {
 /// The operand's normalized zoom pair under §2.3's N: a zoom-carrying value
 /// is already stored normalized; an integer operand compares as the dyadic
 /// (v, 0) under N.
-fn zoom_pair(v: &Value) -> (i128, i128) {
+fn zoom_pair(v: &Value) -> Result<(i128, i128), FatalErr> {
     match v {
-        Value::Zoom(m, z) => (*m, *z),
+        Value::Zoom(m, z) => Ok((*m, *z)),
         Value::Int { neg, mag } => {
             let mut m: u128 = 0;
             for word in mag {
                 m = (m << 64) | *word as u128;
             }
             let v = m as i128;
-            normalize_zoom(if *neg { -v } else { v }, 0)
+            Ok(normalize_zoom(if *neg { -v } else { v }, 0))
         }
-        _ => panic!("zoom comparison over a non-dyadic value"),
+        // T91: non-dyadic (e.g. Value::Tuple) in a zoom CMP is a typed
+        // fatal, not a panic.
+        _ => Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: Cow::Borrowed("EXPRESSION_TOO_COMPLEX") }),
     }
 }
 
@@ -196,11 +198,11 @@ fn zoom_pair(v: &Value) -> (i128, i128) {
 /// with z1 ≤ z2, the ordering is decided by comparing q1 against
 /// q2·2^(z2−z1) in exact integer arithmetic — the exponent difference is
 /// non-negative, so the shift is exact and the comparison never rounds.
-fn cmp_under_n(a: &Value, b: &Value) -> i128 {
-    let (mut q1, mut z1) = zoom_pair(a);
-    let (mut q2, mut z2) = zoom_pair(b);
+fn cmp_under_n(a: &Value, b: &Value) -> Result<i128, FatalErr> {
+    let (mut q1, mut z1) = zoom_pair(a)?;
+    let (mut q2, mut z2) = zoom_pair(b)?;
     if (q1, z1) == (q2, z2) {
-        return 0;
+        return Ok(0);
     }
     let neg = if z1 > z2 {
         std::mem::swap(&mut q1, &mut q2);
@@ -217,11 +219,7 @@ fn cmp_under_n(a: &Value, b: &Value) -> i128 {
     } else {
         0
     };
-    if neg {
-        -c
-    } else {
-        c
-    }
+    Ok(if neg { -c } else { c })
 }
 
 /// One §2.6 `bnd`: a type-tag word plus an INT_POS bound value.
@@ -1490,7 +1488,8 @@ impl<'a> Machine<'a> {
                                 }
                             }
                             Value::Tuple(_) => {}
-                            Value::Int { .. } => unreachable!(),
+                            // T91: over-magnitude INT immediate -> typed fatal.
+                            Value::Int { .. } => return Err(etc()),
                         }
                         self.mint(sid, imm.clone());
                     }
@@ -1530,9 +1529,10 @@ impl<'a> Machine<'a> {
                 // postulate (v) excludes arity and type mismatches at Intent
                 // formation
                 let v = self.read_value(*a)?;
+                // T91: OOB index / non-tuple operand -> typed fatal.
                 let comp = match &v {
-                    Value::Tuple(fs) => fs[*idx as usize].clone(),
-                    _ => panic!("postulate (v): FIELD reads a tuple value"),
+                    Value::Tuple(fs) => fs.get(*idx as usize).cloned().ok_or_else(|| etc())?,
+                    _ => return Err(etc()),
                 };
                 let sid = sids[pc.0 as usize][pc.1 as usize].unwrap();
                 self.mint(sid, comp);
@@ -1574,7 +1574,7 @@ impl<'a> Machine<'a> {
                         return Err(FatalErr { ttype: TT_STATUS_DOMAIN_ERROR, reason: Cow::Borrowed("DIV by zero") });
                     }
                     let x = self.ref_int(*a)?;
-                    let q = x / y;
+                    let q = x.checked_div(y).ok_or_else(|| etc())?;
                     if q > *bound {
                         return Err(etc());
                     }
@@ -1589,7 +1589,8 @@ impl<'a> Machine<'a> {
                         return Err(FatalErr { ttype: TT_STATUS_DOMAIN_ERROR, reason: Cow::Borrowed("MOD by zero") });
                     }
                     let x = self.ref_int(*a)?;
-                    let r = (x % y).abs();
+                    // T91: checked_rem+checked_abs covers i128::MIN % -1.
+                    let r = x.checked_rem(y).and_then(|r| r.checked_abs()).ok_or_else(|| etc())?;
                     if r > *bound {
                         return Err(etc());
                     }
@@ -1635,7 +1636,7 @@ impl<'a> Machine<'a> {
                             }
                         }
                     }
-                    let r = cmp_under_n(&x, &y);
+                    let r = cmp_under_n(&x, &y)?;
                     let sid = sids[pc.0 as usize][pc.1 as usize].unwrap();
                     self.mint(sid, Value::int(r));
                     return Ok(None);

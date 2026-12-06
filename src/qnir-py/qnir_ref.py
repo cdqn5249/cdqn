@@ -1076,6 +1076,9 @@ def zoom_pair(v):
     dyadic (v, 0) under N (expansion increment 3)."""
     if _is_zoom(v):
         return v[1]
+    # T91: non-dyadic (tuple) -> typed fatal, not TypeError/panic.
+    if not isinstance(v, int):
+        raise Rejection("EXPRESSION_TOO_COMPLEX", "EXPRESSION_TOO_COMPLEX")
     return zoom_normalized(v, 0)
 
 
@@ -1427,6 +1430,9 @@ class Machine:
             # vacuous — the check compares an INT_POS quantity, and a tuple
             # carries none
             pass
+        # T91: match Rust value_as_i128 range before rbnd.
+        elif imm <= I128_MIN or imm > I128_MAX:
+            raise Rejection("EXPRESSION_TOO_COMPLEX", "EXPRESSION_TOO_COMPLEX")
         elif imm > rbnd:
             raise Rejection("EXPRESSION_TOO_COMPLEX", "val > bound")
         self.mint(ins["sid"], imm)
@@ -1746,6 +1752,9 @@ class Machine:
         if b == 0:
             raise Rejection("STATUS_DOMAIN_ERROR", "MOD by zero")
         a = self._int_at(ins["a"])
+        # T91: Rust checked_rem(MIN, -1) is None -> typed fatal.
+        if a == I128_MIN and b == -1:
+            raise Rejection("EXPRESSION_TOO_COMPLEX", "EXPRESSION_TOO_COMPLEX")
         r = abs(a) % abs(b)
         if r < I128_MIN or r > I128_MAX:
             raise Rejection("EXPRESSION_TOO_COMPLEX", "EXPRESSION_TOO_COMPLEX")
@@ -1832,7 +1841,14 @@ class Machine:
         # rejection — postulate (v) excludes arity and type mismatches at
         # Intent formation
         v = self.read_value(ins["a"])
-        self.mint(ins["sid"], v[1][ins["idx"]])
+        # T91: non-tuple or OOB index -> typed fatal (no TypeError/IndexError).
+        if not (isinstance(v, tuple) and len(v) == 2 and v[0] == "tuple"):
+            raise Rejection("EXPRESSION_TOO_COMPLEX", "EXPRESSION_TOO_COMPLEX")
+        elems = v[1]
+        idx = ins["idx"]
+        if idx < 0 or idx >= len(elems):
+            raise Rejection("EXPRESSION_TOO_COMPLEX", "EXPRESSION_TOO_COMPLEX")
+        self.mint(ins["sid"], elems[idx])
         return None
 
     def do_EMIT(self, ins, pc, events, io_ids):
