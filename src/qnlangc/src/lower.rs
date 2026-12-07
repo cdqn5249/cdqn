@@ -130,8 +130,75 @@ struct Normalized {
     frozen_zoom: HashMap<NodeId, (i64, i64)>,
 }
 
+/// Statically known integer value of a mantissa expression: `Q(k)` / `-Q(k)`,
+/// a `scale_leaf`/`align` identity, or a uniquely bound constant identifier.
+/// Anything else is unknown (`None`) and keeps the conservative fallback.
+fn static_int(p: &Program, consts: &HashMap<String, i64>, id: NodeId) -> Option<i64> {
+    match &p.node(id).kind {
+        NodeKind::QPrim { core, neg, .. } => {
+            let v = core.parse::<i64>().ok()?;
+            Some(if *neg { -v } else { v })
+        }
+        NodeKind::Ident(s) => consts.get(s).copied(),
+        // Function-style calls are `call(<callee ident>, args...)` (§7.1);
+        // some built-ins also parse under their own name.
+        NodeKind::Call { name, args } if args.len() >= 2 => {
+            let callee = if name == "call" {
+                match &p.node(args[0]).kind {
+                    NodeKind::Ident(f) => Some(f.clone()),
+                    _ => None,
+                }
+            } else {
+                Some(name.clone())
+            };
+            match callee.as_deref() {
+                Some("scale_leaf") | Some("align") => {
+                    static_int(p, consts, if name == "call" { args[1] } else { args[0] })
+                }
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+/// The minimal-zoom normalizer `N(q, z)` of `docs/qnir_semantics.md` §2.3:
+/// write `q = 2^k · odd` and return `(odd, z + k)`; the canonical zero is
+/// `(0, 0)`.
+fn zoom_normalize(q: i64, z: i64) -> (i64, i64) {
+    if q == 0 {
+        return (0, 0);
+    }
+    let k = q.unsigned_abs().trailing_zeros() as i64;
+    (q >> k, z + k)
+}
+
 fn normalize(p: &Program) -> Normalized {
     let mut n = Normalized { bypass: HashMap::new(), commutative_sorted: HashMap::new(), frozen_zoom: HashMap::new() };
+    // T108: constant bindings for the zoom mantissa, restricted to names bound
+    // exactly once (a fold binder or block argument is never guessed).
+    let mut bind_count: HashMap<String, usize> = HashMap::new();
+    for node in &p.arena {
+        if let NodeKind::Bind { target, .. } = &node.kind {
+            *bind_count.entry(target.clone()).or_insert(0) += 1;
+        }
+    }
+    let mut consts: HashMap<String, i64> = HashMap::new();
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for node in &p.arena {
+            if let NodeKind::Bind { target, value, .. } = &node.kind {
+                if consts.contains_key(target) || bind_count.get(target).copied().unwrap_or(0) != 1 {
+                    continue;
+                }
+                if let Some(v) = static_int(p, &consts, *value) {
+                    consts.insert(target.clone(), v);
+                    changed = true;
+                }
+            }
+        }
+    }
     for id in 0..p.arena.len() {
         match &p.arena[id].kind {
             NodeKind::Call { name, args } if name == "Q(bypass)" && args.len() == 1 => {
@@ -141,16 +208,28 @@ fn normalize(p: &Program) -> Normalized {
                 let (a, b) = if p.arena[*lhs].digest <= p.arena[*rhs].digest { (*lhs, *rhs) } else { (*rhs, *lhs) };
                 n.commutative_sorted.insert(id, (a, b));
             }
-            NodeKind::Call { name, args } if name == "zoom" && args.len() == 2 => {
-                let z = match &p.arena[args[1]].kind {
-                    NodeKind::Ident(s) if s == "z_min" => 0,
-                    NodeKind::QPrim { core, neg, .. } => {
-                        let v = core.parse::<i64>().unwrap_or(0);
-                        if *neg { -v } else { v }
-                    }
-                    _ => 0,
+            // T108: `zoom(al, z_min)` is the generic call node
+            // `call(zoom, al, z_min)` (the old `name == "zoom"` arm never
+            // matched, so the mantissa AND z_min were silently ignored).
+            NodeKind::Call { name, args } => {
+                let (al, zm) = if name == "call"
+                    && args.len() == 3
+                    && matches!(&p.arena[args[0]].kind, NodeKind::Ident(f) if f == "zoom")
+                {
+                    (Some(args[1]), Some(args[2]))
+                } else if name == "zoom" && args.len() == 2 {
+                    (Some(args[0]), Some(args[1]))
+                } else {
+                    (None, None)
                 };
-                n.frozen_zoom.insert(id, (0, -z));
+                if let (Some(al), Some(zm)) = (al, zm) {
+                    let z = static_int(p, &consts, zm).unwrap_or(0);
+                    let (m, zq) = match static_int(p, &consts, al) {
+                        Some(q) => zoom_normalize(q, -z),
+                        None => (0, -z),
+                    };
+                    n.frozen_zoom.insert(id, (m, zq));
+                }
             }
             _ => {}
         }
@@ -283,6 +362,92 @@ impl<'a> Emitter<'a> {
     /// T88b: build `OP_TUPLE` arity-2 `[a, b]`.
     fn emit_tuple2(&mut self, a: u64, b: u64, hi: u64) -> u64 {
         self.emit_tuple(&[a, b], hi)
+    }
+
+    /// Declared structural qtype of an identifier operand, aliases resolved.
+    fn static_qtype(&self, id: NodeId) -> Option<QType> {
+        match &self.p.node(id).kind {
+            NodeKind::Ident(s) => self.types.get(s).map(|t| t.resolve(&self.erased.type_defs)),
+            _ => None,
+        }
+    }
+
+    fn tuple_field_hi(&self, ty: &QType) -> u64 {
+        ty.resolve(&self.erased.type_defs).bound_hi().unwrap_or(u64::MAX)
+    }
+
+    /// T108: exact element-wise contraction of `Q(metric_dot)` over two
+    /// `Q(tuple)` operands of equal arity `n >= 1` (`FIELD` + `MUL` + `ADD`).
+    /// Returns `None` when either operand is not statically a tuple, so the
+    /// caller keeps the scalar `OP_MUL(a, b)` path byte-identically.
+    fn emit_metric_dot_tuple(&mut self, a: u64, b: u64, aid: NodeId, bid: NodeId) -> Option<u64> {
+        let (ta, tb) = (self.static_qtype(aid)?, self.static_qtype(bid)?);
+        let (fa, fb) = (ta.tuple_fields()?, tb.tuple_fields()?);
+        if fa.is_empty() || fa.len() != fb.len() {
+            return None;
+        }
+        let mut acc: Option<u64> = None;
+        let mut sum_bnd = 0u64;
+        for i in 0..fa.len() {
+            let pb = self
+                .tuple_field_hi(&fa[i])
+                .saturating_mul(self.tuple_field_hi(&fb[i]));
+            let x = self.emit(OP_FIELD, &[a, i as u64]);
+            let y = self.emit(OP_FIELD, &[b, i as u64]);
+            let mut mops = vec![x, y];
+            mops.extend_from_slice(&bnd(pb));
+            let prod = self.emit(OP_MUL, &mops);
+            sum_bnd = sum_bnd.saturating_add(pb);
+            acc = Some(match acc {
+                None => prod,
+                Some(prev) => {
+                    let mut aops = vec![prev, prod];
+                    aops.extend_from_slice(&bnd(sum_bnd));
+                    self.emit(OP_ADD, &aops)
+                }
+            });
+        }
+        acc
+    }
+
+    /// T108: emit the frozen `ZOOM` form of a `zoom(al, z_min)` node within
+    /// the `qir-enc-4/5` value contract (`src/qnir/src/value.rs:181–186`
+    /// admits only a non-negative `ZOOM` mantissa). The normalized pair is
+    /// `N(q, -z_min)`:
+    /// - `m == 0` keeps the prior `ZOOM(0, z)` shape;
+    /// - `z == 0` is exactly the integer `m`, emitted as `INT_POS`/`INT_NEG`;
+    /// - `m > 0, z != 0` is a `ZOOM(m, z)`;
+    /// - `m < 0, z != 0` cannot be encoded and fails closed here.
+    fn emit_zoom(&mut self, id: NodeId, hi: u64, sp: Span) -> Option<u64> {
+        let (m, z) = self.norm.frozen_zoom.get(&id).copied().unwrap_or((0, 0));
+        if m == 0 {
+            let mut ops = vec![TT_ZOOM];
+            ops.extend_from_slice(&int_val(0));
+            ops.extend_from_slice(&int_val(z));
+            ops.extend_from_slice(&bnd(hi));
+            return Some(self.emit(OP_CONST, &ops));
+        }
+        if z == 0 {
+            let mut ops = int_val(m);
+            ops.extend_from_slice(&bnd(hi));
+            return Some(self.emit(OP_CONST, &ops));
+        }
+        if m > 0 {
+            let mut ops = vec![TT_ZOOM];
+            ops.extend_from_slice(&int_pos(m as u64));
+            ops.extend_from_slice(&int_val(z));
+            ops.extend_from_slice(&bnd(hi));
+            return Some(self.emit(OP_CONST, &ops));
+        }
+        self.diags.push(diag(
+            "E_LOWERING_AMBIGUOUS",
+            sp,
+            "negative zoom mantissa with non-zero exponent",
+            "a ZOOM encodable under qir-enc-4/5 (non-negative mantissa)",
+            &format!("N = ({}, {})", m, z),
+            "use a non-negative mantissa or zoom exponent 0",
+        ));
+        None
     }
     /// T88b: `Q(variant)` constructor arm name + declared arity.
     fn arm_name_arity(arm: &str) -> (String, usize) {
@@ -544,12 +709,7 @@ impl<'a> Emitter<'a> {
                             return self.value(rest[0], declared_ty);
                         }
                         if fname == "zoom" {
-                            let (m, z) = self.norm.frozen_zoom.get(&id).copied().unwrap_or((0, 0));
-                            let mut ops = vec![TT_ZOOM];
-                            ops.extend_from_slice(&int_val(m));
-                            ops.extend_from_slice(&int_val(z));
-                            ops.extend_from_slice(&bnd(hi));
-                            return Some(self.emit(OP_CONST, &ops));
+                            return self.emit_zoom(id, hi, sp);
                         }
                         if let Some(&cid) = self.callee_ids.get(&fname) {
                             // §8.2: OP_CALL = tag, callee_id, argc, argc×ref,
@@ -645,6 +805,13 @@ impl<'a> Emitter<'a> {
                 if name == "metric_dot" && args.len() == 2 {
                     let a = self.value(args[0], None)?;
                     let b = self.value(args[1], None)?;
+                    // T108: a tuple metric contracts element-wise (FIELD/MUL/
+                    // ADD) so §6.4's `Pair = Q(tuple)<Stoich,Stoich>` executes
+                    // instead of feeding a tuple to OP_MUL (typed fatal, T85).
+                    // Scalars keep the exact pre-existing OP_MUL(a, b) bytes.
+                    if let Some(sum) = self.emit_metric_dot_tuple(a, b, args[0], args[1]) {
+                        return Some(sum);
+                    }
                     let mut ops = vec![a, b];
                     ops.extend_from_slice(&bnd(hi));
                     return Some(self.emit(OP_MUL, &ops));
@@ -715,12 +882,7 @@ impl<'a> Emitter<'a> {
                     return None;
                 }
                 if name == "zoom" {
-                    let (m, z) = self.norm.frozen_zoom.get(&id).copied().unwrap_or((0, 0));
-                    let mut ops = vec![TT_ZOOM];
-                    ops.extend_from_slice(&int_val(m));
-                    ops.extend_from_slice(&int_val(z));
-                    ops.extend_from_slice(&bnd(hi));
-                    return Some(self.emit(OP_CONST, &ops));
+                    return self.emit_zoom(id, hi, sp);
                 }
                 if matches!(name.as_str(), "scale_leaf" | "align" | "leash" | "metabolic_cap"
                     | "modal_as" | "may_emit" | "cut" | "drop" | "reuse") && !args.is_empty() {
@@ -1041,8 +1203,15 @@ impl<'a> Emitter<'a> {
                     cmpops.extend_from_slice(&int_pos(0));
                     cmpops.extend_from_slice(&int_pos(0));
                     let cmp = self.emit(OP_CMP, &cmpops);
+                    // T108: OP_CMP yields -1/0/1; fold it into {0,1} as
+                    // `1 - cmp*cmp` before weighting the arm (multiplying by
+                    // the raw sign zeroes the matching arm and weights the
+                    // others by ±1).
+                    let sq = self.emit_bool_arith(OP_MUL, cmp, cmp);
+                    let one = self.emit_bool_const(1);
+                    let eq = self.emit_bool_arith(6, one, sq); // 1 - cmp²
                     let v = self.value(arm, declared_ty)?;
-                    let mut mops = vec![cmp, v];
+                    let mut mops = vec![eq, v];
                     mops.extend_from_slice(&bnd(hi));
                     let guarded = self.emit(OP_MUL, &mops);
                     acc = Some(match acc {

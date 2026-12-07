@@ -49,6 +49,62 @@ fn python_cmd() -> Option<Command> {
     None
 }
 
+/// The last integer scalar rendered as `out=` in the trace lines.
+fn last_scalar(out: &str) -> Option<i128> {
+    let mut last = None;
+    for line in out.lines() {
+        if !line.starts_with("trace[") {
+            continue;
+        }
+        if let Some(pos) = line.find(" out=") {
+            let tok = line[pos + 5..].split_whitespace().next().unwrap_or("");
+            if let Ok(v) = tok.parse::<i128>() {
+                last = Some(v);
+            }
+        }
+    }
+    last
+}
+
+/// T108: `Q(metric_dot)` on `Q(tuple)<T,T>` operands contracts element-wise
+/// (FIELD/MUL/ADD) and executes in QnIR, instead of feeding a tuple to OP_MUL
+/// (typed fatal under T85). The final scalar is the exact dot product.
+#[test]
+fn qmetric_dot_tuple_contracts_elementwise_and_executes() {
+    let ground = "Q(dcc) d;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\nQ(type) T : Qm[-255..255];\nQ(type) Pair : Q(tuple)<T, T>;\nQ(anchor) z : Q(0) : T;\nQ(metric) m : eta(1,1,1);\n";
+    let qnir = repo_path("src/qnir/target/debug/qnir.exe");
+    for (tag, pa, pb, want) in [
+        ("dot23", "(Q(2), Q(3))", "(Q(4), Q(5))", 23i128),
+        ("dot0", "(Q(0), Q(1))", "(Q(1), Q(0))", 0i128),
+    ] {
+        let s = format!(
+            "{}Q(2:cons){} -> pa : Pair;\nQ(2:cons){} -> pb : Pair;\nQ(metric_dot)(pa, pb) -> v : T;\nemit receipt;\n",
+            ground, pa, pb
+        );
+        let p = parser::parse_source(&s).unwrap();
+        assert!(gates::check(&p, &s).is_empty(), "gates {tag}");
+        let r = lower::lower_with_target(&p, &s, "qir-enc-4");
+        assert!(r.ok, "lowering {tag}: {:?}", r.diagnostics.iter().map(|d| &d.code).collect::<Vec<_>>());
+        let path = tmp_file(tag);
+        std::fs::write(&path, r.cbor.as_ref().unwrap()).unwrap();
+        if qnir.exists() {
+            let o = Command::new(&qnir).arg("--eval-cbor").arg(&path).output().expect("run qnir");
+            let rust = String::from_utf8_lossy(&o.stdout).to_string();
+            assert!(rust.contains("outcome: SUCCESS"), "{tag} rust: {rust}");
+            assert_eq!(last_scalar(&rust), Some(want), "{tag} exact metric_dot value: {rust}");
+            let script = repo_path("src/qnir-py/qnir_ref.py");
+            if let (Some(mut cmd), true) = (python_cmd(), script.exists()) {
+                let o = cmd.arg(&script).arg("--eval-cbor").arg(&path).output().expect("run qnir_ref.py");
+                let py = String::from_utf8_lossy(&o.stdout).to_string();
+                assert!(py.contains("outcome: SUCCESS"), "{tag} python: {py}");
+                assert_eq!(last_scalar(&py), Some(want), "{tag} python exact metric_dot value: {py}");
+                assert_eq!(key_lines(&rust), key_lines(&py), "{tag} Rust/Python parity");
+            }
+        }
+        let _ = std::fs::remove_file(&path);
+    }
+}
+
 #[test]
 fn fold_byte_array_uses_elem_bnd_and_rust_python_agree() {
     let s = src(FOLD_BYTES);
@@ -103,9 +159,11 @@ fn qchem_pair_fold_fallback_stays_byte_stable() {
     // `Pair = Q(tuple)<Stoich,Stoich>` has no elem_bnd, so ARR_GET keeps
     // bnd(hi=2) exactly as before the fix.
     assert_eq!(r.sha256, sha256::hex16(&sha256::sha256(r.cbor.as_ref().unwrap())));
-    assert_eq!(r.sha256, "d8b59865b7481f81");
-    assert_eq!(r.bytes, 1975);
-    assert_eq!(r.b_hat, Some(156));
+    // T108: tuple `Q(metric_dot)` now contracts element-wise (FIELD/MUL/ADD),
+    // so the Qchem envelope grows from 1975 B / d8b59865b7481f81 / b_hat 156.
+    assert_eq!(r.sha256, "a8edfcfce33945af");
+    assert_eq!(r.bytes, 2231);
+    assert_eq!(r.b_hat, Some(180));
 }
 
 #[test]

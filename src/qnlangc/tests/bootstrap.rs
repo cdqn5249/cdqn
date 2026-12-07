@@ -123,6 +123,46 @@ fn lower_src(src: &str, target: &str) -> qnlangc::lower::LowerResult {
     r
 }
 
+/// The last integer scalar rendered as `out=` in the trace lines.
+fn last_scalar(out: &str) -> Option<i128> {
+    let mut last = None;
+    for line in out.lines() {
+        if !line.starts_with("trace[") {
+            continue;
+        }
+        if let Some(pos) = line.find(" out=") {
+            let tok = line[pos + 5..].split_whitespace().next().unwrap_or("");
+            if let Ok(v) = tok.parse::<i128>() {
+                last = Some(v);
+            }
+        }
+    }
+    last
+}
+
+/// T108: like `eval_parity`, but also returns the final executed scalar so a
+/// test can assert the exact `Q(match)` value instead of only P1 distinctness.
+fn eval_scalar(src: &str, target: &str, tag: &str) -> (String, i128) {
+    let r = lower_src(src, target);
+    let dir = std::env::temp_dir().join(format!("qn_t108_{tag}_{}_{}", target.replace('-', "_"), std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let cbor = dir.join("p.cbor");
+    fs::write(&cbor, r.cbor.as_ref().unwrap()).unwrap();
+    let rust = run_qnir(&cbor);
+    assert!(rust.contains("outcome: SUCCESS"), "rust {target} {tag}:\n{rust}");
+    assert_eq!(r.b_hat, Some(parse_bhat(&rust)), "b_hat {tag} ({target})");
+    let py = run_py(&cbor).expect("python/qnir-py required for strict parity");
+    assert!(py.contains("outcome: SUCCESS"), "python {target} {tag}:\n{py}");
+    assert_eq!(key_lines(&rust), key_lines(&py), "Rust/Python parity {target} {tag}");
+    let v = last_scalar(&rust).unwrap_or_else(|| panic!("no scalar {tag}: {rust}"));
+    assert_eq!(v, last_scalar(&py).unwrap(), "scalar parity {tag} ({target})");
+    let p1 = parse_p1(&rust);
+    assert_eq!(p1, parse_p1(&py), "P1 parity {tag} ({target})");
+    let _ = fs::remove_dir_all(&dir);
+    (p1, v)
+}
+
 fn eval_parity(src: &str, target: &str, tag: &str) -> (qnlangc::lower::LowerResult, String) {
     let r = lower_src(src, target);
     let dir = std::env::temp_dir().join(format!("qn_t84_{tag}_{}_{}", target.replace('-', "_"), std::process::id()));
@@ -165,7 +205,8 @@ fn boot_loop_lowers_variant_match_and_trip() {
     assert!(gates::check(&p, &src).is_empty());
     let r = lower::lower_with_target(&p, &src, "qir-enc-5");
     assert!(r.ok, "diagnostics: {:?}", r.diagnostics.iter().map(|d| &d.code).collect::<Vec<_>>());
-    assert_eq!(r.b_hat, Some(222));
+    // T108: the Q(match) equality fold adds `MUL, CONST 1, SUB` per arm.
+    assert_eq!(r.b_hat, Some(294));
     assert!(r.opcodes > 40);
     let bytes = r.cbor.unwrap();
     let text = String::from_utf8_lossy(&bytes);
@@ -277,39 +318,30 @@ fn qvariant_constructors_0_1_multi_arg_rust_python_parity() {
     // Q(variant) Msg { Empty=0, One=1, Pair=2 }. match order == declaration order.
     // NOTE: Q(match) evaluates ALL arm bodies; `v.1.0` on non-Pair panics
     // (postulate v), so per-case minimal arms. `Q(match)` itself unchanged.
-    // (label, constructor expr, match-arms, expected `Q(match)` result)
+    // (label, constructor expr, match-arms, exact expected `Q(match)` value)
     let cases = [
         // 0-arg
-        ("empty_bare", "Empty", "Empty -> Q(11); One -> Q(1); Pair -> Q(2);", "Q(11)"),
-        ("empty_paren", "Empty()", "Empty -> Q(11); One -> Q(1); Pair -> Q(2);", "Q(11)"),
-        ("empty_qualified", "Msg::Empty", "Empty -> Q(11); One -> Q(1); Pair -> Q(2);", "Q(11)"),
-        ("empty_qualified_paren", "Msg::Empty()", "Empty -> Q(11); One -> Q(1); Pair -> Q(2);", "Q(11)"),
+        ("empty_bare", "Empty", "Empty -> Q(11); One -> Q(1); Pair -> Q(2);", 11i128),
+        ("empty_paren", "Empty()", "Empty -> Q(11); One -> Q(1); Pair -> Q(2);", 11),
+        ("empty_qualified", "Msg::Empty", "Empty -> Q(11); One -> Q(1); Pair -> Q(2);", 11),
+        ("empty_qualified_paren", "Msg::Empty()", "Empty -> Q(11); One -> Q(1); Pair -> Q(2);", 11),
         // 1-arg (+ V::Arm) payload v.1
-        ("one", "One(Q(7))", "Empty -> Q(11); One -> v.1; Pair -> Q(2);", "Q(7)"),
-        ("one_qualified", "Msg::One(Q(7))", "Empty -> Q(11); One -> v.1; Pair -> Q(2);", "Q(7)"),
+        ("one", "One(Q(7))", "Empty -> Q(11); One -> v.1; Pair -> Q(2);", 7),
+        ("one_qualified", "Msg::One(Q(7))", "Empty -> Q(11); One -> v.1; Pair -> Q(2);", 7),
         // multi-arg payload v.1.0 / v.1.1
-        ("pair", "Pair(Q(1), Q(2))", "Empty -> Q(11); One -> Q(1); Pair -> v.1.0 + v.1.1;", "Q(3)"),
-        ("pair_qualified", "Msg::Pair(Q(1), Q(2))", "Empty -> Q(11); One -> Q(1); Pair -> v.1.0 + v.1.1;", "Q(3)"),
+        ("pair", "Pair(Q(1), Q(2))", "Empty -> Q(11); One -> Q(1); Pair -> v.1.0 + v.1.1;", 3),
+        ("pair_qualified", "Msg::Pair(Q(1), Q(2))", "Empty -> Q(11); One -> Q(1); Pair -> v.1.0 + v.1.1;", 3),
     ];
-    let _ = cases;
     for target in targets {
         let mut p1s = Vec::new();
-        // Build minimal per-case sources; collect Rust==Python parity P1.
+        // Build minimal per-case sources and assert the exact executed value.
         let mk = |ctor: &str, arms: &str| -> String {
             format!("{}{} -> v : Msg;\nQ(match)(v) {{ {} }} -> r : u64;\nemit receipt;\n", ground, ctor, arms)
         };
-        let case_list = [
-            ("empty_bare", mk("Empty", "Empty -> Q(11); One -> Q(1); Pair -> Q(2);")),
-            ("empty_paren", mk("Empty()", "Empty -> Q(11); One -> Q(1); Pair -> Q(2);")),
-            ("empty_qualified", mk("Msg::Empty", "Empty -> Q(11); One -> Q(1); Pair -> Q(2);")),
-            ("empty_qualified_paren", mk("Msg::Empty()", "Empty -> Q(11); One -> Q(1); Pair -> Q(2);")),
-            ("one", mk("One(Q(7))", "Empty -> Q(11); One -> v.1; Pair -> Q(2);")),
-            ("one_qualified", mk("Msg::One(Q(7))", "Empty -> Q(11); One -> v.1; Pair -> Q(2);")),
-            ("pair", mk("Pair(Q(1), Q(2))", "Empty -> Q(11); One -> Q(1); Pair -> v.1.0 + v.1.1;")),
-            ("pair_qualified", mk("Msg::Pair(Q(1), Q(2))", "Empty -> Q(11); One -> Q(1); Pair -> v.1.0 + v.1.1;")),
-        ];
-        for (label, src) in case_list {
-            let (_r, p1) = eval_parity(&src, target, label);
+        for (label, ctor, arms, want) in cases {
+            let src = mk(ctor, arms);
+            let (p1, got) = eval_scalar(&src, target, label);
+            assert_eq!(got, want, "Q(match) exact value for {label} ({target})");
             p1s.push(p1);
         }
         let before = p1s.len();

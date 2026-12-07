@@ -234,16 +234,18 @@ fn q3_cmp_returns_exact_trivalent_rust_python_parity() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-// T87: Q(4:zoom_cmp)(a, b) lowers to raw trivalent OP_CMP (tag 10) `-1/0/1`,
-// rng=[-1..1], bnd=1, same as Q(3:cmp)/emit_signed_cmp; QnIR Exec::Cmp Zoom
-// branch + cmp_under_n (minimal-zoom N) handles Value::Zoom / Value::Int;
-// `zoom(al, z_min)` emits `OP_CONST TT_ZOOM m=0 z=-z` (m=0; N -> (0,0)).
+// T87/T108: Q(4:zoom_cmp)(a, b) lowers to raw trivalent OP_CMP (tag 10)
+// `-1/0/1`, rng=[-1..1], bnd=1, same as Q(3:cmp)/emit_signed_cmp; QnIR
+// Exec::Cmp Zoom branch + cmp_under_n (minimal-zoom N) handles Value::Zoom /
+// Value::Int. T108 fixes the previously dead `frozen_zoom` matcher (the AST is
+// `call(zoom, al, z_min)`, not `zoom(al, z_min)`) and lowers `zoom(al, z_min)`
+// as N(q, -z_min) within the frozen ZOOM contract: exponent 0 is emitted as a
+// plain integer, a positive mantissa with non-zero exponent as ZOOM(m, z), and
+// a negative mantissa with non-zero exponent fails closed (src/qnir/src/
+// value.rs:181-186 admits only a non-negative ZOOM mantissa).
 // Rust==Python parity under BOTH qir-enc-4 and qir-enc-5; distinct P1 per
 // <,=,>; tuple rejects EXPRESSION_TOO_COMPLEX in both artifacts (T85). No
-// src/qnir* change. NOTE: pure QnLang constructs only `Value::Zoom(0,z)`
-// (zoom m=0), not arbitrary nonzero-m/out-of-range zooms; mixed Zoom+Int,
-// `Value::Zoom` mixed `Value::Tuple`, out-of-range-zoom are proven at QnIR
-// level (read-only), not in pure QnLang here.
+// src/qnir* change.
 #[test]
 fn q4_zoom_cmp_returns_exact_trivalent_rust_python_parity() {
     let qnir = repo_path("src/qnir/target/debug/qnir.exe");
@@ -257,12 +259,15 @@ fn q4_zoom_cmp_returns_exact_trivalent_rust_python_parity() {
     let ground = "Q(dcc) d;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\nQ(type) T : Qm[-255..255];\nQ(anchor) z : Q(0) : T;\nQ(metric) m : eta(1,1,1);\n";
     // (label, setup, aexpr, bexpr, expected raw OP_CMP out, trivalent-tag)
     let cases = [
-        // 1. two Value::Zoom (both (0,0) under N) -> out=0
+        // 1. two Value::Zoom/Int with equal mantissas -> out=0
         ("zoom_zoom", "Q(1) -> a : T;\nQ(1) -> b : T;\nzoom(a, z_min) -> za : T;\nzoom(b, z_min) -> zb : T;\n", "za", "zb", "0"),
-        // 2. mixed Value::Zoom + Value::Int, all three trivalent outcomes
-        ("zoom_int_lt", "Q(1) -> a : T;\nzoom(a, z_min) -> za : T;\n", "za", "Q(1)", "-1"),
-        ("zoom_int_eq", "Q(1) -> a : T;\nzoom(a, z_min) -> za : T;\n", "za", "Q(0)", "0"),
-        ("zoom_int_gt", "Q(1) -> a : T;\nzoom(a, z_min) -> za : T;\n", "za", "-Q(1)", "1"),
+        // 2. mixed zoomed + integer, all three trivalent outcomes
+        ("zoom_int_lt", "Q(1) -> a : T;\nzoom(a, z_min) -> za : T;\n", "za", "Q(2)", "-1"),
+        ("zoom_int_eq", "Q(1) -> a : T;\nzoom(a, z_min) -> za : T;\n", "za", "Q(1)", "0"),
+        ("zoom_int_gt", "Q(1) -> a : T;\nzoom(a, z_min) -> za : T;\n", "za", "Q(0)", "1"),
+        // T108: N(q, 0) preserves the mantissa. Under the old m=0 these were +1 / -1.
+        ("zoom_mantissa_neg_z0", "", "zoom(-Q(3), Q(0))", "-Q(3)", "0"),
+        ("zoom_mantissa_six", "", "zoom(Q(6), z_min)", "Q(6)", "0"),
         // 3. two Value::Int
         ("int_int_lt", "", "-Q(2)", "Q(3)", "-1"),
         ("int_int_gt", "", "Q(4)", "-Q(1)", "1"),
@@ -327,6 +332,19 @@ fn q4_zoom_cmp_returns_exact_trivalent_rust_python_parity() {
         let eq = p1_eq[0].clone();
         let gt = p1_gt[0].clone();
         assert!(lt != eq && eq != gt && lt != gt, "Q(4:zoom_cmp) <,=,> distinct P1 ({target})");
+
+        // T108: a negative mantissa with a non-zero exponent has no ZOOM form
+        // under qir-enc-4/5 (value.rs:181-186 demands a non-negative mantissa),
+        // so lowering fails closed instead of emitting an undecodable envelope.
+        let bad = format!("{}zoom(-Q(3), Q(1)) -> zneg : T;\nemit receipt;\n", ground);
+        let p = parser::parse_source(&bad).unwrap();
+        let r = lower::lower_with_target(&p, &bad, target);
+        assert!(!r.ok, "negative zoom mantissa with z != 0 must fail closed ({target})");
+        assert!(
+            r.diagnostics.iter().any(|d| d.code == "E_LOWERING_AMBIGUOUS"),
+            "E_LOWERING_AMBIGUOUS expected ({target}): {:?}",
+            r.diagnostics.iter().map(|d| &d.code).collect::<Vec<_>>()
+        );
 
         // 4. non-integer tuple operand: EXPRESSION_TOO_COMPLEX in BOTH artifacts.
         let tup = format!(
