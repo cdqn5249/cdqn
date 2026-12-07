@@ -2,8 +2,8 @@
 layout: default
 title: QnLang — Rung-0 Candidate Specification (High-Level Authoring Language)
 description: QnLang v0.1 Rung-0 — CAE-AST semantic model, operator hygiene, formal EBNF, six-domain type system, zero-concession compiler, and R11' lowering overview
-version: 0.1.0-draft.6
-updated: 2026-11-28
+version: 0.1.0-draft.7
+updated: 2026-12-07
 author: Christophe Duy Quang Nguyen
 license: Scaling Source License (SSL) 1.0
 license_file: LICENSE.md
@@ -92,9 +92,9 @@ The language sits **outside Layer 3**. Layer 3 is the {% include term.html id="q
 
 F19 bindingly requires: "QnIR is an execution and verification substrate; QnLang is a surface language with its own syntax, typing, and compilation relation." Therefore:
 
-- No QnIR opcode, register schedule, or `qir-enc-4` byte rule is copied into surface syntax.
+- No QnIR opcode, register schedule, or `qir-enc-4` / `qir-enc-5` byte rule is copied into surface syntax.
 - `src/qnir/`, `src/qnir-py/`, and all QnIR artifacts are untouched by Rung-0.
-- The only shared commitment is the lowering target `qir-enc-4` under the `R11'` simulation obligation.
+- The only shared commitment is the declared lowering target (`qir-enc-4` or `qir-enc-5`, selected explicitly by `--target`) under the `R11'` simulation obligation.
 - A Rust or Python oracle is not a QnLang generation.
 
 ### 1.3 Bootstrap boundary and deferred work
@@ -297,6 +297,8 @@ block            := "{" { stmt } [ "->" expr ] "}" ;
 
 No production introduces an implicit value, a pointer, a floating literal, an unbounded repetition, a Unicode multiplication dot, `===`, or a bare `/`. `=` is admitted **only** in `binary`; declarations use `:`. `Q(conjecture)` / `Q(falsify)` / `Q(experiment)` are proof-shaped declarations; they emit receipts under §6 and never change a value without an explicit follow-on binding.
 
+**Revision record (v0.1.0-draft.7, Axiom 13/14 — implementation synchronization).** This additive record aligns the specification with the verified compiler receipts `T86`–`T98` and the current Stage-1 seed; every prior record and table is preserved verbatim. §1.2/§6.1/§7.1 now state the explicit `--target qir-enc-4 | qir-enc-5` lowering surface instead of `qir-enc-4`-only wording. §5.1 records the structural `QType` representation (`T97`); §6.2 records the DCC registry/gate refinements (`T94`/`T96`/`T98`); §7.1 records the implemented `Q(3:cmp)`, `Q(4:zoom_cmp)`, `Q(variant)` constructor and `Q(match)` rows (`T86`–`T89`); §7.2 records the Stage-1 baseline and the `T99` revert post-mortem. No new glossary slug or term include is introduced, no `src/` or `docs/qnir*` change is made, and QnLang remains `[PENDING]`.
+
 **Revision record (v0.1.0-draft.6, Axiom 13/14 — additive array reads and linear update).** `Q(arr_len)`, `Q(arr_get)`, and `Q(arr_set)` are added as source built-ins, with no change to `Q(store)`, `Q(fold)`, `Q(load)`, `Q(batch)`, `Q(drop)`, `Q(arr_new)`, tuple `.0`/`.1`, `=`, or `Q(2:split)`. `Q(arr_len)`/`Q(arr_get)` are immutable borrows; `Q(arr_set)` linearly consumes its input array and returns a fresh version. The mappings are aligned to `docs/qnir_containers.md` §7.3–§7.5: `ARR_LEN=18`, `ARR_GET=19`, `ARR_SET=20`, `4 U`, `8 U`, `10 U`. No `Q(arr_batch)`, no byte/string literal sugar, no new glossary slug or term include, no `src/` or `docs/qnir*` change, and QnLang remains `[PENDING]`.
 
 ---
@@ -306,6 +308,8 @@ No production introduces an implicit value, a pointer, a floating literal, an un
 ### 5.1 Type system and `Q(variant)`
 
 A QnLang type is a declared tuple `(domain, tag, bound, unit?, liveness)`; inference is absent. `Q(variant)` declares a closed sum, `Q(match)` eliminates it with exhaustive branches, and `Q(type)` names a structural type. A variant value carries its constructor tag and payload canonical bytes. Token-state transitions are explicit in source. The five-level `C|E|H|N|U` lattice is carried as a declared type attribute.
+
+**[v0.1.0-draft.7] Structural typing (`T97`).** The compiler's type environment is a structural `QType` (`src/qnlangc/src/qtype.rs`), not raw strings: `QType::parse` is total (`Unknown` on unrecognized syntax), alias resolution chases `Q(type)` names with a visited-set cycle guard that terminates deterministically and fails closed (an unresolved cycle stays an `Alias` with no bound), and a `Contract` suffix (`T![...]`) preserves its legacy non-scalar/`None` reading. No inference is introduced; the declared tuple remains authoritative.
 
 ### 5.2 Explicit built-in signatures
 
@@ -375,7 +379,7 @@ All built-ins used by §4 or §6 have exactly one declared signature:
 
 ### 6.1 Compiler principle
 
-`qnlangc` admits no concession: every bound, unit, domain, and lifetime is declared. It lowers CAE-AST to `Qexpr` and then to `qir-enc-4`; it never invents a default and never silently drops a receipt. Diagnostic totality is the `R12'` obligation: every rejected program receives both a machine tuple and a human summary. Immutable scalars are copyable; governed containers are linear across `Q(store)` / `Q(batch)` / `Q(drop)`; SSA names are never rebound (`E_NAMESPACE_COLLISION`, enforced ahead of the 14 gates).
+`qnlangc` admits no concession: every bound, unit, domain, and lifetime is declared. It lowers CAE-AST to `Qexpr` and then to the explicitly selected target `qir-enc-4` or `qir-enc-5`; it never invents a default and never silently drops a receipt. Diagnostic totality is the `R12'` obligation: every rejected program receives both a machine tuple and a human summary. Immutable scalars are copyable; governed containers are linear across `Q(store)` / `Q(batch)` / `Q(drop)`; SSA names are never rebound (`E_NAMESPACE_COLLISION`, enforced ahead of the 14 gates).
 
 ### 6.2 Fourteen semantic gates
 
@@ -399,6 +403,8 @@ All built-ins used by §4 or §6 have exactly one declared signature:
 Plus the standing invariant `E_NAMESPACE_COLLISION`: SSA names are never rebound. A program passing all gates is *admissible*, not proven.
 
 **Bootstrap-profile gate refinements (v0.1.0-draft.4).** Under `--target qir-enc-5`, gate 2 (`E_BOUND_OVERFLOW`) rejects a bitwise operand outside `0..2^w-1` and a `Q(hash)` byte bound outside `1..=65536`; gate 14 (`E_SMAX_OR_BUDGET`) rejects `s >= w` on `Q(bshl)`/`Q(bshr)` and applies the SCC-additive structural count `Σ_i |SCC_i|·(trip+1)^|BE_i| <= 4096` to declared `trip(K)` loops. Under `--target qir-enc-4` the same constructs are rejected as target mismatches; no target is ever inferred from source.
+
+**DCC-profile gate refinements (v0.1.0-draft.7; `T94`/`T96`/`T98`).** The `Q(dcc)` header is closed over the registry of `docs/dcc_profile.md` §3: `d`, `dc`, `dcc0`..`dcc4` are the baseline aliases; `dcc_pure_1` and `dcc_strict_1` are the tight profiles; an unregistered identifier is gate 10 `E_GROUNDING_VIOLATION`. Under a `may_emit = false` profile, `emit`, `Q(halt_with)`, and `![may_emit(...)]` are gate 13 `E_UNDECLARED_TERMINAL_STATUS`. Gate 14 uses the profile's `S_max` (`4096` or `1024`) for `![budget(W U)]`, `trip(K)`, and the declared trip product `∏(trip_i+1)`; it also rejects a longest `OP_CALL` chain above `c_max` or a callee parameter count above `f_max` (the callee count is never a depth bound). Lowering rejects a target encoding above the profile's `enc_max` with `E_TARGET_MISMATCH`. `Q(use)` imports attenuate by the meet `P_eff = P_inner ⊓ P_ctx`; an unclosed meet fails closed (`E_GROUNDING_VIOLATION`) and never escalates to the baseline `d` (see `docs/dcc_profile.md` §3.1/§4).
 
 ### 6.3 Dual-channel diagnostics
 
@@ -547,7 +553,7 @@ The {% include term.html id="terminal-exactness" text="Terminal Exactness" %} ru
 
 **Closed Rung-0 `R11'` Lowering Table [v0.1.0-draft.4; additive bootstrap rows].** Each row is the one declared mapping for its construct; nothing below is resolved by convention or implementation accident. Stage 0B emits a single entry block (block 0): bounded structured control is flattened into that block with explicit declared ceilings, and the fallback block id of a load is carried as an operand witness. Multi-block CFG synthesis remains a Step-6.3 obligation and is not improvised here. Charges are `qir-prof-ext-calls-1` (§8.4): `gateway = 20 U`; core `4 U`; `ARR_NEW`/`TBL_NEW`/`ARR_LEN`/`*_ROOT` `4 U`; `ARR_GET`/`TBL_GET`/`TBL_AT` `8 U`; `ARR_SET`/`TBL_SET` `10 U`; `*_BATCH` `16 U`; `OP_CALL = 4 + 2·argc`; `OP_RET = 4 + 2·retc`. `B_hat` of a declaration is `gateway + Σ` site charges; at a call site the callee's **interior** bound is folded as one site-stable charge (§8.4), never its gateway twice. A `![budget(W U)]` on a top declaration is checked as `B_hat <= W`; one embedded in a `qtype` constrains only that container site. No budget is silently raised.
 
-| Source construct | Declared `qir-enc-4` lowering | Charge |
+| Source construct | Declared `qir-enc-4` / `qir-enc-5` lowering | Charge |
 |---|---|---|
 | `Q(k)`, `-Q(k)`, `Q(k)<unit(u)>` | `CONST` (tag 1) with `imm` = `INT_POS`/`INT_NEG` magnitude encoding and `bnd` from the declared qtype; the unit is erased into the bound, not an `EXT` payload | 4 U |
 | `qprim` into an anchor type | same `CONST`, with the anchor's declared `bnd` | 4 U |
@@ -593,15 +599,22 @@ Two §6.4 ambiguities are resolved here explicitly, not by inference:
 - **Namespace.** Imported symbols merge under `<alias>::<name>`; calls resolve as `lib_math::square`.
 - **Key-9 callee deduplication.** Functions in imported modules emit into `qir-enc-5` `callees` (key `9`) **once across all callers**; no duplicate callee record is emitted.
 
+**Implemented comparison and variant rows (v0.1.0-draft.7; `T86`–`T89`).** These are the verified lowerings now in `src/qnlangc/src/lower.rs`; they add no spec rule beyond the receipts:
+- `Q(3:cmp)(a,b)` and `Q(4:zoom_cmp)(a,b)` lower to a raw `OP_CMP` (tag 10) with `rng = [-1..1]`, `bnd = 1` and output `-1/0/1` (`4 U`), **not** boolean-folded; `Q(4:zoom_cmp)` compares under minimal-zoom normal form `N` (`T86` `t86-q3-cmp-lowering`, `T87` `t87-q4-zoom-cmp-lowering`).
+- `Q(variant)` constructors lower to `OP_TUPLE` (`k = 2`) `[CONST arm_idx, payload]`, `arm_idx` = 0-based declaration index: `A`/`A()` -> payload `CONST 0`; `A(e)` -> `e`; `A(e1..ek)` -> nested `OP_TUPLE k=k`; `V::Arm` disambiguates (`T88` `t88-variant-constructors`).
+- `Q(match)` dispatches on `FIELD tag` against the `Q(variant)` declaration index (not match order), requires every declared arm exactly once (unknown/duplicate/mixed-variant/missing arm -> `E_LOWERING_AMBIGUOUS`), and keeps the guarded `CMP`/`MUL`/`ADD` sum (`T89` `t89-qmatch-decl-tag-exhaustiveness`).
+
 ### 7.2 Self-bootstrap ladder
 
 | Stage | Input | Output | Status |
 |---|---|---|---|
 | **Stage 0** | Hand-authored Rung-0 source | `Qexpr` CAE-DAG + `qir-enc-4` stream | Specified; no implementation claimed. |
-| **Stage 1** | Rung-0 source describing the AST writer | Generator for `Q(array)` arena-AST and `Q(variant)` constructors | Future; respects `C_max = 8`. |
+| **Stage 1** | Rung-0 source describing the AST writer | Seed `lexer -> parser -> emit` in `src/qnlangc-stage1/` | **Implemented seed (current baseline)**: single-digit non-negative `Q(0)..Q(9)` envelope lowering under `qir-enc-5` (`283`/`291` bytes), with digest-pinned `types`/`cbor`/`lexer`/`parser`/`emit`. Generalization (multi-digit, `-Q(k)` negation, arithmetic envelopes) and Stage 2 remain open Alpha / post-Alpha work; QnLang stays `[PENDING]`. |
 | **Stage 2** | Stage-1 generator | Self-hosted `qnlangc` reproducing Stage-0 bytes | Future; requires Step-6.3 prerequisites. |
 
 The iterative compiler uses `Q(array)` as arena and `Q(variant)` as tagged union; recursion is a trip-bounded worklist under `C_max = 8`.
+
+**Stage-1 `T99` post-mortem (reverted).** A single-digit negation slice (`-Q(k)`, `k ∈ 1..9`) was attempted across `types -> lexer -> parser -> emit`: the lexer can tag a bare `-` distinctly from `->`, the parser can latch a sign bit, and `emit` can mask it off the digit. The end-to-end negative driver failed twice in the unrolled fold with `ARR_LEN` (tag 18) container-liveness `EXPRESSION_TOO_COMPLEX` at `pc=(0,404)`, and all changes were reverted under the 2-try STOP gate. No `-Q(k)` support is claimed; Stage-1 generalization remains open.
 
 ### 7.3 Step-6.3 / Bootstrap-Profile prerequisites
 
