@@ -4,7 +4,7 @@ Q(domain) Qm;
 Q(mode) L0;
 
 Q(use) types : "types.qnl" @ sha-256:be1e5d8919845ffdd5d3ab80576edb6a33df05855a1b8c5218ec7c6253865b0e;
-Q(use) cbor : "cbor.qnl" @ sha-256:52d7756d89764b1e2f4c32139f3370e9dd56ae8a7c99b945b3c7c835e4448efa;
+Q(use) cbor : "cbor.qnl" @ sha-256:67e02e4228d062926c353bbfb44af4798b42f27417cb46cfa72669770a34e766;
 
 Q(0) -> tag : u64;
 Q(5) -> payload : u64;

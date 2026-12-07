@@ -5,7 +5,7 @@ Q(mode) L0;
 
 
 Q(pattern) cbor_uint_head(v : u64) -> u64 ![may_emit(receipt)] {
-  Q(band)(v, Q(23)) -> r : u64;
+  Q(band)(v, Q(31)) -> r : u64;
   -> r
 }
 

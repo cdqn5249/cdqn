@@ -9,8 +9,8 @@ const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 const PIN_TYPES: &str = "be1e5d8919845ffdd5d3ab80576edb6a33df05855a1b8c5218ec7c6253865b0e";
 const PIN_LEXER: &str = "172b2f86e8bd846ec3814a0d8978c5a505fd6975ff3d8d057426f51ca5aadcc7";
 const PIN_PARSER: &str = "022b8434cf2ba12d67e38c789cdec5587c322bc15125c41810a6220110748032";
-const PIN_EMIT: &str = "89106f59cc6178710824297a7123030174e0d0adfbcc8fe32899bba8190c8ff4";
-const PIN_CBOR: &str = "52d7756d89764b1e2f4c32139f3370e9dd56ae8a7c99b945b3c7c835e4448efa";
+const PIN_EMIT: &str = "73c219722ed6ac867983628c131967834df52252d038d4917fb10b005d2cedbd";
+const PIN_CBOR: &str = "67e02e4228d062926c353bbfb44af4798b42f27417cb46cfa72669770a34e766";
 
 fn stage1(name: &str) -> PathBuf {
     PathBuf::from(ROOT).join("../qnlangc-stage1").join(name)
@@ -153,6 +153,69 @@ fn chunks_to_bytes(chunks: &[u64], len: usize) -> Vec<u8> {
     }
     bytes.truncate(len);
     bytes
+}
+
+/// The last integer scalar rendered as `out=` in the trace lines.
+fn last_trace_scalar(out: &str) -> Option<u64> {
+    let mut last = None;
+    for line in out.lines() {
+        if !line.starts_with("trace[") {
+            continue;
+        }
+        if let Some(pos) = line.find(" out=") {
+            let val = line[pos + 5..].split_whitespace().next().unwrap_or("");
+            if let Ok(n) = val.parse::<u64>() {
+                last = Some(n);
+            }
+        }
+    }
+    last
+}
+
+/// T106: compile a one-expression driver against the real Stage-1 `cbor.qnl`
+/// and return the final scalar it binds. The driver runs through `qnlangc`
+/// (modules + gates + lowering) and the Rust QnIR interpreter, so the value is
+/// the executed Stage-1 result, not a Rust re-implementation.
+fn run_cbor_probe(dir: &PathBuf, expr: &str, ty: &str) -> u64 {
+    let driver_src = format!(
+        "Q(dcc) d;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\nQ(use) cbor : \"cbor.qnl\" @ sha-256:{};\n{} -> t106_probe_value : {};\nemit receipt;\n",
+        PIN_CBOR, expr, ty
+    );
+    let driver = dir.join("cbor_probe.qnl");
+    std::fs::write(&driver, &driver_src).unwrap();
+    let p = modules::load_program(&driver).unwrap();
+    assert!(gates::check(&p, &driver_src).is_empty(), "probe gates: {expr}");
+    let ok = lower::lower_with_target(&p, &driver_src, "qir-enc-5");
+    assert!(
+        ok.ok,
+        "probe lowering {expr}: {:?}",
+        ok.diagnostics.iter().map(|d| &d.code).collect::<Vec<_>>()
+    );
+    let cbor = dir.join("cbor_probe.cbor");
+    std::fs::write(&cbor, ok.cbor.as_ref().unwrap()).unwrap();
+    let out = qnir_out(&cbor, 200000);
+    assert!(out.contains("outcome: SUCCESS"), "probe run {expr}: {out}");
+    last_trace_scalar(&out).unwrap_or_else(|| panic!("no scalar for {expr}: {out}"))
+}
+
+#[test]
+fn cbor_additional_info_mask_preserves_8_to_15() {
+    assert!(qnir_cmd().exists(), "qnir binary required");
+    let base = std::env::temp_dir().join(format!(
+        "qnlangc-stage1-cbor-mask-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).unwrap();
+    for f in ["types.qnl", "cbor.qnl"] {
+        std::fs::copy(stage1(f), base.join(f)).unwrap();
+    }
+    // T106: the old mask was Q(23) = 0b10111, which cleared bit 3 and mapped
+    // additional-info 8..15 onto 0..7 (and 4<<5|8 onto 128, not 136).
+    assert_eq!(run_cbor_probe(&base, "cbor::cbor_uint_head(Q(8))", "u64"), 8);
+    assert_eq!(run_cbor_probe(&base, "cbor::cbor_uint_head(Q(15))", "u64"), 15);
+    assert_eq!(run_cbor_probe(&base, "cbor::cbor_array_header(Q(8))", "u64"), 136);
+    let _ = std::fs::remove_dir_all(&base);
 }
 
 /// Ask the real `qnlangc --emit-qir` for the canonical envelope bytes.
