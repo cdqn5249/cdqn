@@ -1,5 +1,18 @@
-//! T94: the closed DCC profile registry and the monotonic attenuation meet
-//! `P_eff = P_inner ⊓ P_ctx` (candidate spec `docs/dcc_profile.md` §3-§4).
+//! T94/T107: the closed DCC profile registry and module-import attenuation.
+//!
+//! Two operations are deliberately kept distinct (candidate spec
+//! `docs/dcc_profile.md` §3-§4):
+//! - the **symmetric lattice meet** `⊓` over the closed four-state registry
+//!   `{baseline, pure-1, strict-1, pure-strict-1}` (`pure ⊓ strict =
+//!   pure-strict`), whose `may_emit` combines as `∧`; this is the closure
+//!   `canonical_ident` describes; and
+//! - the **asymmetric import attenuation** `P_eff = P_root ◁ P_lib`
+//!   implemented by [`attenuate`], where `may_emit` is inherited from the
+//!   importing root (an import never disables the root's emission) while
+//!   every ceiling and `enc_max` take the minimum. `◁` is not `⊓`: it is
+//!   non-commutative (`strict ◁ pure = strict` but `pure ◁ strict =
+//!   pure-strict`), and a meet outside the closed registry fails closed
+//!   rather than escalating to `d`.
 //!
 //! The registry is a *reading* of the candidate spec, not a promotion: the
 //! frozen QnIR corpus profile parameters are unchanged and every existing
@@ -153,10 +166,16 @@ pub fn set_profile(p: &mut Program, ident: &str) -> bool {
     false
 }
 
-/// Monotonic attenuation `P_eff = P_inner ⊓ P_ctx`: the inner profile keeps
-/// its emission capability (the importing root's `may_emit` is never disabled
-/// by an import), while every ceiling is the meet (minimum) and `enc_max` the
-/// minimum encoding rank.
+/// Asymmetric module-import attenuation `P_eff = P_root ◁ P_lib` (T107).
+///
+/// This is **not** the symmetric lattice meet `⊓`: `may_emit` is inherited
+/// from the importing root (`inner`), so a pure library import never disables
+/// the root's emission, while every ceiling is the minimum and `enc_max` the
+/// minimum encoding rank. The operator is non-commutative by design
+/// (`strict ◁ pure` keeps `may_emit = true`; `pure ◁ strict` does not). The
+/// resulting profile is resolved back to a registry member by
+/// [`canonical_ident`], which fails closed on combinations outside the closed
+/// four-state set.
 pub fn attenuate(inner: &DccProfile, ctx: &DccProfile) -> DccProfile {
     DccProfile {
         ident: inner.ident.clone(),

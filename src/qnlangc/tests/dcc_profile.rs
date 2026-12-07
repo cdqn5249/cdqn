@@ -526,3 +526,93 @@ fn pure_library_with_may_emit_rejects_cleanly() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// T107: imported library declarations are re-checked under the attenuated
+// effective profile `P_eff = P_root ◁ P_lib`, closing the Gate-13 cross-module
+// bypass: a library that passes its own pre-link check under `d` /
+// `dcc_strict_1` cannot lend emitting authority to a `dcc_pure_1` root.
+#[test]
+fn imported_declarations_are_checked_against_effective_profile() {
+    let base = std::env::temp_dir().join(format!("qnlangc-t107-gate13-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).unwrap();
+
+    let tag_pat = "Q(pattern) leaf(x : u64) -> u64 ![may_emit(receipt)] { -> x }";
+    let halt_pat =
+        "Q(pattern) leaf(x : u64) -> u64 ![may_emit(receipt)] { Q(halt_with)(receipt); -> x }";
+
+    // Rejected: the library is legal under its own profile, but not under P_eff.
+    for (i, (lib_dcc, pat, label)) in [
+        ("d", tag_pat, "may_emit tag"),
+        ("dcc_strict_1", tag_pat, "may_emit tag"),
+        ("d", halt_pat, "halt_with"),
+        ("dcc_strict_1", halt_pat, "halt_with"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let dir = base.join(format!("reject{}", i));
+        std::fs::create_dir_all(&dir).unwrap();
+        match use_case(&dir, "dcc_pure_1", lib_dcc, pat, "lib::leaf(Q(1)) -> r : u64;\n") {
+            Ok(_) => panic!("dcc_pure_1 ◁ {} must reject imported {}", lib_dcc, label),
+            Err(e) => assert_eq!(
+                e.code, "E_UNDECLARED_TERMINAL_STATUS",
+                "dcc_pure_1 ◁ {} ({}): {:?}",
+                lib_dcc, label, e.code
+            ),
+        }
+    }
+
+    // No QnIR envelope is emitted for the rejected import.
+    let dir = base.join("no_envelope");
+    std::fs::create_dir_all(&dir).unwrap();
+    let lib_src = format!(
+        "Q(dcc) d;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\n{}\n",
+        tag_pat
+    );
+    let (root, _src) = write_root(
+        &dir,
+        &lib_src,
+        &mini_headers("dcc_pure_1"),
+        "lib::leaf(Q(1)) -> r : u64;\n",
+    );
+    let exe = PathBuf::from(env!("CARGO_BIN_EXE_qnlangc"));
+    let cbor = dir.join("p.cbor");
+    let out = Command::new(&exe)
+        .arg("--emit-qir")
+        .arg(&root)
+        .arg("--target")
+        .arg("qir-enc-4")
+        .arg("-o")
+        .arg(&cbor)
+        .output()
+        .unwrap();
+    assert!(!out.status.success(), "CLI must reject the attenuated import");
+    assert!(!cbor.exists(), "no QnIR envelope may be emitted for a rejected import");
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(text.contains("E_UNDECLARED_TERMINAL_STATUS"), "CLI output: {text}");
+
+    // Accepted: may_emit authority is preserved for roots that own it.
+    for (i, (root_dcc, lib_dcc)) in [
+        ("d", "d"),
+        ("d", "dcc_strict_1"),
+        ("dcc_strict_1", "d"),
+        ("dcc_strict_1", "dcc_strict_1"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let dir = base.join(format!("accept{}", i));
+        std::fs::create_dir_all(&dir).unwrap();
+        match use_case(&dir, root_dcc, lib_dcc, tag_pat, "lib::leaf(Q(1)) -> r : u64;\n") {
+            Ok(_) => {}
+            Err(e) => panic!("{} ◁ {} must accept may_emit, got {:?}", root_dcc, lib_dcc, e.code),
+        }
+    }
+
+    let _ = std::fs::remove_dir_all(&base);
+}

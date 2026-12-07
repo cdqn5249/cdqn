@@ -90,6 +90,9 @@ fn load(path: &Path, ctx: &mut LoadCtx) -> Result<Program, Diag> {
     let mut imported: Vec<TopDecl> = Vec::new();
     let mut extra: Vec<Node> = Vec::new();
     let mut seen_aliases: HashSet<String> = HashSet::new();
+    // T107: imported libraries already gate-checked under their own profile,
+    // retained for the post-attenuation re-check under `P_eff = P_root ◁ P_lib`.
+    let mut recheck: Vec<(Program, String, Span)> = Vec::new();
     for (alias, relpath, digest, span) in uses {
         if !seen_aliases.insert(alias.clone()) {
             return Err(diag_span(
@@ -164,6 +167,7 @@ fn load(path: &Path, ctx: &mut LoadCtx) -> Result<Program, Diag> {
         if !gate_diags.is_empty() {
             return Err(gate_diags.into_iter().next().unwrap());
         }
+        recheck.push((lib.clone(), lib_src.clone(), span));
         ctx.loaded.insert(key, (alias.clone(), lib_prof.clone()));
         // Merge the imported arena under a fresh node-id offset so child
         // references remain valid in the combined program.
@@ -189,10 +193,11 @@ fn load(path: &Path, ctx: &mut LoadCtx) -> Result<Program, Diag> {
     // The baseline stays `d`; only a strict/pure attenuation rewrites it.
     if let Some(own) = own_ident {
         let own_prof = crate::dcc::for_ident(&own).unwrap_or_default();
-        if eff != own_prof {
+        let canon = if eff != own_prof {
             match crate::dcc::canonical_ident(&eff) {
                 Some(canon) => {
                     crate::dcc::set_profile(&mut prog, canon);
+                    Some(canon)
                 }
                 None => {
                     // Fail closed: an unclosed meet is a grounding violation,
@@ -204,6 +209,25 @@ fn load(path: &Path, ctx: &mut LoadCtx) -> Result<Program, Diag> {
                         &format!("{:?}", eff),
                         "extend the DCC registry in docs/dcc_profile.md",
                     ));
+                }
+            }
+        } else {
+            crate::dcc::canonical_ident(&eff)
+        };
+        // T107: the pre-link checks above ran under each library's own
+        // `Q(dcc)` profile. After attenuation the merged program is governed
+        // by `P_eff = P_root ◁ P_lib`, so every imported declaration must
+        // satisfy `P_eff` as well -- `![may_emit(...)]`, `emit`, `Q(halt_with)`
+        // (Gate 8/13) and the `S_max`/`C_max`/`F_max` ceilings (Gate 14).
+        // Re-checking the library against a rewritten header reuses the exact
+        // gate machinery the root is checked with; violations are static and
+        // never deferred to the QnIR gateway. For `d ◁ d` (e.g. `cbor.qnl`)
+        // this is the identity re-check and passes as before.
+        if let Some(canon) = canon {
+            for (mut lib, lib_src, _span) in recheck {
+                crate::dcc::set_profile(&mut lib, canon);
+                if let Some(d) = crate::gates::check(&lib, &lib_src).into_iter().next() {
+                    return Err(d);
                 }
             }
         }
