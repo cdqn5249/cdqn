@@ -2,8 +2,8 @@
 layout: default
 title: Qs — Quang Semantics (Constructive Relational Intent and Epistemic Grounding)
 description: Canonical specification of the constructive semantic base domain, multi-axial Clifford language frames, epistemic modal spectrum, human-agent intent contracts, and AI alignment under SIMEMP constraints.
-version: 1.3.2
-updated: 2026-11-19
+version: 1.3.3
+updated: 2026-12-07
 author: Christophe Duy Quang Nguyen
 license: Scaling Source License (SSL) 1.0
 license_file: LICENSE.md
@@ -67,6 +67,15 @@ Under **Axiom 13** this is a new versioned artifact; the v1.3.1 record and all p
 | Change | Section | Source | Type |
 |---|---|---|---|
 | **Grounding-class vocabulary sealed (`Q5`)**: §4.3's `SourceClass` field cites the sealed I / P / S vocabulary instead of the candidate vocabulary; the invariant stays `State: CANDIDATE` | §4.3 | `Q5` — [`docs/logs/qnir/qo17-part1-layer0-calibration.md`]({{ '/logs/qnir/qo17-part1-layer0-calibration.html' | relative_url }}) | cross-file coherence |
+
+## Revision Record (v1.3.3)
+
+Under **Axiom 13** this is a new versioned artifact; the v1.3.2 record and all prior tables and records are preserved verbatim. This amendment resolves the verified open DeepReview v0.6 findings of this specification against `docs/simemp.md` v1.4.2, `docs/boc.md` v0.4.3, and `docs/qnPrimitive.md` v1.4.2: §6 replaces the retired scalar `argmax(SIMEMP Compliance)` selection and scalar-threshold tie-break with the two-stage BOC policy (`C_valid` Tier-1 admission, `LexKey` minimization, `docs/boc.md` §6 adjudication); §2.3 replaces the legacy zero-cost `Q(reuse)` claim with the Two-Axis Consequentiality Predicate of `docs/qnPrimitive.md` §1.15/§5.9 and a non-zero net lookup ledger charge (`W_net > 0`). No new term includes are introduced.
+
+| Change | Section | Source | Type |
+|---|---|---|---|
+| **Two-stage BOC selection**: `C_valid` Tier-1 admission then `LexKey` minimization replaces the scalar compliance maximization and threshold tie-break | §6 | `AiReviewQnIRv0.6_DeepReview.md` Section II.4 item 5; `docs/simemp.md` §7 v1.4.2; `docs/boc.md` v0.4.3 | alignment |
+| **`Q(reuse)` two-axis admission + non-zero ledger**: replace "zero redundant bit allocation" with the declared work/latency predicate and `W_net > 0` | §2.3 | `AiReviewQnIRv0.6_DeepReview.md` Section II.4 item 5; `docs/qnPrimitive.md` §1.15/§5.9 v1.4.2 | alignment |
 
 ## Review Integration Record (v1.3.0)
 
@@ -186,7 +195,7 @@ At Layer 2, $\mathrm{Qs}$ establishes atomic relational transformations:
 ### 2.3. Layer 3 — Symbolic Composition Graphs (Complexity Degree 2)
 At Layer 3, $\mathrm{Qs}$ structures compound propositions, dialogues, and multi-agent interaction histories as **Content-Addressed Expression DAGs ([`docs/qexpr.md`]({{ '/qexpr.html' | relative_url }}))**:
 * Identical semantic sub-trees and legal clauses share immutable cryptographic hashes via {% include term.html id="cae-dag" %} hash-consing.
-* Incurs zero redundant bit allocation across the Memory Wall via {% include term.html id="q-reuse" text="Q(reuse)" %}.
+* Shares immutable sub-trees across the Memory Wall via {% include term.html id="q-reuse" text="Q(reuse)" %}; the optimization is admitted only under the Two-Axis Consequentiality Predicate of `docs/qnPrimitive.md` §1.15/§5.9 (declared advantage on the work and latency axes against the touched tier, margins `κ_dcc`/`κ_t`, slacks `ε_U`/`ε_t`), and its net ledger charge is non-zero (`W_net > 0`) after the lookup cost is posted.
 
 ### 2.4. CD 3+ Composition Depth — Epistemic Modality and Social Systems
 Above the Layer 3 execution ceiling, $\mathrm{Qs}$ accumulates Complexity Degree 3+ composition depth — emergent social capability, not additional execution layers:
@@ -442,7 +451,7 @@ $\mathrm{Qs}$ is completely paradigm-agnostic: it does not reject generative AI 
                                       ▼
                       ┌───────────────────────────────┐
                       │ BOC SELECTION (simemp.md §7)  │
-                      │ ArgMax( SIMEMP Compliance )   │
+                      │ BOC: C_valid, min LexKey      │
                       └───────────────┬───────────────┘
                                       │
                                       ▼
@@ -458,11 +467,13 @@ $\mathrm{Qs}$ is completely paradigm-agnostic: it does not reject generative AI 
 
 1. **Agnostic Generation:** An AI model (e.g., an LLM or multi-agent swarm) parses messy natural human speech and proposes a candidate semantic graph. Under **Axiom 14**, this graph is tagged as `State: CANDIDATE`; and as a parser-derived artifact it is admitted **typed no higher than `MODAL_HYPOTHESIS`** (§4.4). A failure at the parse boundary itself — ambiguity, modality conflict, or schema violation — emits a typed receipt (§6.2) rather than an untyped rejection.
 2. **Deterministic Measurement:** The candidate is translated into a Content-Addressed Expression DAG ([`Qexpr`]({{ '/qexpr.html' | relative_url }})) and audited against the declared Intent Contract, checking depth ceilings, metric budgets, and geometric consistency.
-3. **Selection via BOC Policy:** The candidate that maximizes compliance with SIMEMP constraints is selected under the {% include term.html id="boc-policy" %}:
+3. **Selection via BOC Policy:** The candidate set is first filtered by Tier-1 admission and then ordered lexicographically under the {% include term.html id="boc-policy" %}:
 
-$$\text{Selection} = \arg\max_{c \in \{C_1, \dots, C_n\}} \left( \text{SIMEMP Compliance}(c) \right)$$
+$$C_{\text{valid}} = \{\, c \in \{C_1, \dots, C_n\} \mid I_{Id}(c) \wedge I_{Met}(c) \wedge I_{Sec}(c) = 1 \,\}, \qquad \text{Selection} = \arg\min_{c \in C_{\text{valid}}} \text{LexKey}(c)$$
 
-If the argmax is **degenerate** — multiple non-isomorphic candidate DAGs fit the prompt within the BOC compliance threshold — the pipeline does not silently seal an arbitrary winner. It emits `RECEIPT_INTENT_PARSE_AMBIGUOUS` (§6.2), surfaces the ambiguity to the principal, and defers to the §6.1 handshake before any sealing decision. This is the intent-level analogue of the numeric indeterminacy discipline of [`docs/qm.md`]({{ '/qm.html' | relative_url }}): an unresolved tie is a measured outcome, not a hidden coin flip.
+with `LexKey(c) = ( ImplicitDeps(c), perm_π(ΔW_worst(c), M_coupling(c), P_gap(c)) )` (`docs/simemp.md` §7; `docs/boc.md` §7). A candidate failing any Tier-1 predicate is discarded with `REJECTION_BY_GATEWAY` and never ranked; `ImplicitDeps = 0` is fixed in first position at a sealed gateway.
+
+If the lexicographic comparison is **degenerate** — a tie between non-isomorphic candidate DAGs with equal keys and unresolved three-valued evidence (`PASS`/`FAIL`/`UNRESOLVED`) — the pipeline does not silently seal an arbitrary winner. It is adjudicated under `docs/boc.md` §6 (comparison semantics and `INCONCLUSIVE`), emits `RECEIPT_INTENT_PARSE_AMBIGUOUS` (§6.2) where the ambiguity is at the parser boundary, surfaces the ambiguity to the principal, and defers to the §6.1 handshake before any sealing decision. This is the intent-level analogue of the numeric indeterminacy discipline of [`docs/qm.md`]({{ '/qm.html' | relative_url }}): an unresolved tie is a measured outcome, not a hidden coin flip.
 
 4. **Sealing via {% include term.html id="qn-rsi" text="Q(rsi)" %}:** The selected candidate is sealed into `State: SEALED` as successor artifact $S_{k+1}$, advancing the monotonic causal index along the {% include term.html id="causal-arrow" %}. For parser-derived candidates carrying a `DCC_INTENT_CONTRACT_v1`, sealing additionally requires that the §6.1 handshake has returned a principal co-signature; without it, the candidate remains `MODAL_HYPOTHESIS` and is never sealed. Sub-optimal candidates emit negative receipts, ensuring the system never repeats failed paths.
 

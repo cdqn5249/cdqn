@@ -2,8 +2,8 @@
 layout: default
 title: Qbio — Quang Biology (Biosemiotics, Metabolic Homeostasis, and Active Inference)
 description: Canonical domain specification for Qbio, formalizing the categorical coupling of chemistry and semantics, genetic code translation, Markov blankets, and active inference under SIMEMP constraints.
-version: 1.0.2
-updated: 2026-10-19
+version: 1.0.3
+updated: 2026-12-07
 author: Christophe Duy Quang Nguyen
 license: Scaling Source License (SSL) 1.0
 license_file: LICENSE.md
@@ -50,6 +50,18 @@ terms_used:
 | **Status** | Candidate Domain Specification — Category D ({% include term.html id="complexity-degree" text="Complexity Degree 3" %}) |
 
 ---
+
+## Revision Record (v1.0.3)
+
+Under **Axiom 13** this is a new versioned artifact; all prior content and records are preserved verbatim. This amendment resolves the verified open DeepReview v0.6 findings against `docs/simemp.md` v1.4.2, `docs/boc.md` v0.4.3, and `docs/qnPrimitive.md` v1.4.2: §3.1 replaces scalar SIMEMP-compliance maximization with the two-stage BOC policy (`C_valid` then `LexKey` minimization); §6.2 aligns `Q(reuse)`/`Q(bypass)` with `docs/qnPrimitive.md` §1.15–§1.16/§5.9; §4.2/§7.2 bind the metabolic receipts to sealed Axiom-6 terminal statuses; §4.1 declares `Q(atp)`'s work quantum as profile-declared exact data rather than an approximation; the §4 anchor table closes the truncated `Q(blanket)`/`Q(autocat)` cells; and §4.1 demarcates Rung-0 from deferred Rung-1+ variational structures. The sealed twelve-status registry is `docs/abstractionLayers.md` §3.6. No new term includes are introduced.
+
+| Change | Section | Source | Type |
+|---|---|---|---|
+| **Two-stage BOC** replaces scalar compliance maximization | §3.1 | `AiReviewQnIRv0.6_DeepReview.md` Section II.4 item 5; `docs/simemp.md` §7; `docs/boc.md` v0.4.3 | alignment |
+| **`Q(reuse)`/`Q(bypass)` aligned** with §1.15–§1.16/§5.9 | §6.2 | `docs/qnPrimitive.md` v1.4.2 | alignment |
+| **Receipts → sealed statuses**: starvation `REJECTION_BY_GATEWAY`, homeostatic collapse `EXPRESSION_TOO_COMPLEX`, metabolic exhaustion `BUDGET_EXHAUSTED` | §4.2, §7.2 | `docs/abstractionLayers.md` §3.6 | alignment |
+| **`Q(atp)` exact bound** (no `≈ 20 U`) + table paren fixes | §4, §4.1 | `AiReviewQnIRv0.6_DeepReview.md` | clarification |
+| **Rung-0 demarcation** (`Q(blanket)`, `metabolic_cap` active; variational Rung-1+ deferred) | §4.1 | `AiReviewQnIRv0.6_DeepReview.md` | clarification |
 
 ## Normative References
 
@@ -159,16 +171,16 @@ $\mathrm{Qbio}$ grounds living systems in five universal {% include term.html id
  │ Q(codon) │ DCC_ANCHOR_GENETIC_CODE_v1  │ Discrete Universal Genetic Code:   │
  │          │ (Codon-to-Peptide Mapping)  │ Exact 64-triplet to 20-amino map.  │
  ├──────────┼─────────────────────────────┼────────────────────────────────────┤
- │ Q(blanket│ DCC_ANCHOR_MARKOV_BLANKET_v1│ Topological Boundary Isolation:    │
+ │Q(blanket)│ DCC_ANCHOR_MARKOV_BLANKET_v1│ Topological Boundary Isolation:    │
  │          │ (Membrane Containment)      │ H(S_int | S_blanket, S_ext) = 0.   │
  ├──────────┼─────────────────────────────┼────────────────────────────────────┤
  │ Q(atp)   │ DCC_ANCHOR_METABOLIC_ATP_v1 │ Cellular Energy Currency:          │
- │          │ (Hydrolysis Work Quantum)   │ ΔG_ATP ≈ 20 U per reaction event.  │
+ │          │ (Hydrolysis Work Quantum)   │ ΔG_ATP = declared exact bound.     │
  ├──────────┼─────────────────────────────┼────────────────────────────────────┤
  │ Q(homeo) │ DCC_ANCHOR_HOMEOSTASIS_v1   │ Active Inference & Free Energy:    │
  │          │ (Variational Free Energy)   │ Internal entropy bounded: S ≤ S_max│
  ├──────────┼─────────────────────────────┼────────────────────────────────────┤
- │ Q(autocat│ DCC_ANCHOR_AUTOCATALYTIC_v1 │ Autocatalytic Network Closure:     │
+ │Q(autocat)│ DCC_ANCHOR_AUTOCATALYTIC_v1 │ Autocatalytic Network Closure:     │
  │          │ (Self-Sustaining Cycles)    │ Closed catalytic loops in Qchem.   │
  └──────────┴─────────────────────────────┴────────────────────────────────────┘
 </pre>
@@ -176,14 +188,16 @@ $\mathrm{Qbio}$ grounds living systems in five universal {% include term.html id
 ### 4.1. Universal Biological Anchors and Capability Contracts
 - **`Q(codon)` (The Genetic Code Anchor):** Enforces the universal translation mapping between nucleotide sequences and peptide synthesis without unmetered amino acid drift.
 - **`Q(blanket)` (The Markov Blanket Anchor):** Formalizes cellular membranes as topological boundaries ensuring statistical and causal insulation between internal physiology and external noise.
-- **`Q(atp)` (The Metabolic Work Quantum):** Calibrates ATP hydrolysis to the {% include term.html id="compute-unit-u" text="Abstract Compute Unit U" %}: $\Delta G_{\mathrm{ATP}} \approx 20 \, U$, grounding metabolic work directly into Landauer limits ($W \ge k_B T \ln 2$).
+- **`Q(atp)` (The Metabolic Work Quantum):** Calibrates ATP hydrolysis to the {% include term.html id="compute-unit-u" text="Abstract Compute Unit U" %} by a **finite exact bound declared by the active DCC profile** (`ΔG_ATP` is profile data, never an approximation), grounding metabolic work directly into Landauer limits ($W \ge k_B T \ln 2$).
 - **`Q(homeo)` (The Homeostasis Anchor):** Enforces hard ceilings on internal operational entropy, preventing metabolic collapse.
 - **`Q(autocat)` (The Autocatalytic Closure Anchor):** Enforces self-sustaining reaction loops where metabolic enzymes catalyze their own production.
+
+**Rung-0 demarcation [v1.0.3].** At Rung 0, `Qbio` actively checks the `Q(blanket)` boundary declaration and the `metabolic_cap(...)` envelope; the variational free-energy structures of §4 (`Q(homeo)`, entropy ceilings) are Rung-1+ design targets, deferred and not executed.
 
 ### 4.2. Biological Inconsistency Cascade and Metabolic Halting
 If a biological simulation or genetic algorithm proposes a non-viable organism:
 1. **Immediate Inconsistency Cascade:** The homeostasis or ATP anchor destabilizes ($\chi \lt \Theta_\chi$), threatening systemic physiological collapse.
-2. **Gateway Interception:** The {% include term.html id="simemp-gateway" %} halts execution deterministically, emitting `RECEIPT_METABOLIC_STARVATION` or `RECEIPT_HOMEOSTATIC_COLLAPSE`.
+2. **Gateway Interception:** The {% include term.html id="simemp-gateway" %} halts execution deterministically, emitting `RECEIPT_METABOLIC_STARVATION` (sealed Axiom-6 terminal `REJECTION_BY_GATEWAY`) or `RECEIPT_HOMEOSTATIC_COLLAPSE` (sealed Axiom-6 terminal `EXPRESSION_TOO_COMPLEX`; `docs/abstractionLayers.md` §3.6).
 3. **Organism Death as Clean Halting:** Under **Axiom 6** (Totality by Budget), biological death is modeled as an explicit, bounded terminal receipt, preventing unmetered necrotic execution loops.
 
 ---
@@ -215,8 +229,8 @@ Each enzyme acts as an execution contract requiring an explicit co-factor and an
 
 ### 6.2. Autocatalytic Sets and Category B Optimization
 Complex metabolic networks form closed autocatalytic sets (Gánti Chemoton model):
-- In $\mathrm{Qbio}$, recurring metabolic cycles leverage {% include term.html id="q-reuse" %}, retrieving cached intermediate enzyme hashes rather than reallocating memory bits across the Memory Wall.
-- Allosteric regulation operates via {% include term.html id="q-bypass" %}: feedback inhibition short-circuits redundant metabolic synthesis in $\mathcal{O}(1)$ dispatch time once concentration thresholds are satisfied.
+- In $\mathrm{Qbio}$, recurring metabolic cycles leverage {% include term.html id="q-reuse" %}, retrieving cached intermediate enzyme hashes rather than reallocating memory bits across the Memory Wall; the reuse is admitted only under the Two-Axis Consequentiality Predicate of `docs/qnPrimitive.md` §1.15/§5.9, with non-zero net ledger charge (`W_net > 0`) after the lookup cost is posted.
+- Allosteric regulation operates via {% include term.html id="q-bypass" %}: feedback inhibition short-circuits redundant metabolic synthesis in $\mathcal{O}(1)$ dispatch time once concentration thresholds are satisfied; `Q(bypass)` is governed by `OP_BYPASS`'s algebraic identity preconditions (`docs/qnPrimitive.md` §1.16), not by a memory-tier lookup.
 
 ---
 
@@ -231,7 +245,7 @@ Biological agency (chemotaxis, immune defense, cellular differentiation) is gove
 Under the **{% include term.html id="non-rogue-invariant" %}**:
 1. No biological agent or synthetic cellular automaton can achieve unmetered runaway growth.
 2. Every cellular division and signaling step burns an explicit work quota in units of $U$ via {% include term.html id="metric-exhaustion" %}.
-3. When local ATP or nutrient budgets reach zero, the agent physically halts, emitting an immutable termination receipt (`RECEIPT_METABOLIC_EXHAUSTION`).
+3. When local ATP or nutrient budgets reach zero, the agent physically halts, emitting an immutable termination receipt (`RECEIPT_METABOLIC_EXHAUSTION`; sealed Axiom-6 terminal `BUDGET_EXHAUSTED`).
 
 ---
 
@@ -265,7 +279,7 @@ $$\text{Given } S_{\mathrm{obs}} \implies \text{Find } \big\langle S_0, \, \math
 
 1. **Receipt Ingestion:** Sequenced modern DNA is ingested via verified laboratory sensor receipts (`MODAL_EMPIRICAL`, $G = 1.0$).
 2. **Candidate Hypothesis Generation:** Stochastic mutation models propose ancestral genomes ($A_1 \dots A_n$).
-3. **BOC Abductive Resolution:** The {% include term.html id="boc-policy" text="BOC Policy" %} selects the phylogenetic tree that maximizes SIMEMP compliance, selecting the evolutionary trajectory that minimizes parsimony mutations and thermodynamic dissipation.
+3. **BOC Abductive Resolution:** The {% include term.html id="boc-policy" text="BOC Policy" %} first applies Tier-1 admission (`C_valid`: `I_Id ∧ I_Met ∧ I_Sec`) and then minimizes the declared lexicographic key `LexKey(A) = ( ImplicitDeps(A), perm_π(ΔW_worst(A), M_coupling(A), P_gap(A)) )` (`docs/simemp.md` §7; `docs/boc.md` §7), selecting the evolutionary trajectory that minimizes parsimony mutations and thermodynamic dissipation as expressed through those declared metrics. Ties are adjudicated under `docs/boc.md` §6, never by a scalar compliance score.
 4. **Lineage Sealing:** The reconstructed ancestral node is sealed as an emergent `Q(pattern)` in the evolutionary tree.
 
 ---

@@ -2,8 +2,8 @@
 layout: default
 title: Qlog — Quang Logics (Constructive Type Theory, Pattern Verification, and Epistemic Deduction)
 description: Canonical Qlog specification — constructive type theory, inferential modes, and pattern verification
-version: 1.2.0
-updated: 2026-10-30
+version: 1.2.1
+updated: 2026-12-07
 author: Christophe Duy Quang Nguyen
 license: Scaling Source License (SSL) 1.0
 license_file: LICENSE.md
@@ -75,6 +75,16 @@ The following documents establish the physical, structural, and legal constraint
 
 ---
 
+## Revision Record (v1.2.1)
+
+Under **Axiom 13** this is a new versioned artifact; the v1.2.0 record and all prior records are preserved verbatim. This amendment resolves the verified open DeepReview v0.6 findings against `docs/simemp.md` v1.4.2, `docs/boc.md` v0.4.3, and `docs/qnPrimitive.md` v1.4.2: §2.1 maps the informal `SUCCESS_EXACT` label to the sealed Axiom-6 `SUCCESS`; §4.3 maps the bare `REJECTED` terminal to the sealed `REJECTION_BY_GATEWAY`; and §7.2 replaces the retired scalar `argmax(SIMEMP Compliance)` with the two-stage BOC policy (`C_valid` Tier-1 admission then `LexKey` minimization). The sealed twelve-status registry is `docs/abstractionLayers.md` §3.6. No new term includes are introduced.
+
+| Change | Section | Source | Type |
+|---|---|---|---|
+| **`SUCCESS_EXACT` → `SUCCESS`**: informal exactness label mapped to the sealed Axiom-6 terminal status | §2.1 | `AiReviewQnIRv0.6_DeepReview.md` Section II.4 item 5; `docs/abstractionLayers.md` §3.6 | alignment |
+| **`REJECTED` → `REJECTION_BY_GATEWAY`**: bare terminal mapped to the sealed status | §4.3 | same | alignment |
+| **Two-stage BOC**: `C_valid` + `LexKey` minimization replaces scalar compliance argmax | §7.2 | `docs/simemp.md` §7; `docs/boc.md` v0.4.3 | alignment |
+
 ## Review Integration Record (v1.2.0)
 
 Source: [`docs/AiReviews/AiReviewQnIRv0.2.md`](https://github.com/cdqn5249/cdqn/blob/main/docs/AiReviews/AiReviewQnIRv0.2.md) — verbatim transcript and artifact of record of the Loop-2 adversarial review by Kimi K3.1-Pro (October 27th, 2026) of the QnIR v0.2 candidate draft v0.2.2 — as integrated upstream by the two committed anchors this file mirrors: the constitutional two-axis Layer-0 Hardware Telemetry Envelope of `docs/simemp.md` v1.3.0 (per-tier worst-case lookup bound table `τ_t`, consequentiality constraint, DCC telemetry schema) and the operational two-axis admission predicate of `docs/qnPrimitive.md` v1.4.0 (§1.15 term provenance, §5.9 margin governance and Admission Ledger). Both upstream records flag this file's §5.2 predicate mirror and §6 Memory Wall Latency Harvester coupling (declared stall-window workloads, deterministic prefetch, overlap credit against `τ_t` tiers) as deferred cross-file dependencies, discharged here. Qlog makes no new policy adjudication of its own: the advantage-margin range `[1, 64]` and the recommended preset (`κ_dcc = 2`, `κ_t = 4`) were BOC-adjudicated at `docs/qnPrimitive.md` §5.9 and are inherited unchanged. Under **Axiom 13**, this file is a new versioned artifact; no prior content is mutated in place; the withdrawn v1.1.1-era wording is preserved verbatim in this record. New constructions introduced below are tagged **[v1.2.0 — CANDIDATE]** pending BOC sealing; editorial corrections are applied directly and recorded here.
@@ -132,7 +142,7 @@ A {% include term.html id="q-patterns" text="Q(pattern)" %} is an invariant, rep
 
 $$\mathcal{P}: \mathcal{H}(S_0) \xrightarrow{\quad \mathcal{M}_{\mathrm{contract}} \quad} \mathcal{H}(S_1)$$
 
-Quang Patterns capture structural, algebraic, and physical causality. They are intent-neutral and evaluate identically across all nodes, whether resolving to `SUCCESS_EXACT` ({% include term.html id="terminal-exactness" %}) or an invariant terminal fault (e.g., `RECEIPT_DIVISION_BY_ZERO_REJECTED`).
+Quang Patterns capture structural, algebraic, and physical causality. They are intent-neutral and evaluate identically across all nodes, whether resolving to `SUCCESS` ({% include term.html id="terminal-exactness" %}; the earlier `SUCCESS_EXACT` label is an informal exactness description, not a sealed Axiom-6 terminal status) or an invariant terminal fault (e.g., `RECEIPT_DIVISION_BY_ZERO_REJECTED`, which surfaces as `REJECTION_BY_GATEWAY` or `EXPRESSION_TOO_COMPLEX`).
 
 ### 2.2. Quang Workflows (Q(workflows))
 A {% include term.html id="q-workflows" text="Q(workflow)" %} is a goal-directed, composite causal directed acyclic graph assembling multiple `Q(patterns)` under an explicit {% include term.html id="intent-contract" %} and finite metric budget allocation ($W_{\mathrm{budget}}$). It represents an end-to-end navigational route across the computational landscape, executing human or delegated intent.
@@ -243,7 +253,7 @@ Under **Axiom 11** and **Axiom 14**, any emergent logical mode $M_{\mathrm{new}}
 1. **Explicit DCC Contract:** Wrapped in an explicit profile contract (`DCC_LOGIC_MODE_<ID>_vN`).
 2. **Deterministic Reduction:** Operates over `Qexpr` CAE-DAGs with zero floating-point semantics.
 3. **Finite Landauer Dissipation Ceiling:** Bounded by an explicit work allocation: $W(M_{\mathrm{new}}) \le W_{\mathrm{budget}}$ in units of $U$.
-4. **Receipt-Emitting Totality:** Terminates unconditionally in a declared terminal receipt (`SUCCESS`, `INCONCLUSIVE`, `BUDGET_EXHAUSTED`, or `REJECTED`).
+4. **Receipt-Emitting Totality:** Terminates unconditionally in a declared terminal receipt (`SUCCESS`, `INCONCLUSIVE`, `BUDGET_EXHAUSTED`, or `REJECTION_BY_GATEWAY`; the earlier bare `REJECTED` label is not a sealed Axiom-6 status).
 
 ---
 
@@ -341,9 +351,11 @@ $$\text{Given } S_{\mathrm{obs}} \implies \text{Find } \big\langle S_0, \, \math
 
 1. **Empirical Receipt Ingestion:** Observed physical telemetry is anchored via verified sensor receipts (`MODAL_EMPIRICAL`, $G = 1.0$).
 2. **Candidate Hypothesis Generation:** Stochastic modules propose ancestral trajectories ($H_1 \dots H_n$), tagged as `State: CANDIDATE` under **Axiom 14**.
-3. **BOC Abductive Resolution:** If multiple candidate trajectories explain the observed state, the **BOC Policy** selects the optimal route minimizing unmeasured conditional entropy ($H \to 0$) and Landauer dissipation:
+3. **BOC Abductive Resolution:** If multiple candidate trajectories explain the observed state, the **BOC Policy** first applies Tier-1 admission and then minimizes the declared lexicographic key (unmeasured conditional entropy and Landauer dissipation are expressed through `ΔW_worst` and `M_coupling`, never a scalar score):
 
-$$\mathcal{W}^* = \arg\max_{H \in \mathcal{H}} \Big( \text{SIMEMP Compliance}(H) \Big)$$
+$$\mathcal{H}_{\text{valid}} = \{\, H \in \mathcal{H} \mid I_{Id}(H) \wedge I_{Met}(H) \wedge I_{Sec}(H) = 1 \,\}, \qquad \mathcal{W}^* = \arg\min_{H \in \mathcal{H}_{\text{valid}}} \text{LexKey}(H)$$
+
+with `LexKey(H) = ( ImplicitDeps(H), perm_π(ΔW_worst(H), M_coupling(H), P_gap(H)) )` (`docs/simemp.md` §7; `docs/boc.md` §7). Ties are adjudicated under `docs/boc.md` §6 (three-valued evidence, `INCONCLUSIVE`), never by a hidden scalar threshold.
 
 4. **Receipt-Sealed Invariants:** The verified trajectory is sealed as an emergent `Q(pattern)`. It attains status as an established scientific law (`MODAL_CONSTRUCTIVE` or a new $Q(\text{anchor})$) only when reproducible execution across external nodes validates the trajectory.
 

@@ -2,8 +2,8 @@
 layout: default
 title: Qm — Quang Mathematics (Constructive Numeric and Relational Substrate)
 description: Canonical specification of the constructive numeric, relational, and algebraic substrate
-version: 1.4.1
-updated: 2026-11-18
+version: 1.4.2
+updated: 2026-12-07
 author: Christophe Duy Quang Nguyen
 license: Scaling Source License (SSL) 1.0
 license_file: LICENSE.md
@@ -78,6 +78,19 @@ The following documents establish the physical, structural, and legal constraint
 | `docs/q0_q1.md` | Primary genesis origin [Q(0)]({{ '/glossary.html' | relative_url }}#q0) and first unit [Q(1)]({{ '/glossary.html' | relative_url }}#q1) | [q0_q1.html]({{ '/q0_q1.html' | relative_url }}) |
 
 ---
+
+## Alignment Record (v1.4.2)
+
+Under **Axiom 13** this is a new versioned artifact; the v1.4.1 record and all prior records are preserved verbatim. This amendment resolves the verified remaining DeepReview v0.6 findings against `docs/simemp.md` v1.4.2, `docs/boc.md` v0.4.3, and `docs/qnPrimitive.md` v1.4.2 **without altering core `Qm` semantics**: the already-fixed §4.3 `z_qnir = -z_min` and §6 `Rel(A,B)` endpoint rules are untouched; the informal terminal labels `SUCCESS_EXACT` (§4.2), bare `REJECTED` (§5.3) and `DISSIPATIVE_SINK` (§5.4) are mapped to the sealed Axiom-6 registry (`docs/abstractionLayers.md` §3.6); the duplicated §5.5.V sentence is removed; §5.5.I states the exponent-height bound's tightness, the `Q(1)^B = Q(1)` identity and the negative-base parity; §3.4 clarifies the Form-1 half-open cell and Form-2 expansion; and §4.2/§5.3 record the loop-stop and sign-magnitude/Euclidean orientation reading.
+
+| Change | Section | Source | Type |
+|---|---|---|---|
+| `SUCCESS_EXACT` -> sealed `SUCCESS` | §4.2 | `AiReviewQnIRv0.6_DeepReview.md` Section II.3 item 3 / II.4 item 5; `docs/abstractionLayers.md` §3.6 | alignment |
+| bare `REJECTED` -> sealed `REJECTION_BY_GATEWAY` | §5.3 | same | alignment |
+| `DISSIPATIVE_SINK` (`RECEIPT_REMAINDER_TRUNCATION`) -> sealed `EXPRESSION_TOO_COMPLEX` | §5.4 | same | alignment |
+| duplicate §5.5.V sentence removed; height bound tightened with `Q(1)^B -> Q(1)` and negative-base parity | §5.5.I, §5.5.V | DeepReview Section II.3 item 3, minor 1 | editorial/mathematical |
+| Form-1 `[0, δ_z(d))`, loop-stop at `r_z = Q(0)`, Form-2 metered expansion | §3.4, §4.2 | DeepReview Section II.3 minor 2 | clarification |
+| sign-magnitude (§5.1-§5.2) vs Euclidean (§5.3) remainder orientation | §5.3 | DeepReview Section II.3 item 3 | clarification |
 
 ## Review Integration Record (v1.3.0)
 
@@ -258,8 +271,8 @@ The remainder is never discarded silently. It acts as the exact, causal input st
 
 **[v1.3.0 — CANDIDATE, Review Integration QO-3]** The residual carries exactly one of two typed forms (No-Implicit Rule):
 
-1. **Collapsed residual:** an exact integer $$0 \le r_z \lt \delta_z(d)$$ held directly in the tuple payload. The value is exact at zoom $$z$$ when additionally $$r_z = Q(0)$$ ({% include term.html id="terminal-exactness" text="Terminal Exactness" %}, §4.2).
-2. **Residual commitment handle:** a commitment hash $$\mathcal{H}(\alpha_{\mathrm{rem}})$$ referencing a Layer-3 {% include term.html id="qexpr" %} residual generator (`OP_RATIO`, `OP_ROOT`, `OP_CF`) whose full evaluation exceeds the current zoom budget. The handle is **opaque at Layer 2**: it is resolved only by an explicit, metered `OP_ZOOM` crossing back to Layer 3 (§7). This typing preserves the strict upward functorial hierarchy $$\mathcal{F}: \mathbf{C}(L) \to \mathbf{C}(L+1)$$ — Layer 2 never embeds live Layer-3 state, only commitments to it.
+1. **Collapsed residual:** an exact integer $$0 \le r_z \lt \delta_z(d)$$ held directly in the tuple payload (the half-open cell $$[0, \delta_z(d))$$). The value is exact at zoom $$z$$ when additionally $$r_z = Q(0)$$ ({% include term.html id="terminal-exactness" text="Terminal Exactness" %}, §4.2).
+2. **Residual commitment handle:** a commitment hash $$\mathcal{H}(\alpha_{\mathrm{rem}})$$ referencing a Layer-3 {% include term.html id="qexpr" %} residual generator (`OP_RATIO`, `OP_ROOT`, `OP_CF`) whose full evaluation exceeds the current zoom budget. The handle is **opaque at Layer 2**: it is resolved only by an explicit, metered `OP_ZOOM` crossing back to Layer 3 (§7). A sub-quantum product of two handles is never silently collapsed: the handles expand under the metered `OP_ZOOM` cascade of §4.1 before multiplication, and the result is re-typed to Form 1 only when it fits one zoom cell. This typing preserves the strict upward functorial hierarchy $$\mathcal{F}: \mathbf{C}(L) \to \mathbf{C}(L+1)$$ — Layer 2 never embeds live Layer-3 state, only commitments to it.
 
 Which form is carried is declared in the tuple's type tag; mixing forms inside one tuple is unencodable.
 
@@ -380,10 +393,10 @@ $$r_z = Q(0)$$
 the representation is algebraically exact.
 
 1. **Information Invariance:** For all subsequent scales $$k \gt 0$$, $$d_{z+k} \equiv 0$$ and $$r_{z+k} \equiv Q(0)$$.
-2. **Deterministic Early Halting:** Evaluating $$z+1$$ when $$r_z = Q(0)$$ yields zero entropy reduction ($$\Delta I = 0$$). Under the **Metric Invariant** ([`docs/simemp.md`]({{ '/simemp.html' | relative_url }}) §3.1), spending compute budget on idempotent iterations is forbidden.
+2. **Deterministic Early Halting:** Evaluating $$z+1$$ when $$r_z = Q(0)$$ yields zero entropy reduction ($$\Delta I = 0$$); the loop stops at the first such $$r_z = Q(0)$$ and no further scale is evaluated. Under the **Metric Invariant** ([`docs/simemp.md`]({{ '/simemp.html' | relative_url }}) §3.1), spending compute budget on idempotent iterations is forbidden.
 3. **Receipt Emission:** The {% include term.html id="simemp-gateway" %} intercepts this state and emits an immutable terminal {% include term.html id="receipt" %}:
    - **Terminal Receipt:** `RECEIPT_TERMINAL_EXACTNESS`  
-     `⟨ Status: SUCCESS_EXACT, Zoom: z, Remainder: Q(0), ConsumedWork: 0 ⟩`
+     `⟨ Status: SUCCESS, Zoom: z, Remainder: Q(0), ConsumedWork: 0 ⟩` (the earlier `SUCCESS_EXACT` label is an informal exactness description, not a sealed Axiom-6 terminal status)
 
 ### 4.3. Canonical Zoom Normalization **[v1.3.0 — CANDIDATE]**
 
@@ -445,6 +458,7 @@ $$A = (B \times C) + R, \qquad B \neq Q(0), \qquad 0 \le R \lt \lvert B \rvert, 
 - **Quotient determination:** $$C$$ is uniquely determined by the constraint equation; $$\sigma_C = \mathrm{sgn}(C)$$, with the **signed-zero guard** $$\sigma_C \to \odot$$ whenever $$C = Q(0)$$ (which occurs exactly when $$\lvert A \rvert \lt \lvert B \rvert$$; §3.1).
 - **Exact-division parity:** when $$R = Q(0)$$, the parity composition of §5.2 holds identically: $$\sigma_C = \sigma_A \otimes \sigma_B$$.
 - **Uniqueness:** for every sign combination of $$\sigma_A, \sigma_B$$ there is exactly one pair $$(C, R)$$ satisfying the four conditions above. The solution space is a singleton, so the morphism is a function, not a relation.
+- **Orientation closure (§5.1-§5.3):** §5.1-§5.2 state magnitude and orientation separately (sign-magnitude reading); this section's Euclidean remainder is the canonical closure, and where the two readings differ the Euclidean orientation fixed here governs.
 
 **BOC record (division orientation).** Euclidean orientation was selected over truncated-toward-zero orientation. Both yield unique solutions; Euclidean wins under BOC because its remainder is always a non-negative unsigned residual (collapsing onto the §3.4 tuple convention with zero extra state, satisfying the Tier-1 Metric invariant), at the cost of one $$\mathrm{sgn}$$ evaluation for $$\sigma_C$$ (constant work, already inside the metered dispatch cost of the division morphism).
 
@@ -477,14 +491,14 @@ This distinction is normative across the corpus: conflating bounded search failu
 
 #### Terminal Rejection
 
-Attempted division by origin $$Q(0)$$ violates the DCC constraint and is intercepted deterministically at the gateway, emitting the immutable receipt `RECEIPT_DIVISION_BY_ZERO_REJECTED` with status `REJECTED` and code `ERR_DIV_ZERO`.
+Attempted division by origin $$Q(0)$$ violates the DCC constraint and is intercepted deterministically at the gateway, emitting the immutable receipt `RECEIPT_DIVISION_BY_ZERO_REJECTED` with sealed Axiom-6 terminal status `REJECTION_BY_GATEWAY` and code `ERR_DIV_ZERO` (the earlier bare `REJECTED` label is not a sealed status; `docs/abstractionLayers.md` §3.6).
 
 ### 5.4. Remainder Depth and Dissipative Truncation
 When recursive compositions cause the symbolic tree of $$r_C$$ to exceed the {% include term.html id="metric-envelope" text="Metric Envelope" %} ceiling $$\mathrm{Depth}_{\max}$$:
 1. Silent truncation is prohibited under the {% include term.html id="no-implicit-rule" %}.
 2. Execution halts or emits an explicit dissipative receipt:
    - **Dissipative Truncation Receipt:** `RECEIPT_REMAINDER_TRUNCATION`  
-     `⟨ Status: DISSIPATIVE_SINK, LostResidual: r_C, ExportedEntropy: ΔS ⟩`
+     `⟨ Status: EXPRESSION_TOO_COMPLEX, LostResidual: r_C, ExportedEntropy: ΔS ⟩` (sealed Axiom-6 registry; the earlier `DISSIPATIVE_SINK` label is not a sealed status, `docs/abstractionLayers.md` §3.6)
 
 ### 5.5. Exponentiation and Radical Morphisms
 
@@ -495,7 +509,7 @@ For integer exponents $$B \in \mathbb{N}_{\le H_{\mathrm{max}}}$$ (constructed p
 
 $$A^B = \prod_{j=1}^B A$$
 
-Evaluated at Layer 3 under `OP_FOLD`. The memory footprint expands linearly with the exponent: $$h(A^B) = B \cdot h(A) \le H_{\max}$$, evaluated on the reduced coprime form of $$A$$. If the resulting bit size exceeds the metric envelope ceiling, compilation halts with `RECEIPT_EXPRESSION_TOO_COMPLEX`.
+Evaluated at Layer 3 under `OP_FOLD`. The memory footprint expands linearly with the exponent: $$h(A^B) = B \cdot h(A) \le H_{\max}$$, evaluated on the reduced coprime form of $$A$$. The bound is tight for $$|A| \gt Q(1)$$; the identity base $$A = Q(1)$$ satisfies $$Q(1)^B = Q(1)$$ (height $$1$$) for every exponent $$B$$, and a negative base carries the §5.5.II parity sign (odd $$B$$ flips $$\sigma$$, even $$B$$ preserves it) without changing the height. If the resulting bit size exceeds the metric envelope ceiling, compilation halts with `RECEIPT_EXPRESSION_TOO_COMPLEX`.
 
 #### II. Negative Exponents as Rational Pairs
 Negative powers do not invoke floating-point arithmetic; they map to exact rational inversion pairs under the Node Class 1 ordered call `OP_RATIO(Q(1), A^B)`:
@@ -531,7 +545,6 @@ $$\sqrt{\ominus Q(1)} \implies \vec{e}_1 \wedge \vec{e}_2 \quad (\mathrm{where} 
   **[v1.3.0 — CANDIDATE, boundary restriction per Review Integration Segment 2 Point 4]** The 1D→2D bivector promotion is sound **for the square root only** ($$n = Q(2)$$) in Euclidean signature $$\mathcal{C}\ell_{2,0}$$, where $$(\vec{e}_1 \wedge \vec{e}_2)^2 = -Q(1)$$. It does **not** extend to higher even roots $$n \ge Q(4)$$: any pure bivector blade $$\beta \,(\vec{e}_1 \wedge \vec{e}_2)$$ satisfies $$\big(\beta \,(\vec{e}_1 \wedge \vec{e}_2)\big)^4 = +\,\beta^4\, Q(1) \ge Q(0)$$ — a non-negative scalar, never a negative one. Fourth and higher even roots of negative scalars are **mixed-grade rotors (spinors)** in the even subalgebra (e.g. $$\sqrt[4]{\ominus Q(1)} = \big(Q(1) \pm \vec{e}_1 \wedge \vec{e}_2\big) \times \mathrm{r}_{\sqrt{2}}$$, coupled to `DCC_ANCHOR_SQRT2_v1`), which exist only inside frames whose declared signature $$\eta$$ provides adjoining axes with $$\eta_{i,i}\,\eta_{j,j} = \oplus$$ (Lorentzian $$\mathcal{C}\ell_{1,1}$$ spacetime bivectors square to $$+Q(1)$$ and cannot serve). Such promotion crosses into Qm Degree 2 ([`docs/qm_geometry.md`]({{ '/qm_geometry.html' | relative_url }})). At Degree 1, an even root $$n \ge Q(4)$$ of a negative scalar is intercepted deterministically: if the calling DCC profile declares a supporting frame, the gateway routes the metered promotion to Layer 3; otherwise it emits `RECEIPT_DIMENSIONAL_BUDGET_EXHAUSTED` with reason code `FRAME_SIGNATURE_INSUFFICIENT`. This receipt binds to the sealed Axiom-6 terminal status `EXPRESSION_TOO_COMPLEX` (registered as item 5 of the circuit-breaker registry in `docs/qnPrimitive.md` §5.9); it introduces no new terminal status. No heuristic fallback exists.
 
 #### V. The Chiral Optimization Duality
-Powers and roots form a **Chiral Morphism Pair** along the causal execution arrow:
 Powers and roots form a **Chiral Morphism Pair** along the causal execution arrow **[v1.4.0 — CANDIDATE]**:
 - Forward powers collapse geometric grades ($$I_2^2 \to -Q(1)$$) and compute in feed-forward polynomial steps. Small integer powers fall below the two-axis admission margins of §5.6.II — margin failures and ties resolve to Direct Compute, the declared fallback — executing directly on ALUs without hash-table probes.
 - Inverse roots expand geometric grades ($$\sqrt{\ominus Q(1)} \to I_2$$) and require bounded Diophantine lattice searches, so the declared cost model and declared latency bound of a root evaluation grow steeply with the requested grade — roots are typically strong candidates on the work axis. Admission is nonetheless decided solely by the canonical two-axis predicate of §5.6.II: a work-axis advantage alone is inadmissible, and the {% include term.html id="q-reuse" text="Q(reuse)" %} lookup is taken only when the latency axis clears its declared margin as well ([`docs/simemp.md`]({{ '/simemp.html' | relative_url }}) §4.4, the consequentiality constraint). No root lookup is admitted by default.

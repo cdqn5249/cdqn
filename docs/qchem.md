@@ -2,8 +2,8 @@
 layout: default
 title: Qchem — Quang Chemistry (Discrete Stoichiometry, Molecular Graphs, and Reaction Energetics)
 description: Canonical domain specification for Qchem, formalizing discrete Diophantine stoichiometry, content-addressed molecular graphs, stereochemical Clifford chirality, and reaction kinetics under SIMEMP constraints.
-version: 1.0.3
-updated: 2026-10-19
+version: 1.0.4
+updated: 2026-12-07
 author: Christophe Duy Quang Nguyen
 license: Scaling Source License (SSL) 1.0
 license_file: LICENSE.md
@@ -47,6 +47,16 @@ terms_used:
 | **Status** | Candidate Domain Specification — Category D ({% include term.html id="complexity-degree" text="Complexity Degree 3" %}) |
 
 ---
+
+## Revision Record (v1.0.4)
+
+Under **Axiom 13** this is a new versioned artifact; all prior content and records are preserved verbatim. This amendment resolves the verified open DeepReview v0.6 findings against `docs/simemp.md` v1.4.2, `docs/boc.md` v0.4.3, and `docs/qnPrimitive.md` v1.4.2: §5.2 binds the chemical circuit-breaker receipts to sealed Axiom-6 terminal statuses; §6.2 clarifies that `Q(bypass)` catalysis rides `OP_BYPASS`'s algebraic identity preconditions while any memory-lookup reuse is admitted only under `docs/qnPrimitive.md` §1.15/§5.9 with `W_net > 0`; and §7.1 demarcates Rung-0 active checks from deferred Rung-1+ thermodynamic structures. The sealed twelve-status registry is `docs/abstractionLayers.md` §3.6. No new term includes are introduced.
+
+| Change | Section | Source | Type |
+|---|---|---|---|
+| **Receipts → sealed Axiom-6 statuses**: `RECEIPT_STOICHIOMETRIC_VIOLATION` / `RECEIPT_THERMODYNAMIC_EXHAUSTION` mapped to `REJECTION_BY_GATEWAY` / `EXPRESSION_TOO_COMPLEX` | §5.2 | `AiReviewQnIRv0.6_DeepReview.md` Section II.4 item 5; `docs/abstractionLayers.md` §3.6 | alignment |
+| **`Q(bypass)` identity vs. reuse admission**: `OP_BYPASS` identity suite; reuse under §1.15/§5.9 with `W_net > 0` | §6.2 | `docs/qnPrimitive.md` §1.15/§1.16/§5.9 v1.4.2 | alignment |
+| **Rung-0 demarcation**: `Qchem` abiotic isolation + `Q(metric_dot)` active; Rung-1+ thermodynamic structures deferred | §7.1 | `AiReviewQnIRv0.6_DeepReview.md` | clarification |
 
 ## Normative References
 
@@ -194,7 +204,7 @@ $\mathrm{Qchem}$ grounds its physical and chemical constants in universal {% inc
 ### 5.2. Chemical Inconsistency Cascade and Gateway Interception
 If an automated reaction proposal or molecular simulation claims an unphysical reaction:
 1. **Immediate Inconsistency Cascade:** The stoichiometric or thermodynamic anchor destabilizes, threatening downstream mass-action models.
-2. **Gateway Interception:** The {% include term.html id="simemp-gateway" %} intercepts the invalid balance, emitting `RECEIPT_STOICHIOMETRIC_VIOLATION` or `RECEIPT_THERMODYNAMIC_EXHAUSTION`.
+2. **Gateway Interception:** The {% include term.html id="simemp-gateway" %} intercepts the invalid balance, emitting `RECEIPT_STOICHIOMETRIC_VIOLATION` (sealed Axiom-6 terminal `REJECTION_BY_GATEWAY`) or `RECEIPT_THERMODYNAMIC_EXHAUSTION` (sealed Axiom-6 terminal `EXPRESSION_TOO_COMPLEX`; `docs/abstractionLayers.md` §3.6).
 3. **Execution Termination:** The invalid reaction workflow is rejected before consuming physical compute or dispatching automated laboratory synthesis actuators.
 
 ---
@@ -211,7 +221,7 @@ It defines a reproducible, discrete transformation mapping reactant commitment h
 ### 6.2. Reaction Cascades as Q(workflows) and Catalysis as Q(bypass)
 Multi-step chemical syntheses, polymerizations, and reaction networks are assembled as **{% include term.html id="q-workflows" text="Q(workflows)" %}**:
 - **Work Budgets:** Reaction sequences operate within a declared Metric Envelope, tracking thermal work and Landauer dissipation.
-- **Catalytic Optimization via {% include term.html id="q-bypass" %}:** A catalyst lowers the activation energy barrier ($E_a' \ll E_a$) without altering overall equilibrium ($\Delta G$). In $\mathrm{Qchem}$, catalysis is formalized as an execution short-circuit: the gateway recognizes the catalytic agent, bypasses the slow uncatalyzed route, and emits `RECEIPT_CATALYTIC_BYPASS` in $\mathcal{O}(1)$ dispatch time.
+- **Catalytic Optimization via {% include term.html id="q-bypass" %}:** A catalyst lowers the activation energy barrier ($E_a' \ll E_a$) without altering overall equilibrium ($\Delta G$). In $\mathrm{Qchem}$, catalysis is formalized as an execution short-circuit: the gateway recognizes the catalytic agent, bypasses the slow uncatalyzed route, and emits `RECEIPT_CATALYTIC_BYPASS` in $\mathcal{O}(1)$ dispatch time. `Q(bypass)` is governed by `OP_BYPASS`'s algebraic identity preconditions (`docs/qnPrimitive.md` §1.16), not by a memory-tier lookup; any reuse-like memory lookup remains admitted only under the Two-Axis Consequentiality Predicate of §1.15/§5.9 with a non-zero net ledger charge (`W_net > 0`).
 
 ---
 
@@ -229,6 +239,8 @@ Living systems differ from abiotic chemistry because their molecules serve as **
 - An abiotic crystal grows purely via $\Delta G$ minimization ($\mathrm{Qchem}$).
 - A strand of DNA guides protein synthesis via a codon translation code ($\mathrm{Qbio} = \mathrm{Qchem} \otimes \mathrm{Qs}$).
 - Active inference and metabolic regulation introduce teleological intent contracts, which are strictly barred from abiotic $\mathrm{Qchem}$.
+
+**Rung-0 demarcation [v1.0.4].** At Rung 0, `Qchem` actively checks the abiotic isolation rule ($\mathrm{Qs} = \emptyset$; `Qchem ∩ {Qs} = ∅`) and the exact `Q(metric_dot)` contraction over declared scalar operands; the fuller thermodynamic structures of §4 (free-energy surfaces, equilibrium convergents) are Rung-1+ design targets, deferred and not executed.
 
 ---
 

@@ -2,8 +2,8 @@
 layout: default
 title: Qphy — Quang Physics (Discrete Field Dynamics, Computational Thermodynamics, and Physical Entropy Accounting)
 description: Computational thermodynamics, discrete exterior field mechanics, physical Q(anchors), and the world model
-version: 1.1.0
-updated: 2026-10-30
+version: 1.1.1
+updated: 2026-12-07
 author: Christophe Duy Quang Nguyen
 license: Scaling Source License (SSL) 1.0
 license_file: LICENSE.md
@@ -79,6 +79,17 @@ The following documents establish the physical, structural, and legal constraint
 | `LICENSE.md` | Scaling Source License 1.0 governing the [Licensed Work]({{ '/glossary.html' | relative_url }}#licensed-work) | [LICENSE.md](https://github.com/cdqn5249/cdqn/blob/main/LICENSE.md) |
 
 ---
+
+## Revision Record (v1.1.1)
+
+Under **Axiom 13** this is a new versioned artifact; the v1.1.0 record and all prior records are preserved verbatim. This amendment resolves the verified open DeepReview v0.6 findings against `docs/simemp.md` v1.4.2, `docs/boc.md` v0.4.3, and `docs/qnPrimitive.md` v1.4.2: §7.1 corrects the graded anti-commutative sign relation to `u ∧ v = - v ∧ u` with the exact `(-1)^{p·q}` degree condition; §8.2 replaces scalar SIMEMP-compliance maximization with the two-stage BOC policy (`C_valid` then `LexKey` minimization); §5.2 binds `RECEIPT_PHYSICAL_VIOLATION` to the sealed Axiom-6 terminal `REJECTION_BY_GATEWAY`; and a Rung-0/Rung-1 demarcation note is added to §7. The sealed twelve-status registry is `docs/abstractionLayers.md` §3.6. No new term includes are introduced.
+
+| Change | Section | Source | Type |
+|---|---|---|---|
+| **Wedge sign corrected** `u ∧ v = - v ∧ u` + `(-1)^{p·q}` degree parity | §7.1 | `AiReviewQnIRv0.6_DeepReview.md` Section II.6 item 3 | editorial/mathematical |
+| **Two-stage BOC** replaces scalar compliance maximization | §8.2 | `docs/simemp.md` §7; `docs/boc.md` v0.4.3 | alignment |
+| **`RECEIPT_PHYSICAL_VIOLATION` → `REJECTION_BY_GATEWAY`** | §5.2 | `docs/abstractionLayers.md` §3.6 | alignment |
+| **Rung-0 vs Rung-1+ demarcation** (`Qphy<unit(...)>`, `leash` active; DEC/simplicial deferred) | §7 | `AiReviewQnIRv0.6_DeepReview.md` Section II.6 | clarification |
 
 ## Review Integration Record (v1.1.0)
 
@@ -265,7 +276,7 @@ In $\mathrm{Qphy}$, physical constants are not hardcoded static variables. They 
 ### 5.2. The Physical Inconsistency Collapse Cascade and Circuit Breakers
 If an execution profile or autonomous workflow claims a trajectory that violates an emergent physical anchor:
 1. **Immediate Inconsistency Cascade:** The physical anchor destabilizes, threatening to corrupt downstream causal cones $\mathcal{C}^+(\alpha)$.
-2. **Gateway Circuit Breaker:** The {% include term.html id="simemp-gateway" %} intercepts the invalid transition, halting execution and emitting `RECEIPT_PHYSICAL_VIOLATION`.
+2. **Gateway Circuit Breaker:** The {% include term.html id="simemp-gateway" %} intercepts the invalid transition, halting execution and emitting `RECEIPT_PHYSICAL_VIOLATION` (sealed Axiom-6 terminal status `REJECTION_BY_GATEWAY`, `docs/abstractionLayers.md` §3.6).
 3. **Protection of Silicon and Lineage:** Halting at the gateway prevents physical thermal runaway on hardware chips and protects downstream causal lineage from ungrounded physics.
 
 ---
@@ -314,7 +325,9 @@ Physical dynamical trajectories are integrated using discrete symplectic morphis
 Under the {% include term.html id="no-implicit-rule" %}, every tensor interaction in $\mathrm{Qphy}$ must declare its algebraic symmetry within its DCC Profile:
 - **Permutation-Invariant (`DCC_SYM_COMMUTATIVE`):** Operations where component order carries zero physical difference (e.g., thermal energy accumulation, scalar potential sums). Child hashes are sorted lexicographically, enabling $\mathcal{O}(1)$ deduplication via {% include term.html id="q-reuse" %}.
 - **Permutation-Sensitive (`DCC_SYM_NON_COMMUTATIVE`):** Operations where order dictates causality or direction (e.g., sequential time steps $S_t \otimes S_{t+\Delta t}$, non-commutative rotor sandwiches $R \vec{v} R^\dagger$). Order is strictly preserved.
-- **Graded Anti-Commutative (`DCC_SYM_ANTI_COMMUTATIVE`):** Outer products of differential forms ($\vec{u} \wedge \vec{v} = - \vec{u} \wedge \vec{v}$). Swapping elements flips the sign parity ($\sigma \to \mathcal{I}(\sigma)$).
+- **Graded Anti-Commutative (`DCC_SYM_ANTI_COMMUTATIVE`):** Outer products of differential forms ($\vec{u} \wedge \vec{v} = -\, \vec{v} \wedge \vec{u}$). Swapping elements flips the sign parity ($\sigma \to \mathcal{I}(\sigma)$) exactly by the degree factor $(-1)^{p \cdot q}$ for homogeneous $p$- and $q$-cochains: odd-degree cochains flip $\sigma$; even-degree cochains commute.
+
+**Rung-0 active checks [v1.1.1].** At Rung 0, `Qphy` actively checks only the declared `Qphy<unit(...)>` unit identity (Gate 9, `E_UNIT_MISMATCH`) and the `leash(...)` telemetry bound; the DEC / simplicial structures of this section (graded cochains, the exterior derivative, and their sign conditions) are Rung-1+ design targets, deferred and not executed.
 
 ### 7.2. The Four-Axis Bounded Context Range (R_ctx)
 Physical state evaluations cannot occur across unbounded continuous space. Every physical evaluation requires an explicit Context Range:
@@ -355,7 +368,7 @@ $$\text{Given } S_{\mathrm{obs}} \implies \text{Find } \big\langle S_0, \, \math
 
 1. **Receipt Anchoring:** The observed state is ingested via verified hardware sensor receipts (`MODAL_EMPIRICAL`, $G = 1.0$).
 2. **Candidate Hypothesis Generation:** Stochastic or neural modules propose ancestral Hamiltonians ($H_1 \dots H_n$).
-3. **BOC Abductive Resolution:** The {% include term.html id="boc-policy" text="BOC Policy" %} selects the candidate route that maximizes SIMEMP compliance, selecting the physical law that minimizes unmeasured entropy ($H(S \mid \mathcal{D}) \to 0$) and minimizes Landauer dissipation.
+3. **BOC Abductive Resolution:** The {% include term.html id="boc-policy" text="BOC Policy" %} first applies Tier-1 admission (`C_valid`: `I_Id ∧ I_Met ∧ I_Sec`) and then minimizes the declared lexicographic key `LexKey(H) = ( ImplicitDeps(H), perm_π(ΔW_worst(H), M_coupling(H), P_gap(H)) )` (`docs/simemp.md` §7; `docs/boc.md` §7), selecting the physical law that minimizes unmeasured entropy ($H(S \mid \mathcal{D}) \to 0$) and Landauer dissipation as expressed through those declared metrics. Ties are adjudicated under `docs/boc.md` §6, never by a scalar compliance score.
 4. **Law Sealing:** The verified physical trajectory is sealed as an emergent `Q(pattern)`, joining the empirical physical registry.
 
 ---
