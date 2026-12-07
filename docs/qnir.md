@@ -2,8 +2,8 @@
 layout: default
 title: QnIR — The Intermediate Representation (v0.3 Working Draft — Repair Program of Record)
 description: QnIR v0.3 working draft — the minimal executable core under the Loop-3 repair program, not promoted to the canon
-version: 0.3.0-draft.36
-updated: 2026-11-21
+version: 0.3.0-draft.36.1
+updated: 2026-12-07
 author: Christophe Duy Quang Nguyen
 license: Scaling Source License (SSL) 1.0
 license_file: LICENSE.md
@@ -31,8 +31,8 @@ terms_used:
 | Field | Specification |
 |---|---|
 | **Document Title** | QnIR — The Intermediate Representation (v0.3 Working Draft — Repair Program of Record) |
-| **Version** | 0.3.0-draft.36 |
-| **Last Updated** | 2026-11-21 |
+| **Version** | 0.3.0-draft.36.1 |
+| **Last Updated** | 2026-12-07 |
 | **Author** | Christophe Duy Quang Nguyen |
 | **License** | [Scaling Source License (SSL 1.0)](https://github.com/cdqn5249/cdqn/blob/main/LICENSE.md) |
 | **Status** | Working Draft under the Loop-2 Repair Sequence and the Loop-3 Repair Program (R1–R6) — Not Promoted to the Canon |
@@ -147,9 +147,11 @@ Declared non-edits: `docs/boc.md`, `docs/index.md` (QnIR [PENDING] stands), the 
 
 **Wave record (v0.3.0-draft.36 — Step 6.2, share 2: the call artifact/validator share).** Discharges the §8.7 Share-2 row: both implementations accept `qir-enc-4`/`qir-prof-ext-calls-1`, enforce the mandatory `V.encoding` gate (keys `0–8`/opcodes `1–16`/tags `1–4` under `qir-enc-2`; keys `0–8`/opcodes `1–29`/tags `1–5` under `qir-enc-3`; keys `0–9`/opcodes `1–31`/tags `1–5` under `qir-enc-4`), decode key `9 = callees`, enforce acyclicity, `argc`/block-0 arity and P10 return binding, and execute the hash-chained frame stack with §3.3 sub-budget conservation. The new `--fixture K` mode asserts every §8.6 expectation for `K1`–`K6` (including `K6a`–`K6d`) and renders a deterministic UTF-8/LF block byte-identically in Rust and Python: **block SHA-256[:16] `e83189cb00a56497`**. `cargo test --offline` passes **8/8** (including the new version-gating and `K6` static-rejection tests); `cargo build --release --offline` succeeds. All ten runs exit 0: normal 84/84, `--fixture F27`, `--fixture F6`, `--fixture C`, and `--fixture K` for both artifacts. Core preservation is byte-exact outside the implementation-identity line: corpus `246bc01c…bcc1d92`, `V = (v0.3.0-draft.8.4, qir-enc-2, qir-prof-golden-2)`, `E = 5a438424…15da`, `n = 336`, `scope = run` root `369ada2b…5866`, F27 block `6f6bd8f5ea344b31`, F6 block `5041b3741ade3b9a`, C block `2c96b152f38a7d44` — all unchanged from `4106b88`. Declared non-edits: `docs/qnir_goldens.md`, `docs/qnir_containers.md`, `docs/qnir_semantics.md`, `docs/qnir_accounting.md`, `docs/qnir_conformance.md`, `docs/qnir_commitments.md`, `docs/index.md`, `docs/_data/*`, and all historical wave records. No new term include is introduced; `Q6`, `Q1`, and `Q3` stay `QUEUED`. Saturation, Fork–join, Road proofs, and sealing are forward; the promotion criterion is unchanged and unmet.
 
+**Wave record (v0.3.0-draft.36.1 — Axiom 13 QnIR documentation-alignment parity wave, 2026-12-07).** This additive, documentation-only wave brings the program of record and its four topical companions into line with the implemented `src/qnir/` + `src/qnir-py/` semantics and the earlier Step-6.3a bootstrap companion. It (i) lists [`docs/qnir_bootstrap.md`](https://github.com/cdqn5249/cdqn/blob/main/docs/qnir_bootstrap.md) at **v0.3.0-draft.37**, carrying **§9** — the Step-6.3a Bootstrap Profile Extension, encoding **`qir-enc-5`**, profile `qir-prof-ext-bootstrap-1`, the six closed opcodes `BAND`/`BOR`/`BXOR`/`BSHL`/`BSHR`/`Q_HASH` at tags `32`–`37`, SCC-additive `B_hat`, and the hand-derived fixtures `B1`–`B6` (block digest `b6e8626488aa936a`) — in the Document Map below. §9 is a *prerequisite* companion, so no §1.3 deferral row is added for it, exactly as that companion records. (ii) Records the verified QnIR-side alignment receipts absent from the earlier draft text: **T85** (`docs/logs/qnir/t85-non-int-parity.md`) — Python `_int_at` uses strict `type(v) is int` and non-zoom `do_CMP` reads through it, matching Rust `ref_int`/`Exec::Cmp`, so a tuple or other non-integer operand is a typed `EXPRESSION_TOO_COMPLEX` instead of a silent zero; **T90** (`t90-arith-i128-div-mod-parity.md`) — checked `i128` ADD/SUB/MUL overflow and `DIV` truncated toward zero / non-negative `MOD` parity, including the `MIN / -1` corner; **T91** (`t91-panic-to-typed-fatal-parity.md`) — the four execution-path panic classes (`Exec::Const` over-magnitude, `DIV`/`MOD` `MIN / -1`, `FIELD` out-of-range/non-tuple, non-dyadic `zoom_pair`) become typed fatal `EXPRESSION_TOO_COMPLEX` in both artifacts; **T93** (`t93-profile-registry-parity.md`) — the closed `V.prof` registry (`profile_for_name`) replaces the hardwired golden profile in `--eval-cbor`, enforcing `enc_max`, `may_emit`, `s_max`, trip ceiling, and call limits, with unknown profile, over-encoding, forbidden `OP_EMIT`, or limit violation returning `REJECTION_BY_GATEWAY` in both artifacts (legacy `qir-prof-bootstrap-1` and `qir-prof-golden-1` aliases retained); and **T95** (`t95-pure-strict-lattice-parity.md`) — `qir-prof-pure-strict-1` / `dcc_pure_strict_1` registered in `docs/dcc_profile.md` §3 and both artifacts, with `{baseline, pure-1, strict-1, pure-strict-1}` closed under meet (`pure ⊓ strict = pure-strict`). The receipt test ladder is 33/33 → 37/37 → 41/41 → 44/44 → **48/48** in `src/qnir` with the Python golden replay **84/84** at every step and read-only `src/qnlangc` 87/87 → 91/91 → 96/96. (iii) Applies the companion-level alignment records: `docs/qnir_semantics.md` §2.3/§2.6/§2.7, `docs/qnir_accounting.md` §3.1, `docs/qnir_containers.md` §7.3.1/§7.4, and `docs/qnir_calls.md` §8.4/§8.6, each under Axiom 13. No transition rule, opcode tag, word grammar, charge, bound, ledger equation, encoding byte, vector, or fixture number changes: the frozen 84/84 corpus, `E = 5a438424…15da`, trace root `369ada2b…5866`, and fixture digests K `e83189cb00a56497`, C `2c96b152f38a7d44`, B `b6e8626488aa936a`, F27/F6 stay byte-identical; neither `docs/qnir_goldens.md` nor any `src/` file is edited by this wave, and no new glossary slug or `term.html` include is introduced. QnIR remains **[PENDING]** in the portal milestone and the promotion criterion is unchanged and unmet.
+
 ## Document Map (v0.3.0-draft.5-struct.1)
 
-The draft's body is split across seven files following the committed multi-file convention of the Qm documents; §2–§4 were moved content-identically by the struct.1 split, §6 is new at v0.3.0-draft.25, §7 is new at v0.3.0-draft.33 as the Step-6.1 container extension companion, §8 is new at v0.3.0-draft.35 as the Step-6.2 call extension companion, section numbering is global and unchanged, and the recommended reading order is the table order:
+The draft's body is split across eight files following the committed multi-file convention of the Qm documents; §2–§4 were moved content-identically by the struct.1 split, §6 is new at v0.3.0-draft.25, §7 is new at v0.3.0-draft.33 as the Step-6.1 container extension companion, §8 is new at v0.3.0-draft.35 as the Step-6.2 call extension companion, and §9 is new at v0.3.0-draft.37 as the Step-6.3a bootstrap extension companion; section numbering is global and unchanged, and the recommended reading order is the table order:
 
 | Part | File | Carries | Moved bytes |
 |---|---|---|---|
@@ -160,6 +162,7 @@ The draft's body is split across seven files following the committed multi-file 
 | Repair Step 5 | [`docs/qnir_commitments.md`](https://github.com/cdqn5249/cdqn/blob/main/docs/qnir_commitments.md) | §6 Commitments (§6.1–§6.6) | — (new at v0.3.0-draft.25) |
 | Step 6.1 — Container extension | [`docs/qnir_containers.md`](https://github.com/cdqn5249/cdqn/blob/main/docs/qnir_containers.md) | §7 Container Extension (§7.1–§7.7) | — (new at v0.3.0-draft.33) |
 | Step 6.2 — Call extension | [`docs/qnir_calls.md`](https://github.com/cdqn5249/cdqn/blob/main/docs/qnir_calls.md) | §8 Call Extension (§8.1–§8.7) | — (new at v0.3.0-draft.35) |
+| Step 6.3a — Bootstrap extension | [`docs/qnir_bootstrap.md`](https://github.com/cdqn5249/cdqn/blob/main/docs/qnir_bootstrap.md) | §9 Bootstrap Profile Extension (§9.1–§9.7), `qir-enc-5`, tags `32`–`37`, `B1`–`B6` | — (new at v0.3.0-draft.37) |
 
 Every cross-reference in the draft remains valid under the preserved global numbering; each companion file links back to this record, carries its own include-parity declaration, and repeats the DRAFT status and the non-promotion caveat of this record.
 

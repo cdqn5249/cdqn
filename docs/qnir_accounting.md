@@ -2,8 +2,8 @@
 layout: default
 title: QnIR Work Accounting — The Ledger, Bounds, and Budget Admission of the QnIR v0.3 Working Draft (Repair Step 3)
 description: QnIR v0.3 draft, §3 work accounting — the ledger equation, typed movements, and sound budget admission
-version: 0.3.0-draft.8.3
-updated: 2026-11-18
+version: 0.3.0-draft.8.3.1
+updated: 2026-12-07
 author: Christophe Duy Quang Nguyen
 license: Scaling Source License (SSL 1.0)
 license_file: LICENSE.md
@@ -25,6 +25,8 @@ This file carries §3 (§3.1–§3.6) of the QnIR v0.3 working draft, split cont
 
 **Revision record (v0.3.0-draft.8.3 — Wave 1A specification alignment, 2026-11-18).** This additive amendment aligns §3.1 and §3.4 with `docs/simemp.md` §6's declared gateway fee `W_gate > 0` without adding a second ledger: the outer gateway's deduction is separated from QnIR's inner ledger (the Two-Tier Boundary), Conservation Identity 3 is restated in total indicator form, and §3.4's surrogate is refined to the syntactic/semantic split `B_hat(P) = B_cfg(P) ≥ B_sem(P)` with the mandatory pre-DP state-cardinality gate and the `val(...) == None` refusal rule. No opcode cost, no committed vector, no encoding byte, and no register of the committed increments changes; the corpus remains byte-unchanged and both implementations continue to reproduce it. The amendments are normative only where this file is the owning specification (§3); the `W_gate` boundary inherits `docs/simemp.md` §6 as fixed input and amends no rule there.
 
+**Revision record (v0.3.0-draft.8.3.1 — Axiom 13 implementation-alignment amendment, 2026-12-07).** This additive, documentation-only record clarifies §3.1's rejection-posting rule by distinguishing the core/pre-dispatch class (`0 U` at the fatal transition, as in `K4a`/`K4b`) from the in-operation container class (the opcode's site-stable charge posted before terminalization, as in `C4b` `68 U` and `C5` `54 U`); the class is owned by `docs/qnir_containers.md` §7.3.1. No ledger equation, charge value, reserve/charge/refund verb, conservation identity, admission rule, opcode cost, encoding byte, or committed vector changes; `Work(E) = Σ_t charge(t)` and `reserved = charged + refunded` remain total, and the corpus, fixture digests, and QnIR `[PENDING]` status are unchanged. No new glossary slug or `term.html` include is introduced.
+
 ---
 
 ## 3. Work Accounting (Repair Step 3)
@@ -34,6 +36,8 @@ This section discharges the third step of the repair sequence on the byte-unchan
 ### 3.1 The Ledger Equation (F2 Discharged)
 
 An execution's transitions divide into **completed transitions**, which take their declared effects and post their declared charge, and **rejection transitions**, which post nothing, birth the fatal token, and are final (§2.5); the ledger bills the completed ones. The ledger of an execution `E` with completed transitions `t = 1 … n` is the single equation the acceptance condition requires:
+
+**Two rejection-posting classes (Axiom 13 alignment, cross-referencing `docs/qnir_containers.md` §7.3.1).** The zero-posting rule above is the **core/pre-dispatch class**: a static bound exceedance or zero divisor rejects before the operation executes, so the fatal transition posts `0 U` — `K4a`/`K4b` in `docs/qnir_calls.md` §8.6 close at `Work(E) = 20 + 4 + 6 + 0 = 30 U`. The **in-operation container class** is distinct and owned by the extension: an out-of-bounds index or a duplicated/unsorted batch rejects *after* the opcode's site-stable inspection has begun, so that opcode's declared charge is posted before terminalization — `C4b` bills `ARR_BATCH` `16 U` (`Work(E) = 68 U`) and `C5` bills `ARR_GET` `8 U` (`Work(E) = 54 U`). This is a posting-timing clarification only: neither class adds a ledger, a charge class, or a fifth outcome, and in both cases the fatal transition is final and the unspent escrow settles at that transition under §3.3.
 
 > **`Work(E) = Σ_t charge(t)`** — the sum, over every completed transition of the execution, of that transition's declared charge.
 
