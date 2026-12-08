@@ -2,8 +2,8 @@
 layout: default
 title: QnIR Bootstrap — The Step-6.3a Bootstrap Profile Specification (v0.3.0-draft.37)
 description: QnIR v0.3 draft, §9 Step-6.3a extension share 1 — qir-enc-5, six closed bootstrap opcodes (BAND/BOR/BXOR/BSHL/BSHR/Q_HASH), SCC-additive B_hat, the qir-prof-ext-bootstrap-1 static cost domain, and hand-derived B1-B6 fixtures
-version: 0.3.0-draft.37
-updated: 2026-11-25
+version: 0.3.0-draft.37.1
+updated: 2026-12-08
 author: Christophe Duy Quang Nguyen
 license: Scaling Source License (SSL 1.0)
 license_file: LICENSE.md
@@ -24,6 +24,10 @@ terms_used:
 This file carries **§9** of the QnIR v0.3 working draft, introduced at `v0.3.0-draft.37` as **Step 6.3a, Share 1** under the committed multi-file convention with global section numbering preserved. The program of record — status, Wave records, repair ladder, and References — lives in [`docs/qnir.md`](https://github.com/cdqn5249/cdqn/blob/main/docs/qnir.md); this companion inherits its DRAFT status and is not promoted to the canon. Like `docs/qnir_containers.md` and `docs/qnir_calls.md`, this companion is a **new section**, not a moved monolith block: it has no predecessor in the v0.3.0-draft.5 monolith, and the §9 body below is its initial committed content.
 
 The section is grounded in the read-only measurement record [`docs/logs/qnir/step6-3-bootstrap-trade-study.md`](https://github.com/cdqn5249/cdqn/blob/main/docs/logs/qnir/step6-3-bootstrap-trade-study.md) and the three Step-6.3 Bootstrap-Profile prerequisites of `docs/qnlang.md` §7.3. No §1–§8 byte, golden vector, fixture, glossary entry, or navigation entry is edited by this share. No `docs/qnir.md` §1.3 pointer is added: the §1.3 register names the five *deferred* families (Calls, Containers, Saturation, Fork–join, Road proofs), whereas this share introduces a new §9 section for three *prerequisite* operations; the Step-6.1/6.2 pointers were inline amendments to existing deferral rows, and there is no corresponding row to amend here. Saturation (`OP_SATURATE`, `QO-28`) remains explicitly deferred to **Step 6.3b** (§9.7).
+
+## Revision Record (v0.3.0-draft.37.1 — Axiom 13 / DeepReview v0.7 documentation alignment, 2026-12-08)
+
+This additive, documentation-only record resolves the verified `src/qnir` alignment findings recorded in `docs/logs/qnir/t111-qnir-doc-alignment.md`: §9.2's `bnd(w)` is the §2.6 bound word decoded by `dec_bnd()` and **directly encodes the bit-width** `w ∈ {8, 16, 32, 64}`, with operands `0 <= val <= 2^w - 1` and shifts `0 <= s < w` (matching the `B6b` width-128 refusal), removing the earlier `1..=2^w-1` bound conflict; the two `A§2.6` table headers are corrected to `§2.6`; §9.4 states the composition of SCC-additive `B_hat` with `qir-enc-4` key-9 callees under `Σ dp_states(callee) + #call_sites + caller_scc_states <= S_max` and records the formal soundness proof / irreducible-multi-entry-SCC gating as an open Step-6.3 hardening item; §9.5 records the `4.43×` `Q_HASH` anchor sensitivity alongside `P_gap = UNRESOLVED`; and §9.6's `B3b` listing restores its declared `B0:2 HALT` (`B_hat = 318` is unchanged). No opcode tag, word grammar, charge, bound, fixture number, committed byte, or digest changes: `B1`–`B6` and block digest `b6e8626488aa936a` remain as committed, no new glossary slug or `term.html` include is introduced, and QnIR remains `[PENDING]`.
 
 ---
 
@@ -52,9 +56,9 @@ This section declares the **Step-6.3a Bootstrap Extension**: encoding version **
 
 ### 9.2 The Five Bitwise Opcodes (Tags `32`–`36`)
 
-All five use §2.6's uniform trailing `ext` word. `ref` is one word, `bnd` is the canonical `INT_POS` bound sequence (type-tag word, count word, magnitude words), and `tag`, `ext` are one word each. Operand values are exact integers carried over a `w`-bit transport with `w ∈ {8, 16, 32, 64}`; `bnd` MUST be `INT_POS` with `0 <= bnd <= 2^w - 1`.
+All five use §2.6's uniform trailing `ext` word. `ref` is one word, `bnd` is the canonical `INT_POS` bound sequence (type-tag word, count word, magnitude words), and `tag`, `ext` are one word each. Operand values are exact integers carried over a `w`-bit transport; **`bnd(w)` directly encodes the bit-width** `w ∈ {8, 16, 32, 64}` as decoded by `dec_bnd()` (`src/qnir/src/interp.rs:226–233`, read at the bitwise operand site `interp.rs:480`), not a value-magnitude bound in `1..=2^w-1`. Every operand value `val` satisfies `0 <= val <= 2^w - 1`; for `BSHL`/`BSHR` the shift amount satisfies `0 <= s < w`. The closed width set is re-checked at dispatch (`interp.rs:1891`), matching the `w = 128` refusal of `B6b`.
 
-| Tag | Opcode | A§2.6 64-bit word sequence | Result |
+| Tag | Opcode | §2.6 64-bit word sequence | Result |
 |---:|---|---|---|
 | `32` | `BAND` | `32, ref(a), ref(b), bnd(w), ext` | bitwise AND of `a`, `b`, masked to `w` bits |
 | `33` | `BOR` | `33, ref(a), ref(b), bnd(w), ext` | bitwise OR of `a`, `b`, masked to `w` bits |
@@ -62,11 +66,11 @@ All five use §2.6's uniform trailing `ext` word. `ref` is one word, `bnd` is th
 | `35` | `BSHL` | `35, ref(a), ref(s), bnd(w), ext` | `(a << s) & (2^w - 1)` |
 | `36` | `BSHR` | `36, ref(a), ref(s), bnd(w), ext` | logical `a >> s` over `w` bits |
 
-**Pre-dispatch rejection.** Before any effect posts, the validator checks (a) `bnd` is a canonical `INT_POS` whose value is in `1..=2^w-1` for the declared `w` and (b) for `BAND`/`BOR`/`BXOR`, both operand values are non-negative and `< 2^w`; for `BSHL`/`BSHR`, the shift amount `s` satisfies `0 <= s < w` and `a` is non-negative and `< 2^w`. A negative operand, an operand `>= 2^w`, `s >= w`, or an invalid `bnd` births `EXPRESSION_TOO_COMPLEX` fatally at that transition (§2.5); the rejecting transition is counted in `n` but posts **`0 U`** (§3.1), no value instance is bound, and no existing instruction or golden byte is re-versioned. No new token is born. The four choices of `w` are the **closed** width set: `w` outside that set is a static illegality at encode time, not a runtime branch.
+**Pre-dispatch rejection.** Before any effect posts, the validator checks (a) the decoded `bnd(w)` is in the closed width set `{8, 16, 32, 64}` — `bnd(w)` *is* the width, not a bound confined to `1..=2^w-1` — and (b) for `BAND`/`BOR`/`BXOR`, both operand values satisfy `0 <= val <= 2^w - 1`; for `BSHL`/`BSHR`, the shift amount satisfies `0 <= s < w` and the shifted operand satisfies `0 <= a <= 2^w - 1`. A negative operand, an operand outside `0..=2^w-1`, `s >= w`, or a width outside the closed set births `EXPRESSION_TOO_COMPLEX` fatally at that transition (§2.5); the rejecting transition is counted in `n` but posts **`0 U`** (§3.1), no value instance is bound, and no existing instruction or golden byte is re-versioned. No new token is born. The four choices of `w` are the **closed** width set: `w` outside that set is a static illegality at encode time where encoding is validated, and is re-checked as a typed fatal at dispatch (`interp.rs:1891`), never a runtime branch outside the four widths.
 
 ### 9.3 `Q_HASH` (Tag `37`)
 
-| Tag | Opcode | A§2.6 64-bit word sequence | Result |
+| Tag | Opcode | §2.6 64-bit word sequence | Result |
 |---:|---|---|---|
 | `37` | `Q_HASH` | `37, ref(v), cnt(b_bnd), ext` | 4-word `TUPLE` of the SHA-256 digest of `v`'s canonical §2.6 bytes |
 
@@ -90,12 +94,16 @@ The committed global-product surrogate of §3.4 computes the structural state co
 
 An overflow or a sum above `S_max` refuses before any DP table is allocated; no partial or truncated DP is admitted. The per-component DP and the gate are profile data riding `V`, not core validity limits (Obj 2). **Value identity is preserved**: `B_hat_scc(P) == B_hat_global(P)` on every globally admissible graph — verified on all **51/51** committed core `X` vectors in the Step-6.3a study, and on all admissible synthetic sequential/nested graphs (§9.6 `B4`, `B5`). Where the global product refuses, the SCC form admits with a finite bound and a numerically identical `B_hat` for every path the global DP could have certified. `B_hat(P) >= Work(E)` and `reserved = charged + refunded` (§3.3) are unchanged.
 
+**Composition with `qir-enc-4` key-9 callees (T111).** When an Intent carries the §8.2 `callees` table, `dp_states(callee)` for each callee is that callee's own **SCC-additive state sum** `Σ_j |SCC_j(callee)| · Π_{e ∈ SCC_j(callee)} (ceil_e + 1)`, not a single global product. Composition is additive over callees, call sites, and the caller's SCC states under **`Σ dp_states(callee) + #call_sites + caller_scc_states <= S_max`**: each callee is folded at its call sites without inlining its CFG, preserving §8.4's compositional shape and the `None → EXPRESSION_TOO_COMPLEX` refusal. **Open Step-6.3 hardening item:** a formal soundness proof of the SCC-additive surrogate and explicit gating of irreducible multi-entry SCCs are not yet discharged — the 51/51 parity evidence of this section and §9.7 is measurement evidence, not a proof, and no such proof or gating is claimed here. No opcode, charge, fixture number, or digest changes.
+
 ### 9.5 Static Cost Domain (`qir-prof-ext-bootstrap-1`)
 
 The profile declares: `gateway = 20 U`, `trip_ceiling = 1`, `S_max = 4096`, `C_max = 8`, `F_max = 64`, `max_cap = 65536`, `max_batch = 64`, and `max_hash_bytes = 65536`. Core opcodes keep their §3.2 `4 U` class; container opcodes keep their `qir-prof-ext-containers-1` charges; call opcodes keep their `qir-prof-ext-calls-1` charges. The new charges are site-stable, positive, and functions of declared data only:
 
 - **Tags `32`–`36` (bitwise): `4 U` each.** This preserves the core minimum positive base of `docs/qnir_accounting.md` §3.2 while replacing a measured `388`–`418 U` + `24,576 B` arithmetic emulation with a `64 B` (or `72 B` for an immediate-shift candidate) native form — a ~100× work reduction on the recorded host. No operand value or runtime width enters the charge; the declared `w` selects admissibility, not price.
 - **Tag `37` (`Q_HASH`): `160 + 130 * ceil(b_bnd / 64)` U.** Calibrated under F14 from the Step-6.3a measurements (`182/329/448/717/1211/2210 U` at `b_bnd = 32/64/128/256/512/1024`, fit intercept `160.3 U`, slope `129.2 U` per 64-byte block). The argument is the **declared** `b_bnd`, never the runtime byte length; a flat `4 U` hash charge is prohibited as under-billing. The digest's emitted identity is `sha-256:<hex>`.
+
+**Anchor sensitivity (T111).** The declared charge is anchor-dependent: the Step-6.3a study measured `1 U = 2.05 ns` under the median-4U anchor versus `0.463 ns/U` under the fastest-op (`MUL`) anchor, a `2.05 / 0.463 ≈ 4.43×` ratio, so a profile publishing the latter anchor must re-price the hash class rather than reuse the median-anchor coefficients. This is single-host evidence and does **not** resolve portability: `P_gap` remains `UNRESOLVED` until a required target profile set `R` is declared with single-host-independent evidence (§9.5–§9.7). No declared number in this profile changes.
 
 `W_worst` for BOC Stage 2 is computed from these declared charges, never from the measured nanosecond samples. Portability (`P_gap`) remains UNRESOLVED until a required profile set `R` is declared with single-host-independent evidence (Step-6.3a Stage-2 record).
 
@@ -143,6 +151,7 @@ B3  B0:0 CONST imm=5, bnd INT_POS<=2^64-1 -> v0
     B0:2 HALT
 B3b B0:0 CONST imm=5, bnd INT_POS<=2^64-1 -> v0
     B0:1 Q_HASH v0, b_bnd=16, ext -> REJECT (24 bytes > 16)
+    B0:2 HALT
 ```
 
 The canonical §2.6 bytes of `INT_POS 5` are the 24 bytes
