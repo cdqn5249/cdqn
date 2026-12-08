@@ -2,8 +2,8 @@
 layout: default
 title: QnLang — Rung-0 Candidate Specification (High-Level Authoring Language)
 description: QnLang v0.1 Rung-0 — CAE-AST semantic model, operator hygiene, formal EBNF, six-domain type system, zero-concession compiler, and R11' lowering overview
-version: 0.1.0-draft.7
-updated: 2026-12-07
+version: 0.1.0-draft.8
+updated: 2026-12-08
 author: Christophe Duy Quang Nguyen
 license: Scaling Source License (SSL) 1.0
 license_file: LICENSE.md
@@ -70,8 +70,8 @@ terms_used:
 | Field | Specification |
 |---|---|
 | **Document Title** | QnLang — Rung-0 Candidate Specification (High-Level Authoring Language) |
-| **Version** | 0.1.0-draft.6 |
-| **Last Updated** | 2026-11-28 |
+| **Version** | 0.1.0-draft.8 |
+| **Last Updated** | 2026-12-08 |
 | **Author** | Christophe Duy Quang Nguyen |
 | **License** | [Scaling Source License (SSL 1.0)](https://github.com/cdqn5249/cdqn/blob/main/LICENSE.md) |
 | **Status** | Candidate Specification — QnLang Rung-0 (Not Promoted; QnLang remains [PENDING]) |
@@ -125,7 +125,7 @@ Value identity and derivation identity are separated. `NameMap` is an **optional
 
 ### 2.3 Affine memory purity and COW fallback
 
-**Immutable scalars** (`Qm`, `Qleaf`, `rat`, `TermH`) are copyable: they carry no mutable state and can be referenced repeatedly. **Governed containers** (`Q(array)`, `Q(table)`) obey linear ownership across `Q(store)`, `Q(arr_set)`, `Q(batch)`, and `Q(drop)`: every container value is consumed exactly once by its terminal transition. `Q(arr_set)` linearly consumes its source `Q(array)` and returns a fresh array version; it does not mutate in place. `Q(fold)`, `Q(load)`, `Q(arr_len)`, and `Q(arr_get)` take an immutable borrow and do not consume the container. SSA names are **never rebound**; a second mint of the same name is `E_NAMESPACE_COLLISION`, a standing well-formedness invariant enforced ahead of the 14 semantic gates.
+**Immutable scalars** (`Qm`, `Qleaf`, `rat`, `TermH`) are copyable: they carry no mutable state and can be referenced repeatedly. **Governed containers** (`Q(array)`, `Q(table)`) obey linear ownership across `Q(store)`, `Q(arr_set)`, and `Q(drop)`: every container value is consumed exactly once by its terminal transition. `Q(arr_set)` linearly consumes its source `Q(array)` and returns a fresh array version; it does not mutate in place. `Q(fold)`, `Q(load)`, `Q(arr_len)`, and `Q(arr_get)` take an immutable borrow and do not consume the container. SSA names are **never rebound**; a second mint of the same name is `E_NAMESPACE_COLLISION`, a standing well-formedness invariant enforced ahead of the 14 semantic gates.
 
 Rung-0 default memory discipline is affine: a binding is consumed exactly once unless declared persistent. When structural sharing across versions is needed, the source names an admitted persistent container:
 
@@ -217,11 +217,11 @@ contract_item    := "Qs(" ident "," ident ")" | "Qphy(" ident ")" | "Qchem"
                   | "may_emit(" ident { "," ident } ")" ;
 
 param_list       := ident ":" qtype { "," ident ":" qtype } ;
-variant_arm      := ident "(" [ param_list ] ")" ;
+variant_arm      := ident [ "(" [ param_list ] ")" ] ;
 ident            := letter { letter | digit | "_" } ;
 string           := "\"" { letter | digit | "_" | "-" | "." | "/" } "\"" ;   (* quoted module path *)
 hex64            := ( digit | "a" | ... | "f" | "A" | ... | "F" ) 64 ;
-qualified_ident  := ident { "::" ident } ;        (* alias::name imports *)
+qualified_ident  := ident { "::" ident } ;        (* a bare ident is the 1-segment case; alias::name imports *)
 uint             := digit { digit } ;
 sint             := [ "-" ] uint ;
 digit            := "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" ;
@@ -252,7 +252,7 @@ container_ctor   := "Q(arr_new)<" qtype "," "cap(" uint ")" ">"
 target_pat       := ident | "(" ident { "," ident } ")" ;
 expr_list        := expr { "," expr } ;
 
-primary          := qprim | ident | "(" expr { "," expr } ")"
+primary          := qprim | qualified_ident | "(" expr { "," expr } ")"
                   | container_ctor | builtin_call | structured ;
 
 builtin_call     := "Q(metric_dot)" "(" expr "," expr ")"
@@ -282,9 +282,9 @@ structured       := "Q(2:split)" "(" expr ")" "{" "T" "->" block [ ";" ] "F" "->
                        "->" target_pat [ "or_else" block ] ;
 
 postfix          := primary { "." ( uint | ident | ident "?" ) | "(" [ expr_list ] ")" } ;
-unary            := ( "-" | "~" ) postfix ;
-binary           := unary ( "+" | "-" | "*" | "=" | "!=" | "~="
-                         | "<" | "<=" | ">" | ">=" | "&&" | "||" ) unary ;
+unary            := [ "-" | "~" ] postfix ;
+binary           := unary { ( "+" | "-" | "*" | "=" | "!=" | "~="
+                         | "<" | "<=" | ">" | ">=" | "&&" | "||" ) unary } ;
 range            := "[" expr ( ".." | "..<" ) expr "]" ;
 expr             := binary | range ;
 
@@ -301,6 +301,8 @@ No production introduces an implicit value, a pointer, a floating literal, an un
 
 **Revision record (v0.1.0-draft.6, Axiom 13/14 — additive array reads and linear update).** `Q(arr_len)`, `Q(arr_get)`, and `Q(arr_set)` are added as source built-ins, with no change to `Q(store)`, `Q(fold)`, `Q(load)`, `Q(batch)`, `Q(drop)`, `Q(arr_new)`, tuple `.0`/`.1`, `=`, or `Q(2:split)`. `Q(arr_len)`/`Q(arr_get)` are immutable borrows; `Q(arr_set)` linearly consumes its input array and returns a fresh version. The mappings are aligned to `docs/qnir_containers.md` §7.3–§7.5: `ARR_LEN=18`, `ARR_GET=19`, `ARR_SET=20`, `4 U`, `8 U`, `10 U`. No `Q(arr_batch)`, no byte/string literal sugar, no new glossary slug or term include, no `src/` or `docs/qnir*` change, and QnLang remains `[PENDING]`.
 
+**Revision record (v0.1.0-draft.8, Axiom 13 — DeepReview v0.7 QnLang/DCC alignment and T106–T112 sync).** This additive record preserves every prior record, table, digest, and §6.4 program verbatim and resolves the remaining review findings in three places. §4 makes `variant_arm` admit zero-argument unit variants, wires `qualified_ident` into `primary` (a bare `ident` is its 1-segment case), and makes the `unary` prefix and `binary` operator repetitions optional as implemented. §2.3/§6.1 drop the stale `Q(batch)` linear-consumer mention; §5.1 records T112's `Contract`-base alias resolution and bound/range/scalar delegation; §6.2 resolves the draft.4/draft.7 Gate-14 conflict (Cartesian `gates::check` for `qir-enc-4` vs T112 SCC-additive `gates::check_with_target` for `--target qir-enc-5`; `![budget(W U)]` checked against `P.work_budget` only when `Some`, never `S_max`, with `lower.rs` owning `B_hat <= declared budget`); §5.6 restores the `<unit(...)>` spelling. §7.1 escapes the SCC table pipes and records the T108 `zoom`/`Q(metric_dot)`/`Q(match)` rows plus the algorithm-agility boundary; §7.2 records T106's CBOR mask fix and refines the T99 post-mortem. No new glossary slug or term include is introduced; QnLang remains `[PENDING]`.
+
 ---
 
 ## 5. Type System, Built-in Signatures & Six Orthogonal Domains
@@ -309,7 +311,7 @@ No production introduces an implicit value, a pointer, a floating literal, an un
 
 A QnLang type is a declared tuple `(domain, tag, bound, unit?, liveness)`; inference is absent. `Q(variant)` declares a closed sum, `Q(match)` eliminates it with exhaustive branches, and `Q(type)` names a structural type. A variant value carries its constructor tag and payload canonical bytes. Token-state transitions are explicit in source. The five-level `C|E|H|N|U` lattice is carried as a declared type attribute.
 
-**[v0.1.0-draft.7] Structural typing (`T97`).** The compiler's type environment is a structural `QType` (`src/qnlangc/src/qtype.rs`), not raw strings: `QType::parse` is total (`Unknown` on unrecognized syntax), alias resolution chases `Q(type)` names with a visited-set cycle guard that terminates deterministically and fails closed (an unresolved cycle stays an `Alias` with no bound), and a `Contract` suffix (`T![...]`) preserves its legacy non-scalar/`None` reading. No inference is introduced; the declared tuple remains authoritative.
+**[v0.1.0-draft.7; T112 update] Structural typing (`T97`/`T112`).** The compiler's type environment is a structural `QType` (`src/qnlangc/src/qtype.rs`), not raw strings: `QType::parse` is total (`Unknown` on unrecognized syntax), alias resolution chases `Q(type)` names with a visited-set cycle guard that terminates deterministically and fails closed (an unresolved cycle stays an `Alias` with no bound), and a `Contract` suffix (`T![...]`) **delegates `bound_hi`, `range`, and `is_known_scalar` to its base** (as `tuple_fields`/`array_parts` already did). Under **T112**, `resolve(env)` recurses into `Contract.base` using the same visited-set guard, so aliases inside a suffix (`T![...]`) resolve through the environment while a contract alias cycle still fails closed; the pre-T112 legacy non-scalar/`None` reading is superseded. No inference is introduced; the declared tuple remains authoritative.
 
 ### 5.2 Explicit built-in signatures
 
@@ -359,7 +361,7 @@ All built-ins used by §4 or §6 have exactly one declared signature:
 
 ### 5.6 `Qphy`
 
-`Qphy` declares `Qphy<unit(...), T>` and `Q(0)<unit(...)>` typed quantities, five declared physical anchors, and `leash(...)`. Units are part of the type; `Q(0)<J>` and `Q(0)<s>` are distinct. No wall-clock or unmetered energy source is admitted. The physical anchors are those registered in `docs/qphy.md`; QnLang names them, it does not re-derive them.
+`Qphy` declares `Qphy<unit(...), T>` and `Q(0)<unit(...)>` typed quantities, five declared physical anchors, and `leash(...)`. Units are part of the type; `Q(0)<unit(J)>` and `Q(0)<unit(s)>` are distinct. No wall-clock or unmetered energy source is admitted. The physical anchors are those registered in `docs/qphy.md`; QnLang names them, it does not re-derive them.
 
 ### 5.7 `Qchem`
 
@@ -379,7 +381,7 @@ All built-ins used by §4 or §6 have exactly one declared signature:
 
 ### 6.1 Compiler principle
 
-`qnlangc` admits no concession: every bound, unit, domain, and lifetime is declared. It lowers CAE-AST to `Qexpr` and then to the explicitly selected target `qir-enc-4` or `qir-enc-5`; it never invents a default and never silently drops a receipt. Diagnostic totality is the `R12'` obligation: every rejected program receives both a machine tuple and a human summary. Immutable scalars are copyable; governed containers are linear across `Q(store)` / `Q(batch)` / `Q(drop)`; SSA names are never rebound (`E_NAMESPACE_COLLISION`, enforced ahead of the 14 gates).
+`qnlangc` admits no concession: every bound, unit, domain, and lifetime is declared. It lowers CAE-AST to `Qexpr` and then to the explicitly selected target `qir-enc-4` or `qir-enc-5`; it never invents a default and never silently drops a receipt. Diagnostic totality is the `R12'` obligation: every rejected program receives both a machine tuple and a human summary. Immutable scalars are copyable; governed containers are linear across `Q(store)` / `Q(arr_set)` / `Q(drop)`; SSA names are never rebound (`E_NAMESPACE_COLLISION`, enforced ahead of the 14 gates).
 
 ### 6.2 Fourteen semantic gates
 
@@ -405,6 +407,8 @@ Plus the standing invariant `E_NAMESPACE_COLLISION`: SSA names are never rebound
 **Bootstrap-profile gate refinements (v0.1.0-draft.4).** Under `--target qir-enc-5`, gate 2 (`E_BOUND_OVERFLOW`) rejects a bitwise operand outside `0..2^w-1` and a `Q(hash)` byte bound outside `1..=65536`; gate 14 (`E_SMAX_OR_BUDGET`) rejects `s >= w` on `Q(bshl)`/`Q(bshr)` and applies the SCC-additive structural count `Σ_i |SCC_i|·(trip+1)^|BE_i| <= 4096` to declared `trip(K)` loops. Under `--target qir-enc-4` the same constructs are rejected as target mismatches; no target is ever inferred from source.
 
 **DCC-profile gate refinements (v0.1.0-draft.7; `T94`/`T96`/`T98`).** The `Q(dcc)` header is closed over the registry of `docs/dcc_profile.md` §3: `d`, `dc`, `dcc0`..`dcc4` are the baseline aliases; `dcc_pure_1` and `dcc_strict_1` are the tight profiles; an unregistered identifier is gate 10 `E_GROUNDING_VIOLATION`. Under a `may_emit = false` profile, `emit`, `Q(halt_with)`, and `![may_emit(...)]` are gate 13 `E_UNDECLARED_TERMINAL_STATUS`. Gate 14 uses the profile's `S_max` (`4096` or `1024`) for `![budget(W U)]`, `trip(K)`, and the declared trip product `∏(trip_i+1)`; it also rejects a longest `OP_CALL` chain above `c_max` or a callee parameter count above `f_max` (the callee count is never a depth bound). Lowering rejects a target encoding above the profile's `enc_max` with `E_TARGET_MISMATCH`. `Q(use)` imports attenuate by the meet `P_eff = P_inner ⊓ P_ctx`; an unclosed meet fails closed (`E_GROUNDING_VIOLATION`) and never escalates to the baseline `d` (see `docs/dcc_profile.md` §3.1/§4).
+
+**Gate-14 conflict resolution (v0.1.0-draft.8; `T112`; `SUPERSEDES_FOR_CURRENT_CONTEXT` for the draft.4/draft.7 wording under `docs/boc.md` §9.8).** The draft.4 `Σ_i |SCC_i|·(trip+1)^|BE_i|` sentence recorded the Step-6.3a design target, not the implemented default checker; both earlier paragraphs remain valid in their original context. The current rule is target-explicit: `gates::check` (the default and every pre-T112 caller, i.e. `qir-enc-4`) applies the **Cartesian** structural bound `∏(trip_i + 1) <= s_max`; `--target qir-enc-5` calls `gates::check_with_target` (**T112**), which applies the **SCC-additive** count — nested loops within one SCC multiply `(trip+1)`, disjoint sequential loops sum, and the sum must be `<= s_max`. Both retain the per-site `trip(K) <= s_max`, the `c_max` call-chain ceiling, and the `f_max` callee-`argc` ceiling. `![budget(W U)]` is a work quantity: Gate 14 checks it against `P.work_budget` **only when `Some`**, never against the `S_max` state cardinality; `lower.rs` remains the authority for `B_hat <= declared budget` (`E_SMAX_OR_BUDGET`). For `Q(use)` imports the asymmetric `P_eff = P_root ◁ P_lib` of `T107` applies, not the symmetric meet (see `docs/dcc_profile.md` §4).
 
 ### 6.3 Dual-channel diagnostics
 
@@ -560,10 +564,10 @@ The {% include term.html id="terminal-exactness" text="Terminal Exactness" %} ru
 | `[lo..hi]`, `[lo..<hi]` | `TUPLE` (tag 3) of two `CONST` endpoint values with the declared qtype bound; `..<` records the exclusive endpoint as declared (no implicit decrement) | 4 + 2·4 U |
 | `.exact?` on `Qm[..]` | `CMP` (tag 10) of the value against canonical zero `Q(0)` with `rng = [0..0]`, result `bnd bool <= 1` | 4 + 4 U |
 | `scale_leaf`, `align` | §7.1 normalization identities: fold into the operand's frozen mantissa and `z_min`; no opcode, same SSA ref | 0 U |
-| `zoom(al, z_min)` | `CONST` with `imm = ZOOM(N(q), z_qnir)`, `z_qnir = -z_min` (`INT_NEG` for `z_min > 0`, `INT_POS 0` for `z_min = 0`), odd mantissa `N(q)`; canonical zero has `q = 0, z_min = 0` (qm.md §4.3) | 4 U |
+| `zoom(al, z_min)` | **T108**: normalize to `N(q, z_qnir)` with `z_qnir = -z_min` and odd mantissa (`z_min > 0` → `INT_NEG` exponent; canonical zero `(0,0)`). `z_qnir == 0` canonicalizes to an integer `CONST` (`INT_POS`/`INT_NEG`); `m > 0 && z_qnir != 0` emits `ZOOM(N(q), z_qnir)`; `m < 0 && z_qnir != 0` fails closed `E_LOWERING_AMBIGUOUS` under the frozen non-negative-mantissa contract (`value.rs:181–186`, qm.md §4.3) | 4 U |
 | `leash`, `metabolic_cap`, `may_emit`, `modal_as`, `cut`, `drop`, `reuse` | domain-erasure identities (§7.1 step 2): same SSA ref, authorization/affine burn recorded as a receipt witness; no opcode | 0 U |
 | `Q(2:cons)(a,b)` | `TUPLE` (tag 3), `cnt = 2`, two field `bnd`s, refs `a, b` | 4 U |
-| `Q(metric_dot)(a,b)` | `MUL` (tag 7) with the declared element bound, then the enclosing `=` becomes `CMP` (tag 10) against `Q(0)` with `rng = [-1..1]`, result `bnd bool <= 1` | 4 + 4 U |
+| `Q(metric_dot)(a,b)` | **T108**: scalar operands lower to `OP_MUL` (tag 7) with the declared element bound, then the enclosing `=` becomes `CMP` (tag 10) against `Q(0)` with `rng = [-1..1]`, result `bnd bool <= 1`; equal-arity `Q(tuple)` operands contract element-wise via `FIELD` (tag 4) + `MUL` + `ADD` instead of applying `MUL` to the tuples | 4 + 4 U (scalar); tuple contraction adds `FIELD`/`MUL`/`ADD` per element |
 | `Q(arr_new)<T,cap(N)>` | tag 17 with `bnd(cap N)`, `bnd(elem bound of T)`, `ext = 0` | 4 U |
 | `Q(arr_len)(arr)` | tag `18` `ARR_LEN`, `ref(arr), bnd(len <= N), ext = 0` | 4 U |
 | `Q(arr_get)(arr, idx)` | tag `19` `ARR_GET`, `ref(arr), ref(idx), bnd(val <= elem_bnd(T)), ext = 0` | 8 U |
@@ -579,8 +583,10 @@ The {% include term.html id="terminal-exactness" text="Terminal Exactness" %} ru
 | `Q(band)(a,b)`, `Q(bor)(a,b)`, `Q(bxor)(a,b)` (`qir-enc-5` only) | tags `32`/`33`/`34` with `ref(a)`, `ref(b)`, `bnd(w)` (`w` from the declared `u8`/`u16`/`u32`/`u64` type), `ext` | 4 U |
 | `Q(bshl)(a,s)`, `Q(bshr)(a,s)` (`qir-enc-5` only) | tags `35`/`36` with `ref(a)`, `ref(s)`, `bnd(w)`, `ext`; `0 <= s < w` enforced by gate 14; result masked to `w` bits | 4 U |
 | `Q(hash)(x, Q(b))` (`qir-enc-5` only) | tag `37` with `ref(x)`, one-word static `b_bnd = b`, `ext`; binds a 4-word `TUPLE` of 64-bit digest words (`§9.3` layout); `1 <= b <= 65536` | `160 + 130·ceil(b/64)` U |
-| `Q(loop) trip(K) B` / `Q(loop) @[trip(K)] B` | declared BR/JMP back-edge block with `trip(K)` ceiling; the branch condition is a `CMP` of the loop counter against `K`, the back edge carries the incremented counter, and the exit block binds the tail. Under `qir-enc-5` admission uses the SCC-additive count `Σ|SCC_i|·(K+1)^|BE_i| <= S_max = 4096`; Stage 0 emits the equivalent straight-line `trip(K)` unrolling in block 0 with the same charge and ceiling witness | `K·(body charge + CMP 4 + CONST 4)` U |
-| `Q(variant) V { A(a:T), B(b:T) }` / `Q(match)(v) { A -> eA; B -> eB; }` | variant value is a tagged `TUPLE [tag_idx, payload]` (`FIELD` tag 4 reads the tag); match emits one `CONST arm_idx` + `CMP(tag == arm_idx, rng [0..0])` + `MUL(cmp, lowered arm)` per arm and sums the guarded results with `ADD` — exhaustive deterministic dispatch with no implicit fallthrough | `n·(CONST 4 + CMP 4 + MUL 4 + arm) + (n−1)·ADD 4` |
+| `Q(loop) trip(K) B` / `Q(loop) @[trip(K)] B` | declared BR/JMP back-edge block with `trip(K)` ceiling; the branch condition is a `CMP` of the loop counter against `K`, the back edge carries the incremented counter, and the exit block binds the tail. Under `--target qir-enc-5` admission uses the SCC-additive count `Σ\|SCC_i\|·(K+1)^\|BE_i\| <= S_max = 4096`; under `qir-enc-4` the Cartesian `∏(K+1) <= S_max` applies (§6.2). Stage 0 emits the equivalent straight-line `trip(K)` unrolling in block 0 with the same charge and ceiling witness | `K·(body charge + CMP 4 + CONST 4)` U |
+| `Q(variant) V { A(a:T), B(b:T) }` / `Q(match)(v) { A -> eA; B -> eB; }` | variant value is a tagged `TUPLE [tag_idx, payload]` (`FIELD` tag 4 reads the tag); match emits one `CONST arm_idx` + `CMP(tag == arm_idx, rng [0..0])` + `MUL(cmp, lowered arm)` per arm and sums the guarded results with `ADD` — exhaustive deterministic dispatch with no implicit fallthrough. **T108**: the raw `OP_CMP` (`-1/0/1`) is first folded to `{0,1}` via `1 - cmp * cmp` before arm weighting/sum; Stage 0B evaluates all arm bodies eagerly in the single entry block, while future `BR`/`JMP` multi-block dispatch remains a separate structural task | `n·(CONST 4 + CMP 4 + MUL 4 + arm) + (n−1)·ADD 4` (T108 adds `CMP 1`, `MUL 4`, `CONST 4`, `SUB 4` per arm) |
+
+**Algorithm-Agility Boundary.** The `sha-256:` digest in `Q(use)` and the `4×u64` digest layout in `Q(hash)` are only the Rung-0 / `qir-enc-5` initial baseline; future hash algorithms extend through versioned profiles, migration receipts, and re-witnessing under `docs/simemp.md` §4.3 and `docs/boc.md` §9.6, never by silently changing a committed byte.
 
 Two §6.4 ambiguities are resolved here explicitly, not by inference:
 
@@ -614,7 +620,9 @@ Two §6.4 ambiguities are resolved here explicitly, not by inference:
 
 The iterative compiler uses `Q(array)` as arena and `Q(variant)` as tagged union; recursion is a trip-bounded worklist under `C_max = 8`.
 
-**Stage-1 `T99` post-mortem (reverted).** A single-digit negation slice (`-Q(k)`, `k ∈ 1..9`) was attempted across `types -> lexer -> parser -> emit`: the lexer can tag a bare `-` distinctly from `->`, the parser can latch a sign bit, and `emit` can mask it off the digit. The end-to-end negative driver failed twice in the unrolled fold with `ARR_LEN` (tag 18) container-liveness `EXPRESSION_TOO_COMPLEX` at `pc=(0,404)`, and all changes were reverted under the 2-try STOP gate. No `-Q(k)` support is claimed; Stage-1 generalization remains open.
+**Stage-1 `T106` CBOR additional-info fix.** `cbor.qnl`'s `cbor_uint_head` used `Q(23)` (`0b10111`), whose cleared bit 3 mapped CBOR additional-info `8..15` to `0..7`; it is now `Q(31)` (`0x1f`), so `8..15` are preserved while `0..7` and `16..23` are unchanged. The falsifiable probe asserts `cbor_uint_head(Q(8)) == 8`, `cbor_uint_head(Q(15)) == 15`, and `cbor_array_header(Q(8)) == 136` (`t106-cbor-mask-fix.md`).
+
+**Stage-1 `T99` post-mortem (reverted).** A single-digit negation slice (`-Q(k)`, `k ∈ 1..9`) was attempted across `types -> lexer -> parser -> emit`: the lexer can tag a bare `-` distinctly from `->`, the parser can latch a sign bit, and `emit` can mask it off the digit. The end-to-end negative driver failed twice at fold entry: in the unrolled Block 0, `ARR_LEN` (tag 18) checks `bnd(hi)` against the per-instance container store, and the re-minted negative-slice instance is rejected there with `EXPRESSION_TOO_COMPLEX` at `pc=(0,404)`. All changes were reverted under the 2-try STOP gate. No `-Q(k)` support is claimed; Stage-1 generalization remains open.
 
 ### 7.3 Step-6.3 / Bootstrap-Profile prerequisites
 
