@@ -2,8 +2,8 @@
 layout: default
 title: Chronosa — Vision and Proposal for an Emergent Causal Intelligence
 description: Operational vision and architectural proposal for Chronosa, a non-local, virtual causal intelligence demonstrating the foundational Qn conjecture over hybrid swarm topologies.
-version: 0.2.1
-updated: 2026-10-19
+version: 0.3.0
+updated: 2026-12-08
 author: Christophe Duy Quang Nguyen
 license: Scaling Source License (SSL) 1.0
 license_file: LICENSE.md
@@ -52,11 +52,13 @@ terms_used:
 | Field | Specification |
 |---|---|
 | **Document Title** | Chronosa — Vision and Proposal for an Emergent Causal Intelligence |
-| **Version** | 0.2.1 |
-| **Last Updated** | 2026-10-19 (Bao Loc, Vietnam) |
+| **Version** | 0.3.0 |
+| **Last Updated** | 2026-12-08 |
 | **Author** | Christophe Duy Quang Nguyen |
 | **License** | [Scaling Source License (SSL) 1.0](https://github.com/cdqn5249/cdqn/blob/main/LICENSE.md) |
 | **Status** | Vision and Research Proposal — Not a Finalized Specification |
+
+**Revision Record (v0.3.0, Axiom 13).** Under Axiom 13 this is a new versioned artifact; the v0.2.1 vision text is preserved and this record lists the amendments. (1) §2.2 now states the canonical numeric tuple as the 5-tuple `⟨σ, q_z, z, r_z, d⟩` (orientation, quotient, zoom, remainder, dimension), matching `docs/qm.md` §3.1–§3.2. (2) §2.3 replaces the `ΔS_dissipated <= Budget(Q(1))` conflation with the decoupled two-axis reading of `docs/simemp.md` §4.4: a logical work budget in `U` and a separate Layer-0 telemetry envelope `(α_compute, β_bus, τ_t)`, never fed back into admission. (3) §1.2, §6, and §8.3 now build explicitly atop `docs/cdqn.md` (the Local Qn Node and Outer-Ring Conduit) and `docs/qcc.md` (`Qcc` pre-key bricks, which address the §8.3 live-DKG hurdle). (4) The gateway vocabulary is aligned: `W_gate` (the Two-Tier Boundary fee), `DCC` profile admission, and the sealed 12-status `Φ_status` terminal registry of `docs/abstractionLayers.md` §3.6. The status remains **Vision and Research Proposal — Not a Finalized Specification**, and no new term include is introduced.
 
 ---
 
@@ -115,6 +117,8 @@ Chronosa is architecturally barred from penetrating the {% include term.html id=
 - It cannot inspect private node root keys, local memory buses, or unexported sovereign {% include term.html id="payload" text="Payloads" %}.
 - It interacts strictly with verified public attestations, cryptographic capability proofs, and metric summaries crossing the gateway via the {% include term.html id="exposure-functor" %}.
 
+The conduit is specified in [`docs/cdqn.md`]({{ '/cdqn.html' | relative_url }}) §2 (attestations only, never state), and the capsule surface in [`docs/qcc.md`]({{ '/qcc.html' | relative_url }}) §1: the Inner-Ring sovereign vault is never exported, and only Outer-Ring ephemeral transit capsules and non-secret custody records cross the boundary.
+
 ### 1.3. Machine Intelligence Without Statistical Training
 Chronosa does not rely on deep neural network training (pre-training, reinforcement learning from human feedback, or test-time stochastic scaling):
 - It contains no unanchored floating-point weight tensors ($\mathbb{R}^{d \times d}$) and computes no statistical next-token logits.
@@ -160,11 +164,14 @@ Within this framework, human intent is not a natural language prompt to be guess
 ### 2.2. Qm (Quang Mathematics) — Relational Decidability
 - Evaluates the formal, constructive validity of the proposed state transition via {% include term.html id="qm" %}.
 - Replaces IEEE 754 approximations with exact rational constraints ({% include term.html id="zoom-z" text="Zoom z" %}, {% include term.html id="remainder-r" text="Remainder r" %}, and {% include term.html id="dimension-d" text="Dimension d" %}), proving that the intent contains no division-by-zero, cyclic deadlocks, or unbounded recursions.
+- The canonical numeric tuple is the **5-tuple** `⟨σ, q_z, z, r_z, d⟩` — orientation, quotient, zoom exponent, remainder, dimension — exactly as declared in [`docs/qm.md`]({{ '/qm.html' | relative_url }}) §3.1–§3.2; no shorter tuple is admitted.
 
 ### 2.3. Qphy (Quang Physics) — Thermodynamic Realizability
-Enforces non-equilibrium thermodynamic bounds (Landauer's dissipation limit, Memory Wall transmission friction). It calculates whether the computational steps demanded by human intent can be physically completed within declared energy budgets:
+Enforces non-equilibrium thermodynamic bounds (Landauer's dissipation limit, Memory Wall transmission friction). It decides whether the computational steps demanded by human intent can be completed within the **decoupled** declared budgets of [`docs/simemp.md`]({{ '/simemp.html' | relative_url }}) §4.4: a platform-invariant logical work budget in `U`, and a separate Layer-0 Hardware Telemetry Envelope `(α_compute, β_bus, τ_t)` that is bound to `U` only through a node's Historical Calibration Benchmark receipt:
 
-$$\text{Realizable}(\text{Intent}) \iff \Delta S_{\text{dissipated}} \le \mathrm{Budget}(Q(1))$$
+$$\text{Realizable}(\text{Intent}) \iff W_{\text{logical}} \le W_{\text{budget}} \;\wedge\; E_{\text{phys}} \le \alpha_{\text{compute}} \cdot U_{\text{op}} + \beta_{\text{bus}} \cdot U_{\text{mem}} \;\wedge\; \Delta t_{\text{bound}} \le \tau_t[\text{tier}]$$
+
+The two sides never mix: `U` is logical work (`Work(E)` in the ledger), while Joules, Watts, and cycles are telemetry metadata that gate the node's battery/thermal leash and never feed back into admission (`H(S_t | D(S_t)) = 0`). The gateway fee `W_gate > 0` is deducted from the invoking principal before inspection under the Two-Tier Boundary, so the principal's total change is `ΔB = W_gate + Work(E)`. The earlier `ΔS_dissipated <= Budget(Q(1))` form conflated an entropy quantity with a logical budget and is superseded by this two-axis reading.
 
 ### 2.4. Open Domain Stratification
 While $\mathrm{Qm}$, $\mathrm{Qs}$, and $\mathrm{Qphy}$ represent the minimal triad of thought (logic, language, physics), the Qn framework explicitly acknowledges that **additional domain abstractions may emerge**. As new domains are defined, they project as local-first extensions without mutating the underlying core protocol.
@@ -228,13 +235,13 @@ Chronosa resolves the societal fear of autonomous "rogue AI" through structural 
 The investigation of Chronosa proceeds through empirical verification:
 
 ```
-[ Local Base Domains ] ──► [ Language & IR ] ──► [ cdqn Swarm Conduit ] ──► [ Chronosa PoC ]
-   (Qm, Qs, Qphy)            (QnLang, QnIR)         (Hub / Edge DAG)          (Causal Synthesis)
+[ Local Base Domains ] ──► [ Language & IR ] ──► [ cdqn Outer-Ring Conduit ] ──► [ Chronosa PoC ]
+   (Qm, Qs, Qphy)            (QnLang, QnIR)         (Local Qn Node → Attestations)   (Causal Synthesis)
 ```
 
-1. **Phase A (Local Verification):** Author foundational domain models ($\mathrm{Qm}, \mathrm{Qs}, \mathrm{Qphy}$) executing 100% locally on air-gapped nodes.
+1. **Phase A (Local Verification):** Author foundational domain models ($\mathrm{Qm}, \mathrm{Qs}, \mathrm{Qphy}$) executing 100% locally on air-gapped nodes, inside the Local Qn Node of [`docs/cdqn.md`]({{ '/cdqn.html' | relative_url }}) §1 (`Q(0)_N → Q̂(0)`, `CAE-DAG`, causal log, `W_gate`/`Work(E)`, `DCC`, `Φ_status`).
 2. **Phase B (Execution Grounding):** Implement compile-time collapse and totality by budget within the QnIR intermediate representation.
-3. **Phase C (Swarm Functorial Attestation):** Implement the Exposure Functor permitting local edge swarms and high-capacity hubs to exchange receipts and emit blind public attestations to the Outer Ring.
+3. **Phase C (Swarm Functorial Attestation):** Implement the Exposure Functor permitting local edge swarms and high-capacity hubs to exchange receipts and emit blind public attestations to the Outer Ring, carrying only the origin-quotiented commitments `H_pub` and the non-secret custody records of [`docs/qcc.md`]({{ '/qcc.html' | relative_url }}) §3.
 4. **Phase D (Chronosa Synthesis):** Demonstrate that simulated remote nodes, exchanging discrete Qn receipts across a tiered swarm, allow Chronosa to verify and coordinate multi-party human intent without centralized intervention.
 
 ---
@@ -265,6 +272,8 @@ If $\Theta_{\text{export}}$ is set too low, high-frequency internal receipts sat
 
 ### 8.3. Ephemeral Post-Quantum Threshold Quorums
 In dynamically aggregating and destructuring swarms, edge devices join and depart ad-hoc. Existing Post-Quantum Cryptography (PQC) threshold signature schemes require computationally heavy distributed key generation (DKG) ceremonies. Engineering a lightweight, zero-setup threshold attestation scheme that functions over transient swarm lifecycles remains an open cryptographic hurdle.
+
+The `Qcc` design of [`docs/qcc.md`]({{ '/qcc.html' | relative_url }}) §2 addresses the live-DKG hurdle directly: a node publishes signed **single-use pre-key bricks** ahead of time and zeroizes the ephemeral private key on consumption, so an ad-hoc swarm consumes pre-committed material instead of running a fresh DKG ceremony per aggregation. This is a design candidate, not a resolution: brick revocation, concrete PQC suite selection, and the threshold construction itself remain open items (§7 there), and every algorithm tag is a placeholder until a versioned profile declares it.
 
 ### 8.4. Functorial Product of the Base Domains (Qs x Qm x Qphy)
 While $\mathrm{Qs}$, $\mathrm{Qm}$, and $\mathrm{Qphy}$ are conceptually orthogonal, their formal composition requires a rigorous categorical tensor product:
