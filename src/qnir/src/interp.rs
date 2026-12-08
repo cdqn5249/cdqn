@@ -105,8 +105,8 @@ enum Exec {
     Field { a: u64, idx: u64 },
     Arith { tag: u64, a: u64, b: u64, bound: i128 },
     Cmp { a: u64, b: u64 },
-    Br { cc: u64, cond: u64, t: u64, f: u64 },
-    Jmp { target: u64 },
+    Br { cc: u64, cond: u64, t: u64, t_args: Vec<u64>, f: u64, f_args: Vec<u64> },
+    Jmp { target: u64, args: Vec<u64> },
     Obs { ttype: u64 },
     Promote,
     Emit { kind: u64, refs: Vec<u64> },
@@ -144,6 +144,8 @@ struct ExecInsn {
 struct ExecBlock {
     id: u64,
     insns: Vec<ExecInsn>,
+    /// T115: the declared block-argument signature `(type tag, bound)`.
+    arg_bnds: Vec<(u64, i128)>,
 }
 
 fn words_to_bytes(ws: &[u64]) -> Vec<u8> {
@@ -232,20 +234,42 @@ fn dec_bnd(r: &mut WordReader) -> Result<i128, String> {
     value_as_i128(&b, "bound")
 }
 
-fn dec_edge_exec(r: &mut WordReader) -> Result<u64, String> {
+fn dec_edge_exec(r: &mut WordReader) -> Result<(u64, Vec<u64>), String> {
     let blk = r.next("instruction")?;
     let arity = r.take_count("edge")?;
+    let mut refs = Vec::with_capacity(arity as usize);
     for _ in 0..arity {
-        r.next("instruction")?;
+        refs.push(r.next("instruction")?);
     }
-    Ok(blk)
+    Ok((blk, refs))
 }
 
 /// P10 dense static value ids over value-defining instructions, per stream.
-fn make_sids(blocks: &[ExecBlock], initial: usize) -> Vec<Vec<Option<u64>>> {
+/// T115: for `b > 0`, a block declaring `k = arg_bnds.len() > 0` reserves `k`
+/// dense ids immediately before its instructions; block 0's arguments are
+/// `0..block0_args-1` (the `OP_CALL` callee shape) or unreserved (the entry
+/// stream). Returns `(instruction ids, block-argument ids)`.
+fn make_sids(
+    blocks: &[ExecBlock],
+    initial: usize,
+    block0_args: usize,
+) -> (Vec<Vec<Option<u64>>>, Vec<Vec<u64>>) {
     let mut counter = initial;
     let mut out = Vec::new();
-    for b in blocks {
+    let mut arg_out: Vec<Vec<u64>> = Vec::new();
+    for (bi, b) in blocks.iter().enumerate() {
+        let mut args = Vec::new();
+        if bi == 0 {
+            for i in 0..block0_args {
+                args.push(i as u64);
+            }
+        } else {
+            for _ in 0..b.arg_bnds.len() {
+                args.push(counter as u64);
+                counter += 1;
+            }
+        }
+        arg_out.push(args);
         let mut row = Vec::new();
         for ins in &b.insns {
             let defining = matches!(
@@ -268,7 +292,41 @@ fn make_sids(blocks: &[ExecBlock], initial: usize) -> Vec<Vec<Option<u64>>> {
         }
         out.push(row);
     }
-    out
+    (out, arg_out)
+}
+
+/// T115: static edge well-formedness over execution blocks (the runtime
+/// half of the `insn::validate_block_edges` rule, with target range known).
+fn validate_exec_edges(blocks: &[ExecBlock], n_blocks: usize) -> Result<(), String> {
+    for b in blocks {
+        for ins in &b.insns {
+            let (targets, edge_args): (&[u64], &[Vec<u64>]) = match &ins.op {
+                Exec::Br { t, t_args, f, f_args, .. } => (
+                    &[*t, *f][..],
+                    &[t_args.clone(), f_args.clone()][..],
+                ),
+                Exec::Jmp { target, args } => (&[*target][..], &[args.clone()][..]),
+                Exec::Cload { fallback, .. } => (&[*fallback][..], &[Vec::new()][..]),
+                Exec::TblGet { fallback, .. } => (&[*fallback][..], &[Vec::new()][..]),
+                _ => (&[][..], &[][..]),
+            };
+            for (ei, tgt) in targets.iter().enumerate() {
+                let t = *tgt as usize;
+                if t >= n_blocks {
+                    return Err(format!("REJECTION_BY_GATEWAY edge target {} outside {} block(s)", tgt, n_blocks));
+                }
+                let arity = edge_args.get(ei).map(|a| a.len()).unwrap_or(0);
+                let want = blocks[t].arg_bnds.len();
+                if (t > 0 || arity > 0) && arity != want {
+                    return Err(format!(
+                        "REJECTION_BY_GATEWAY edge arity {} != target block {} argument arity {}",
+                        arity, tgt, want
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Execution decode of the committed instruction stream: per block its id,
@@ -281,12 +339,14 @@ fn decode_exec_stream(stream: &[u8], max_tag: u64) -> Result<Vec<ExecBlock>, Str
     while r.i < words.len() {
         let id = r.next("instruction")?;
         let arity = r.take_count("block argument signature")?;
+        let mut arg_bnds: Vec<(u64, i128)> = Vec::with_capacity(arity as usize);
         for _ in 0..arity {
             let t = r.next("instruction")?;
             if t != 1 && t != 3 {
                 return Err("unknown result type tag".to_string());
             }
-            skip_value(&mut r)?;
+            let b = dec_value(&mut r)?;
+            arg_bnds.push((t, value_as_i128(&b, "block argument bound")?));
         }
         let cnt = r.take_count("instruction count")?;
         let mut insns = Vec::with_capacity(cnt);
@@ -380,13 +440,13 @@ fn decode_exec_stream(stream: &[u8], max_tag: u64) -> Result<Vec<ExecBlock>, Str
                         return Err("unknown condition code".to_string());
                     }
                     let cond = r.next("instruction")?;
-                    let t = dec_edge_exec(&mut r)?;
-                    let f = dec_edge_exec(&mut r)?;
-                    Exec::Br { cc, cond, t, f }
+                    let (t, t_args) = dec_edge_exec(&mut r)?;
+                    let (f, f_args) = dec_edge_exec(&mut r)?;
+                    Exec::Br { cc, cond, t, t_args, f, f_args }
                 }
                 12 => {
-                    let target = dec_edge_exec(&mut r)?;
-                    Exec::Jmp { target }
+                    let (target, args) = dec_edge_exec(&mut r)?;
+                    Exec::Jmp { target, args }
                 }
                 13 => {
                     let ttype = r.next("instruction")?;
@@ -499,7 +559,7 @@ fn decode_exec_stream(stream: &[u8], max_tag: u64) -> Result<Vec<ExecBlock>, Str
                 end: r.i,
             });
         }
-        blocks.push(ExecBlock { id, insns });
+        blocks.push(ExecBlock { id, insns, arg_bnds });
     }
     if r.i != words.len() {
         return Err("trailing partial instruction".to_string());
@@ -522,7 +582,7 @@ fn back_edge_set(blocks: &[ExecBlock]) -> std::collections::BTreeSet<(usize, usi
                     edges.push((b.id as usize, *t as usize));
                     edges.push((b.id as usize, *f as usize));
                 }
-                Exec::Jmp { target } => edges.push((b.id as usize, *target as usize)),
+                Exec::Jmp { target, .. } => edges.push((b.id as usize, *target as usize)),
                 Exec::Cload { fallback, .. } => {
                     edges.push((b.id as usize, *fallback as usize))
                 }
@@ -767,11 +827,36 @@ pub(crate) fn trace_root(records: &[&[u8]]) -> [u8; 32] {
 
 enum Transfer {
     Fall,
-    To(u64),
+    /// T115: a BR/JMP edge transfer carrying its edge argument refs.
+    To { target: u64, args: Vec<u64> },
     Miss(Token, u64),
     Call { callee: usize, args: Vec<u64>, ret_sid: u64, ret_bound: i128 },
     Ret { val: i128 },
     Halt,
+}
+
+fn etc_err() -> FatalErr {
+    FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: Cow::Borrowed("EXPRESSION_TOO_COMPLEX") }
+}
+
+/// T115: validate one transferred block-argument value against the target
+/// block's declared `(type tag, bound)`.
+fn check_arg_value(v: &Value, rtag: u64, bound: i128) -> Result<(), FatalErr> {
+    match (rtag, v) {
+        (1, Value::Int { neg, mag }) => {
+            let mut m: u128 = 0;
+            for word in mag {
+                m = (m << 64) | *word as u128;
+                if m > i128::MAX as u128 {
+                    return Err(etc_err());
+                }
+            }
+            let val = if *neg { -(m as i128) } else { m as i128 };
+            if val < 0 || val > bound { Err(etc_err()) } else { Ok(()) }
+        }
+        (3, Value::Tuple(_)) => Ok(()),
+        _ => Err(etc_err()),
+    }
 }
 
 fn per_class_add(v: &mut Vec<(&'static str, u64, u64)>, cls: &'static str, amount: u64) {
@@ -827,12 +912,19 @@ struct Machine<'a> {
     /// qir-enc-4 key-9 callee block streams (§8.2).
     callee_blocks: Vec<Vec<ExecBlock>>,
     callee_sids: Vec<Vec<Vec<Option<u64>>>>,
+    /// T115: block-argument static ids per callee block.
+    callee_arg_sids: Vec<Vec<Vec<u64>>>,
+    /// T115: block-argument static ids per entry-stream block.
+    arg_sids: Vec<Vec<u64>>,
     callee_bh: Vec<u64>,
     callee_words: Vec<Vec<u64>>,
     n_callees: usize,
     /// §8.3 hash-chained frame stack and active frame state.
     stack_root: Vec<u8>,
     frames: Vec<Frame>,
+    /// T115: `(static id, instance id)` of the current block instance's bound
+    /// arguments, in declared order (P2 component 2's `active_args`).
+    active_args: Vec<(u64, u64)>,
 }
 
 #[derive(Clone, Debug)]
@@ -847,6 +939,8 @@ struct Frame {
     parent_root: Vec<u8>,
     /// Caller's `current` (static id -> instance id) before this call.
     saved_current: HashMap<u64, u64>,
+    /// T115: caller's block-argument environment before this call.
+    saved_active_args: Vec<(u64, u64)>,
 }
 
 impl<'a> Machine<'a> {
@@ -867,8 +961,10 @@ impl<'a> Machine<'a> {
             _ => 16,
         };
         let blocks = decode_exec_stream(&words_to_bytes(&stream_words), max_tag)?;
+        validate_exec_edges(&blocks, blocks.len())?;
         let mut callee_blocks: Vec<Vec<ExecBlock>> = Vec::new();
         let mut callee_sids: Vec<Vec<Vec<Option<u64>>>> = Vec::new();
+        let mut callee_arg_sids: Vec<Vec<Vec<u64>>> = Vec::new();
         let mut callee_bh: Vec<u64> = Vec::new();
         let mut callee_words: Vec<Vec<u64>> = Vec::new();
         for rec in &intent.callees {
@@ -878,10 +974,13 @@ impl<'a> Machine<'a> {
                         continue;
                     }
                     let cb = decode_exec_stream(b, max_tag)?;
+                    validate_exec_edges(&cb, cb.len())?;
                     callee_words.push(words_of(b)?);
                     let arity_words = match &f[1] { Cbor::Bytes(x) => x.len() / 8, _ => 0 };
                     let arity = arity_words / 4; // one bnd = 4 words (rtag + INT_POS)
-                    callee_sids.push(make_sids(&cb, arity));
+                    let (csids, cargs) = make_sids(&cb, arity as usize, arity as usize);
+                    callee_sids.push(csids);
+                    callee_arg_sids.push(cargs);
                     let ib = insn::decode_stream_gated(b, 1, true)?;
                     let cbh = if intent.enc == "qir-enc-5" {
                         bhat::bhat_scc(&ib, profile)
@@ -994,7 +1093,9 @@ impl<'a> Machine<'a> {
             } else {
                 bhat::b_hat(&intent.blocks, profile)
             };
-            let mut b = admission.unwrap_or(0);
+            // T115: `None` is an admission refusal (§3.4), never a bound of 0
+            // (the pre-T115 `unwrap_or(0)` diverged from the Python artifact).
+            let mut b = admission?;
             for cid in callee_calls(&blocks) {
                 if cid < folded_vec.len() {
                     b += folded_vec[cid].saturating_sub(profile.gateway);
@@ -1054,6 +1155,9 @@ impl<'a> Machine<'a> {
             n_callees: intent.callees.len(),
             stack_root: crate::sha256::sha256(&[0x02]).to_vec(),
             frames: Vec::new(),
+            active_args: Vec::new(),
+            callee_arg_sids,
+            arg_sids: Vec::new(),
         })
     }
 
@@ -1094,13 +1198,22 @@ impl<'a> Machine<'a> {
                 ])
             })
             .collect();
+        // T115: component 2 carries the current block instance's bound
+        // arguments as `[static id, instance id]` pairs in declared order.
+        // Empty (every frozen vector) reproduces the committed bytes exactly.
+        let active = Cbor::Array(
+            self.active_args
+                .iter()
+                .map(|(s, i)| Cbor::Array(vec![Cbor::UInt(*s), Cbor::UInt(*i)]))
+                .collect(),
+        );
         let comps = Cbor::Array(vec![
             Cbor::Array(vec![Cbor::UInt(pc.0), Cbor::UInt(pc.1)]),
             if self.frames.is_empty() {
-                Cbor::Array(Vec::new()) // depth 0: canonical active_args
+                active // depth 0: canonical active_args
             } else {
                 Cbor::Array(vec![
-                    Cbor::Array(Vec::new()), // active_args
+                    active,                              // active_args
                     Cbor::Bytes(self.stack_root.clone()), // parent_stack_root
                 ])
             },
@@ -1154,6 +1267,37 @@ impl<'a> Machine<'a> {
         self.next_iid += 1;
         self.store.insert((sid, iid), value);
         self.current.insert(sid, iid);
+    }
+
+    /// T115: bind an edge's argument refs at target block entry. Every source
+    /// value is read before any target argument is minted, so a self-loop
+    /// `b -> b` transfers simultaneously rather than clobbering its sources.
+    fn bind_edge_args(&mut self, prog: usize, target: u64, args: &[u64]) -> Result<(), FatalErr> {
+        let values: Vec<Value> = args
+            .iter()
+            .map(|r| self.read_value(*r))
+            .collect::<Result<Vec<_>, _>>()?;
+        let (tbnds, tsids): (Vec<(u64, i128)>, Vec<u64>) = if prog == 0 {
+            let tb = &self.blocks[target as usize];
+            (tb.arg_bnds.clone(), self.arg_sids[target as usize].clone())
+        } else {
+            let tb = &self.callee_blocks[prog - 1][target as usize];
+            (tb.arg_bnds.clone(), self.callee_arg_sids[prog - 1][target as usize].clone())
+        };
+        if values.len() != tbnds.len() || tsids.len() != values.len() {
+            return Err(etc_err());
+        }
+        for (v, (rtag, bound)) in values.iter().zip(tbnds.iter()) {
+            check_arg_value(v, *rtag, *bound)?;
+        }
+        self.active_args.clear();
+        for (i, v) in values.into_iter().enumerate() {
+            let sid = tsids[i];
+            self.mint(sid, v);
+            let iid = self.current[&sid];
+            self.active_args.push((sid, iid));
+        }
+        Ok(())
     }
 
     fn read_value(&self, sid: u64) -> Result<Value, FatalErr> {
@@ -1211,7 +1355,8 @@ impl<'a> Machine<'a> {
         }
         // static value ids are dense over the Intent's value-defining
         // instructions in block-then-index scan order (§2.6, P10)
-        let sids = make_sids(&self.blocks, self.n_callees);
+        let (sids, arg_sids) = make_sids(&self.blocks, self.n_callees, 0);
+        self.arg_sids = arg_sids;
         let mut prog: usize = 0usize;
         let mut pc: (u64, u64) = (0, 0);
         let mut pre = self.state_root(pc);
@@ -1385,6 +1530,7 @@ impl<'a> Machine<'a> {
             match transfer {
                 Transfer::Miss(tok, fb) => {
                     self.pending_miss = Some((tok, fb));
+                    self.active_args.clear();
                     pc = (fb, 0);
                 }
                 Transfer::Call { callee, .. } => {
@@ -1400,6 +1546,7 @@ impl<'a> Machine<'a> {
                         // Restore the suspended caller's instance context
                         // before binding the returned value into ret_sid.
                         self.current = f.saved_current;
+                        self.active_args = f.saved_active_args;
                         if val <= f.ret_bound {
                             self.mint(f.ret_sid, Value::int(val));
                         }
@@ -1407,7 +1554,7 @@ impl<'a> Machine<'a> {
                         pc = (f.ret_pc.0, f.ret_pc.1 + 1);
                     }
                 }
-                Transfer::To(tgt) => pc = (tgt, 0),
+                Transfer::To { target, .. } => pc = (target, 0),
                 Transfer::Fall => pc = (blk as u64, idx as u64 + 1),
                 Transfer::Halt => unreachable!(),
             }
@@ -1653,7 +1800,7 @@ impl<'a> Machine<'a> {
                 self.mint(sid, Value::int(r));
                 Ok(None)
             }
-            Exec::Br { cc, cond, t, f } => {
+            Exec::Br { cc, cond, t, t_args, f, f_args } => {
                 let r = self.ref_int(*cond)?;
                 let take_true = match cc {
                     0 => r == -1, // LT
@@ -1664,16 +1811,18 @@ impl<'a> Machine<'a> {
                     5 => r >= 0,  // GE
                     _ => unreachable!(),
                 };
-                let tgt = if take_true { *t } else { *f };
+                let (tgt, args) = if take_true { (*t, t_args.clone()) } else { (*f, f_args.clone()) };
                 let slot = if take_true { 1u64 } else { 0u64 };
                 self.check_ceiling(pc, tgt, slot)?;
                 *self.traversals.entry((pc.0, pc.1, slot)).or_insert(0) += 1;
-                Ok(Some(Transfer::To(tgt)))
+                self.bind_edge_args(prog, tgt, &args)?;
+                Ok(Some(Transfer::To { target: tgt, args }))
             }
-            Exec::Jmp { target } => {
+            Exec::Jmp { target, args } => {
                 self.check_ceiling(pc, *target, 0)?;
                 *self.traversals.entry((pc.0, pc.1, 0)).or_insert(0) += 1;
-                Ok(Some(Transfer::To(*target)))
+                self.bind_edge_args(prog, *target, args)?;
+                Ok(Some(Transfer::To { target: *target, args: args.clone() }))
             }
             Exec::Obs { ttype } => {
                 let present = self
@@ -1871,6 +2020,7 @@ impl<'a> Machine<'a> {
                     charged_at_call: self.acc.charged,
                     parent_root,
                     saved_current,
+                    saved_active_args: std::mem::take(&mut self.active_args),
                 });
                 Ok(Some(Transfer::Call {
                     callee: cid,

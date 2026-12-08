@@ -509,6 +509,35 @@ def decode_stream(stream, n_blocks, allow_ext=False):
     return blocks
 
 
+def validate_edges(blocks):
+    """T115: static edge well-formedness. Every edge target is a declared
+    block; an edge's inline arity equals the target block's argument arity
+    whenever the target is a non-entry block or the edge supplies arguments
+    (an argument-free edge into block 0 is the legacy OP_CALL-bound callee
+    entry shape)."""
+    n = len(blocks)
+    for b in blocks:
+        for ins in b["instrs"]:
+            op = ins["op"]
+            if op == "BR":
+                edges = [(ins["true_blk"], ins["true_refs"]),
+                         (ins["false_blk"], ins["false_refs"])]
+            elif op == "JMP":
+                edges = [(ins["target"], ins["refs"])]
+            elif op in ("CLOAD", "TBL_GET"):
+                edges = [(ins["fallback"], [])]
+            else:
+                edges = []
+            for tgt, args in edges:
+                if tgt >= n:
+                    raise Malformed(
+                        f"REJECTION_BY_GATEWAY edge target {tgt} outside {n} block(s)")
+                if (tgt > 0 or len(args) > 0) and len(args) != len(blocks[tgt]["arg_bnds"]):
+                    raise Malformed(
+                        f"REJECTION_BY_GATEWAY edge arity {len(args)} != target "
+                        f"block {tgt} argument arity {len(blocks[tgt]['arg_bnds'])}")
+
+
 S_ENV_KEY = "malformed — unknown envelope key"
 
 
@@ -1104,9 +1133,21 @@ class Machine:
     def __init__(self, envelope_bytes, D, w_budget, profile, b_inject=None):
         env = decode_envelope(envelope_bytes)
         self.blocks = env["blocks"]
+        # T115 defense in depth (the eval_cbor gateway check reports first).
+        validate_edges(self.blocks)
         self.sids = []
+        self.arg_sids = []
         _sid = len(env.get("callees", []))  # declaration handles precede entry ids
-        for blk in self.blocks:
+        for bi, blk in enumerate(self.blocks):
+            # T115: block b > 0 reserves one dense static id per declared
+            # block argument immediately before its instructions; block 0 of
+            # the entry stream keeps the existing numbering.
+            args = []
+            if bi > 0:
+                for _ in range(blk["arity"]):
+                    args.append(_sid)
+                    _sid += 1
+            self.arg_sids.append(args)
             row = []
             for ins in blk["instrs"]:
                 if ins["op"] in DEFINING:
@@ -1148,12 +1189,22 @@ class Machine:
         self.store = {}             # (static id, instance id) -> value
         self.containers = {}        # (static id, instance id) -> Container
         self.callees = []           # [(blocks, sids, interior_bh)]
+        self.callee_arg_sids = []
         for rec in env.get("callees", []):
             cb = decode_stream(rec[3], 1, True)
+            validate_edges(cb)
             arity = len(rec[1]) // 32  # one bnd = 4 words = 32 bytes
             sids = []
+            arg_sids = []
             n = arity
-            for blk in cb:
+            for bi, blk in enumerate(cb):
+                # T115: block 0's arguments are 0..arity-1 (the OP_CALL
+                # binding); later blocks reserve their own dense ids.
+                args = list(range(arity)) if bi == 0 else []
+                if bi > 0:
+                    for _ in range(blk["arity"]):
+                        args.append(n); n += 1
+                arg_sids.append(args)
                 row = []
                 for ins in blk["instrs"]:
                     if ins["op"] in DEFINING:
@@ -1165,6 +1216,7 @@ class Machine:
                 for ii, ins in enumerate(blk["instrs"]):
                     if ii < len(sids[bi]):
                         ins["sid"] = sids[bi][ii]
+            self.callee_arg_sids.append(arg_sids)
             self.callees.append((cb, sids, bh_fn(cb, profile["gateway"],
                                                 lambda i: ins_charge(i, profile),
                                                 profile["trip_ceiling"], profile["s_max"]) or 0,
@@ -1193,6 +1245,7 @@ class Machine:
                             self.BH += max(0, folded[cid] - gateway)
         self.stack_root = hashlib.sha256(b"\x02").digest()
         self.frames = []            # frame dicts for OP_CALL/OP_RET
+        self.active_args = []       # T115: [(sid, iid)] of the current block
         self.current = {}           # static id -> current instance id
         self.next_iid = 0
         self.next_serial = len(env["pool"])
@@ -1232,7 +1285,11 @@ class Machine:
         return self.config_p2_bytes(pc, store_c, pool_c)
 
     def config_p2_bytes(self, pc, store_c, pool_c):
-        env_c = [] if not self.frames else [[], self.stack_root]
+        # T115: component 2 carries the current block instance's bound
+        # arguments as [static id, instance id] pairs; empty reproduces the
+        # committed bytes exactly.
+        active = [[s, i] for (s, i) in self.active_args]
+        env_c = active if not self.frames else [active, self.stack_root]
         comps = [list(pc), env_c, store_c, pool_c,
                  [self.acc["charged"], self.acc["reserved"], self.acc["refunded"]],
                  self.clock, self.step, [self.halt[0], self.halt[1]],
@@ -1260,6 +1317,33 @@ class Machine:
         self.store[(sid, self.next_iid)] = value
         self.current[sid] = self.next_iid
         self.next_iid += 1
+
+    def bind_edge_args(self, target, refs):
+        """T115: bind an edge's argument refs at target block entry. Every
+        source value is read before any target argument is minted, so a
+        self-loop b -> b transfers simultaneously."""
+        if not refs:
+            self.active_args = []
+            return
+        values = [self.read(r) for r in refs]
+        bnds = self._cur_blocks[target]["arg_bnds"]
+        tsids = self._cur_arg_sids[target]
+        if len(values) != len(bnds) or len(tsids) != len(values):
+            raise Rejection("EXPRESSION_TOO_COMPLEX")
+        for v, (rtag, b) in zip(values, bnds):
+            if rtag == 1:
+                if (not isinstance(v, int) or isinstance(v, bool)
+                        or v < 0 or v > b):
+                    raise Rejection("EXPRESSION_TOO_COMPLEX")
+            elif rtag == 3:
+                if not (isinstance(v, tuple) and len(v) == 2 and v[0] == "tuple"):
+                    raise Rejection("EXPRESSION_TOO_COMPLEX")
+            else:
+                raise Rejection("EXPRESSION_TOO_COMPLEX")
+        self.active_args = []
+        for sid, v in zip(tsids, values):
+            self.mint(sid, v)
+            self.active_args.append((sid, self.current[sid]))
 
     def read(self, sid):
         iid = self.current.get(sid)
@@ -1304,6 +1388,9 @@ class Machine:
             else:
                 blocks, sids = self.blocks, self.sids
             self._cur_sids = sids
+            self._cur_arg_sids = (self.arg_sids if prog == 0
+                                  else self.callee_arg_sids[prog - 1])
+            self._cur_blocks = blocks
             self._current_prog = prog
             blk, idx = pc
             ins = blocks[blk]["instrs"][idx]
@@ -1322,6 +1409,8 @@ class Machine:
             try:
                 self.step_receipt_ids = []
                 transfer = self.dispatch(ins, pc, events, io_ids)
+                if transfer is not None and transfer[0] in ("br", "jmp"):
+                    self.bind_edge_args(transfer[1], transfer[2])
             except Rejection as r:
                 self.cause = getattr(r, "reason", r.token_type)
                 return self.rejection(r.token_type, pc, decoded, pre)
@@ -1391,6 +1480,7 @@ class Machine:
             pre = post
             if transfer[0] == "miss":
                 self.pending_miss = (transfer[1], transfer[2])
+                self.active_args = []
                 pc = (transfer[2], 0)
             elif transfer[0] in ("br", "jmp"):
                 pc = (transfer[1], 0)
@@ -1405,6 +1495,7 @@ class Machine:
                 self.stack_root = f["parent"]
                 v = self._int_at(ins["refs"][0]) if ins["refs"] else 0
                 self.current = f["saved_current"]
+                self.active_args = f.get("saved_active_args", [])
                 if v <= f["ret_bound"]:
                     self.mint(f["ret_sid"], v)
                 prog = f.get("ret_prog", 0)
@@ -1684,13 +1775,16 @@ class Machine:
         # 0..argc-1 may collide with live caller sids (docs/qnir_calls.md §8.2).
         arg_values = [self._int_at(a) for a in ins["args"]]
         saved_current = self.current
+        saved_active = self.active_args
+        self.active_args = []
         self.current = {}
         for i, v in enumerate(arg_values):
             self.mint(i, v)  # callee block-argument ids are 0..argc-1
         self.frames.append({"callee": cid, "ret_pc": pc, "reserve": reserve,
                             "charged_at_call": self.acc["charged"], "parent": parent,
                             "ret_sid": self._sid(pc), "ret_bound": ins["rets"][0] if ins["rets"] else 0,
-                            "ret_prog": self._current_prog, "saved_current": saved_current})
+                            "ret_prog": self._current_prog, "saved_current": saved_current,
+                            "saved_active_args": saved_active})
         self._next_prog = cid + 1
         self._next_pc = (0, 0)
         return ("call", cid)
@@ -1792,19 +1886,20 @@ class Machine:
         self.check_ceiling(pc, tgt, slot)
         self.traversals[(pc[0], pc[1], slot)] = \
             self.traversals.get((pc[0], pc[1], slot), 0) + 1
-        return ("br", tgt)
+        return ("br", tgt, ins["true_refs"] if take else ins["false_refs"])
 
     def do_JMP(self, ins, pc, events, io_ids):
         self.check_ceiling(pc, ins["target"], 0)
         self.traversals[(pc[0], pc[1], 0)] = \
             self.traversals.get((pc[0], pc[1], 0), 0) + 1
-        return ("jmp", ins["target"])
+        return ("jmp", ins["target"], ins["refs"])
 
     def check_ceiling(self, pc, tgt, slot):
         if (pc[0], tgt) in self.back_edges:
             site = (pc[0], pc[1], slot)
             if self.traversals.get(site, 0) + 1 > self.profile["trip_ceiling"]:
-                raise Rejection("EXPRESSION_TOO_COMPLEX")
+                # T115: match the Rust artifact's declared cause text.
+                raise Rejection("EXPRESSION_TOO_COMPLEX", "trip ceiling exceeded")
 
     def do_OBS(self, ins, pc, events, io_ids):
         present = any(t["type"] == ins["ttype"] and t["state"] == ST_OUT
@@ -3603,6 +3698,12 @@ def eval_cbor(path, budget=1000):
         env = decode_envelope(raw)
     except Exception as exc:
         msg = str(exc)
+        if "REJECTION_BY_GATEWAY" in msg:
+            # T115: a static edge well-formedness failure is a gateway
+            # legality verdict, not a wire malformation.
+            print("outcome: REJECTION_BY_GATEWAY")
+            print("cause: REJECTION_BY_GATEWAY")
+            return 1
         if msg.startswith("malformed — "):
             msg = msg[len("malformed — "):]
         print(f"ENVELOPE {path} ({len(raw)} bytes) decode: FAIL")
@@ -3612,6 +3713,14 @@ def eval_cbor(path, budget=1000):
         return 1
     print(f"ENVELOPE {path} ({len(raw)} bytes) V = ({env['sem']}, {env['enc']}, {env['prof']}) "
           f"blocks={env['n_blocks']} callees={len(env['callees'])}")
+    # T115: static edge well-formedness of the entry stream is a gateway
+    # legality verdict (parity with the Rust eval_cbor).
+    try:
+        validate_edges(env["blocks"])
+    except Malformed:
+        print("outcome: REJECTION_BY_GATEWAY")
+        print("cause: REJECTION_BY_GATEWAY")
+        return 1
     # T93: resolve the envelope's declared profile through the closed registry
     # and enforce its declared capabilities/ceilings (parity with Rust
     # eval_cbor); violations are the typed gateway rejection.

@@ -282,12 +282,10 @@ pub fn dec_insn_gated(r: &mut WordReader, allow_ext: bool) -> Result<Insn, Strin
                 return Err(err("unknown condition code"));
             }
             refs.push(r.next("instruction")?);
-            let (t, tr) = dec_edge(r)?;
+            let (t, _tr) = dec_edge(r)?;
             targets.push(t);
-            let _ = tr;
-            let (f, fr) = dec_edge(r)?;
+            let (f, _fr) = dec_edge(r)?;
             targets.push(f);
-            let _ = fr;
         }
         OP_JMP => {
             let (t, _tr) = dec_edge(r)?;
@@ -402,14 +400,12 @@ pub fn decode_stream_gated(stream: &[u8], n_blocks: u64, allow_ext: bool) -> Res
     for _ in 0..n_blocks {
         let id = r.next("instruction")?;
         let arity = r.take_count("block argument signature")?;
-        let mut arg_bnds = Vec::with_capacity(arity);
         for _ in 0..arity {
             let t = r.next("instruction")?;
             if t != 1 && t != 3 {
                 return Err(err("unknown result type tag"));
             }
             skip_value(&mut r)?;
-            arg_bnds.push(t);
         }
         let cnt = r.take_count("instruction count")?;
         let mut insns = Vec::with_capacity(cnt);
@@ -425,6 +421,81 @@ pub fn decode_stream_gated(stream: &[u8], n_blocks: u64, allow_ext: bool) -> Res
         return Err(err("trailing partial instruction"));
     }
     Ok(blocks)
+}
+
+/// T115: static edge well-formedness over one encoded block stream.
+///
+/// The stream is walked once: each block's declared argument arity is
+/// recorded, then every `BR`/`JMP` edge is read from its instruction span
+/// (the real decoder consumes the instruction; the span is re-read for the
+/// edge's `(blk, arity, refs)` operands). Every edge target must be a declared
+/// block, and an edge's inline arity must equal the target block's argument
+/// arity whenever the target is a non-entry block (`target > 0`) or the edge
+/// supplies arguments (`arity > 0`). An argument-free edge into block 0 is
+/// the legacy `OP_CALL`-bound callee-entry shape and stays admitted
+/// (`docs/qnir_calls.md` §8.2), preserving the committed fixtures.
+pub fn validate_stream_edges(stream: &[u8], n_blocks: u64, allow_ext: bool) -> Result<(), String> {
+    let words = crate::value::words_of(stream)?;
+    let mut r = WordReader::new(&words);
+    let mut block_arity: Vec<u64> = Vec::new();
+    let mut edges: Vec<(usize, u64, Vec<u64>)> = Vec::new();
+    for _ in 0..n_blocks {
+        r.next("instruction")?; // block id
+        let arity = r.take_count("block argument signature")?;
+        for _ in 0..arity {
+            let t = r.next("instruction")?;
+            if t != 1 && t != 3 {
+                return Err(err("unknown result type tag"));
+            }
+            skip_value(&mut r)?;
+        }
+        block_arity.push(arity as u64);
+        let cnt = r.take_count("instruction count")?;
+        for _ in 0..cnt {
+            let start = r.i;
+            let tag = words[r.i];
+            dec_insn_gated(&mut r, allow_ext)?;
+            let end = r.i; // trailing ext word included
+            let mut e = start + 1;
+            match tag {
+                OP_BR => {
+                    e += 2; // cc, cond
+                    for _ in 0..2 {
+                        let blk = words[e];
+                        let a = words[e + 1];
+                        let args = words[e + 2..e + 2 + a as usize].to_vec();
+                        edges.push((block_arity.len() - 1, blk, args));
+                        e += 2 + a as usize;
+                    }
+                }
+                OP_JMP => {
+                    let blk = words[e];
+                    let a = words[e + 1];
+                    let args = words[e + 2..e + 2 + a as usize].to_vec();
+                    edges.push((block_arity.len() - 1, blk, args));
+                }
+                _ => {}
+            }
+            debug_assert!(e <= end);
+        }
+    }
+    for (src, tgt, args) in edges {
+        let t = tgt as usize;
+        if t >= block_arity.len() {
+            return Err(format!(
+                "REJECTION_BY_GATEWAY edge target {} of block {} is outside the {} decoded block(s)",
+                tgt, src, block_arity.len()
+            ));
+        }
+        let want = block_arity[t] as usize;
+        if (t > 0 || !args.is_empty()) && args.len() != want {
+            return Err(format!(
+                "REJECTION_BY_GATEWAY edge arity {} does not match target block {}'s argument arity {} (block {})",
+                args.len(), tgt, want, src
+            ));
+        }
+    }
+    Ok(())
 }
 
 // ------------------------------------------------------------- the assembler
@@ -472,10 +543,15 @@ pub enum SrcInsn {
         cc: u64,
         cond: u64,
         true_blk: u64,
+        /// T115: edge argument refs (empty is the legacy arity-0 form).
+        true_args: Vec<u64>,
         false_blk: u64,
+        false_args: Vec<u64>,
     },
     Jmp {
         target: u64,
+        /// T115: edge argument refs (empty is the legacy arity-0 form).
+        args: Vec<u64>,
     },
     Obs {
         ttype: u64,
@@ -557,19 +633,30 @@ pub fn enc_insn(s: &SrcInsn) -> Vec<u8> {
             cc,
             cond,
             true_blk,
+            true_args,
             false_blk,
+            false_args,
         } => {
             let mut bb = w(*cc);
             bb.extend_from_slice(&w(*cond));
             bb.extend_from_slice(&w(*true_blk));
-            bb.extend_from_slice(&w(0)); // true edge arity 0
+            bb.extend_from_slice(&w(true_args.len() as u64));
+            for a in true_args {
+                bb.extend_from_slice(&w(*a));
+            }
             bb.extend_from_slice(&w(*false_blk));
-            bb.extend_from_slice(&w(0)); // false edge arity 0
+            bb.extend_from_slice(&w(false_args.len() as u64));
+            for a in false_args {
+                bb.extend_from_slice(&w(*a));
+            }
             (OP_BR, bb)
         }
-        SrcInsn::Jmp { target } => {
+        SrcInsn::Jmp { target, args } => {
             let mut bb = w(*target);
-            bb.extend_from_slice(&w(0)); // edge arity 0
+            bb.extend_from_slice(&w(args.len() as u64));
+            for a in args {
+                bb.extend_from_slice(&w(*a));
+            }
             (OP_JMP, bb)
         }
         SrcInsn::Obs { ttype, lo, hi } => {

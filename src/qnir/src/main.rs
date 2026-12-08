@@ -357,7 +357,9 @@ fn parse_i_input(line: &str, insns: &dyn Fn(&str, &str) -> Option<u64>) -> SrcIn
             cc: insns(&ccname, "").expect("unknown condition code"),
             cond: cond.trim().parse().unwrap(),
             true_blk: t.trim().parse().unwrap(),
+            true_args: Vec::new(),
             false_blk: f.trim().parse().unwrap(),
+            false_args: Vec::new(),
         };
     }
     panic!("unrecognized family I input form: {line}");
@@ -1567,6 +1569,25 @@ fn u64_of(s: &str) -> u64 {
     s.trim().parse().unwrap()
 }
 
+/// T115: optional edge arguments in a listing, written `... block N args=(r1, r2)`.
+/// An absent suffix is the legacy arity-0 edge.
+fn edge_args_after(b: &str, key: &str) -> Vec<u64> {
+    let rest = match b.split(key).nth(1) {
+        Some(x) => x,
+        None => return Vec::new(),
+    };
+    match rest.split("args=(").nth(1) {
+        Some(x) => x
+            .split(')')
+            .next()
+            .unwrap_or("")
+            .split(',')
+            .filter_map(|s| s.trim().parse().ok())
+            .collect(),
+        None => Vec::new(),
+    }
+}
+
 fn parse_src_insn(body: &str) -> SrcInsn {
     let b = normalize(body);
     let op: String = b.chars().take_while(|c| c.is_ascii_uppercase()).collect();
@@ -1802,7 +1823,9 @@ fn parse_src_insn(body: &str) -> SrcInsn {
                 cc: cc_tag,
                 cond: u64_of(&cond),
                 true_blk: u64_of(&t),
+                true_args: edge_args_after(&b, "true=block "),
                 false_blk: u64_of(&f),
+                false_args: edge_args_after(&b, "false=block "),
             }
         }
         "JMP" => {
@@ -1815,6 +1838,7 @@ fn parse_src_insn(body: &str) -> SrcInsn {
                 .collect();
             SrcInsn::Jmp {
                 target: u64_of(&t),
+                args: edge_args_after(&b, "JMP block "),
             }
         }
         "OBS" => {
@@ -2094,6 +2118,18 @@ fn eval_cbor(path: &str, budget: u64) {
         "ENVELOPE {path} ({} bytes) V = ({}, {}, {}) blocks={} callees={}",
         bytes.len(), intent.sem, intent.enc, intent.prof, intent.n_blocks, intent.callees.len()
     );
+    // T115: static edge well-formedness of the entry stream (target range and
+    // edge-arity closure, semantics §2.6) is a gateway legality verdict, not
+    // a wire malformation. Callee streams are validated at machine
+    // construction, where they are decoded.
+    let entry_edges = envelope_stream_bytes(&bytes)
+        .ok_or_else(|| "the instruction stream is unreadable".to_string())
+        .and_then(|st| insn::validate_stream_edges(&st, intent.n_blocks, intent.enc != "qir-enc-2"));
+    if entry_edges.is_err() {
+        println!("outcome: REJECTION_BY_GATEWAY");
+        println!("cause: REJECTION_BY_GATEWAY");
+        return;
+    }
     // T93: the closed V.prof registry (docs/dcc_profile.md §3) replaces the
     // hardwired golden profile; capability/ceiling violations are the typed
     // gateway rejection, not a panic or a silent default.
