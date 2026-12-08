@@ -17,6 +17,8 @@ const OP_ADD: u64 = 5;
 const OP_MUL: u64 = 7;
 const OP_CMP: u64 = 10;
 const OP_BR: u64 = 11;
+const OP_JMP: u64 = 12;
+const CC_EQ: u64 = 2;
 const OP_EMIT: u64 = 15;
 const OP_HALT: u64 = 16;
 const OP_ARR_LEN: u64 = 18;
@@ -53,6 +55,11 @@ pub struct LowerResult {
     /// `(declaration, declared budget U, source-level b_hat U)` in source
     /// order — the exact values the budget gate compared.
     pub budget_checks: Vec<(String, u64, u64)>,
+    /// T117: emitted block count of each key-9 callee stream, in callee id
+    /// order. The entry stream's count is `blocks`. A multi-block callee is a
+    /// valid §2.6 artifact; executing it needs a QnIR callee decoder that
+    /// admits more than one block (recorded as a limitation in T117).
+    pub callee_blocks: Vec<usize>,
     pub diagnostics: Vec<Diag>,
 }
 
@@ -286,6 +293,22 @@ fn erase_domains(p: &Program) -> Erased {
     e
 }
 
+/// T117: one emitted basic block. The Emitter appends instructions to its
+/// current buffers (`words`/`op_tags`/`hash_bnds`) and flushes them here when a
+/// new block begins. Block ids are stream positions, dense from 0.
+#[derive(Clone, Default)]
+struct BlockOut {
+    id: u64,
+    arg_bnds: Vec<(u64, u64)>,
+    arg_sids: Vec<u64>,
+    words: Vec<u64>,
+    op_tags: Vec<u64>,
+    hash_bnds: Vec<u64>,
+    /// Successor block ids of this block's terminators (BR/JMP only).
+    edges: Vec<u64>,
+    halted: bool,
+}
+
 struct Emitter<'a> {
     p: &'a Program,
     norm: &'a Normalized,
@@ -309,9 +332,154 @@ struct Emitter<'a> {
     /// (declaration name, interior charge excluding gateway).
     segments: Vec<(String, u64)>,
     diags: Vec<Diag>,
+    /// T117: emitted blocks and the current block index.
+    blocks: Vec<BlockOut>,
+    cur: usize,
+    /// T117: forward block targets, patched once their block exists.
+    pending_targets: Vec<(usize, usize, u64)>,
+    logical_targets: HashMap<u64, u64>,
+    next_logical: u64,
 }
 
 impl<'a> Emitter<'a> {
+    /// T117: move the current instruction buffers into their block.
+    fn flush_block(&mut self) {
+        let i = self.cur;
+        self.blocks[i].words.extend_from_slice(&self.words);
+        self.blocks[i].op_tags.extend_from_slice(&self.op_tags);
+        self.blocks[i].hash_bnds.extend_from_slice(&self.hash_bnds);
+        self.words.clear();
+        self.op_tags.clear();
+        self.hash_bnds.clear();
+    }
+
+    /// T117: start a new block and make it current. A block at stream
+    /// position `> 0` reserves one dense static value id per declared
+    /// argument before its instructions (the T115 `make_sids` order).
+    fn begin_block(&mut self, arg_bnds: Vec<(u64, u64)>) -> u64 {
+        self.flush_block();
+        let pos = self.blocks.len();
+        let mut arg_sids = Vec::new();
+        if pos > 0 {
+            for _ in 0..arg_bnds.len() {
+                arg_sids.push(self.next_id);
+                self.next_id += 1;
+            }
+        }
+        self.blocks.push(BlockOut {
+            id: pos as u64,
+            arg_bnds,
+            arg_sids,
+            ..Default::default()
+        });
+        self.cur = pos;
+        pos as u64
+    }
+
+    /// T117: allocate a forward-reference handle for a not-yet-created block.
+    fn new_target(&mut self) -> u64 {
+        let t = 1_000_000 + self.next_logical;
+        self.next_logical += 1;
+        t
+    }
+
+    /// T117: record that the word at `idx` of the current block must be
+    /// patched with the real id of `logical`.
+    fn note_target_word(&mut self, logical: u64, idx: usize) {
+        self.pending_targets.push((self.cur, idx, logical));
+        if let Some(&real) = self.logical_targets.get(&logical) {
+            self.blocks[self.cur].words[idx] = real;
+        }
+    }
+
+    /// T117: bind a logical handle to its created block and patch every
+    /// instruction word that referenced it.
+    fn place_target(&mut self, logical: u64, block: u64) {
+        self.logical_targets.insert(logical, block);
+        for (b, w, l) in self.pending_targets.clone() {
+            if l == logical {
+                self.blocks[b].words[w] = block;
+            }
+        }
+    }
+
+    fn real_edge(&self, e: u64) -> u64 {
+        self.logical_targets.get(&e).copied().unwrap_or(e)
+    }
+
+    fn block_charge(b: &BlockOut) -> u64 {
+        let mut total = 0u64;
+        for (t, x) in b.op_tags.iter().zip(&b.hash_bnds) {
+            total += charge_at(*t, *x);
+            if *t == OP_HALT {
+                break;
+            }
+        }
+        total
+    }
+
+    fn max_path_from(
+        &self,
+        b: usize,
+        memo: &mut HashMap<usize, Option<u64>>,
+        inprog: &mut std::collections::HashSet<usize>,
+    ) -> Option<u64> {
+        if let Some(v) = memo.get(&b) {
+            return *v;
+        }
+        if !inprog.insert(b) {
+            return None; // a closed cycle has no ceiling-bounded path here
+        }
+        let blk = &self.blocks[b];
+        let total = Self::block_charge(blk);
+        let succs: Vec<usize> = blk
+            .edges
+            .iter()
+            .map(|e| self.real_edge(*e) as usize)
+            .filter(|t| *t < self.blocks.len())
+            .collect();
+        let v = if succs.is_empty() {
+            let terminal = blk.halted
+                || blk.op_tags.last() == Some(&OP_HALT)
+                || blk.op_tags.last() == Some(&OP_RET);
+            if terminal { Some(total) } else { None }
+        } else {
+            let mut best: Option<u64> = None;
+            for s in succs {
+                if let Some(x) = self.max_path_from(s, memo, inprog) {
+                    best = Some(best.map_or(x, |y| y.max(x)));
+                }
+            }
+            best.map(|x| total + x)
+        };
+        inprog.remove(&b);
+        memo.insert(b, v);
+        v
+    }
+
+    /// T117: block-aware admission charge, the `max` over branch paths
+    /// (matching QnIR `bhat.rs`), from block 0.
+    fn max_path_charge(&self) -> Option<u64> {
+        self.max_path_from(0, &mut HashMap::new(), &mut std::collections::HashSet::new())
+    }
+
+    /// T117: concatenated §2.6 block stream (id, arity, arg bnds, insn count,
+    /// instructions) for every emitted block.
+    fn block_stream(&self) -> Vec<u64> {
+        let mut out = Vec::new();
+        for b in &self.blocks {
+            out.push(b.id);
+            out.push(b.arg_bnds.len() as u64);
+            for (rtag, bound) in &b.arg_bnds {
+                out.push(*rtag);
+                out.extend_from_slice(&int_pos(*bound));
+            }
+            out.push(b.op_tags.len() as u64);
+            out.extend_from_slice(&b.words);
+        }
+        out
+    }
+
     fn push(&mut self, w: Vec<u64>) {
         if let Some(&tag) = w.first() {
             if (1..=37).contains(&tag) {
@@ -1193,37 +1361,69 @@ impl<'a> Emitter<'a> {
                     }
                 }
                 let s = self.value(*scrut, None)?;
+                // T117: lazy multi-block dispatch. The tag is compared in a
+                // chain of check blocks; each arm is lowered exclusively in
+                // its own block and jumps to one join block whose block
+                // argument is the match result. An untaken arm is never
+                // executed, so a heterogeneous payload projection in one arm
+                // cannot crash another.
                 let tag = self.emit(OP_FIELD, &[s, 0]);
-                let mut acc: Option<u64> = None;
-                for (_, decl_idx, arm) in infos {
-                    let mut cops = int_pos(decl_idx);
+                let n = infos.len();
+                let arm_t: Vec<u64> = (0..n).map(|_| self.new_target()).collect();
+                let join_t = self.new_target();
+                for (i, (_, decl_idx, _)) in infos.iter().enumerate() {
+                    if i + 1 == n {
+                        // exhaustive by declaration: the last arm is the
+                        // remaining case
+                        let at = self.words.len();
+                        self.push(insn(OP_JMP, &[0, 0]));
+                        self.note_target_word(arm_t[i], at + 1);
+                        self.blocks[self.cur].edges.push(arm_t[i]);
+                        break;
+                    }
+                    let mut cops = int_pos(*decl_idx);
                     cops.extend_from_slice(&bnd(hi));
                     let ci = self.emit(OP_CONST, &cops);
                     let mut cmpops = vec![tag, ci];
                     cmpops.extend_from_slice(&int_pos(0));
                     cmpops.extend_from_slice(&int_pos(0));
                     let cmp = self.emit(OP_CMP, &cmpops);
-                    // T108: OP_CMP yields -1/0/1; fold it into {0,1} as
-                    // `1 - cmp*cmp` before weighting the arm (multiplying by
-                    // the raw sign zeroes the matching arm and weights the
-                    // others by ±1).
-                    let sq = self.emit_bool_arith(OP_MUL, cmp, cmp);
-                    let one = self.emit_bool_const(1);
-                    let eq = self.emit_bool_arith(6, one, sq); // 1 - cmp²
-                    let v = self.value(arm, declared_ty)?;
-                    let mut mops = vec![eq, v];
-                    mops.extend_from_slice(&bnd(hi));
-                    let guarded = self.emit(OP_MUL, &mops);
-                    acc = Some(match acc {
-                        None => guarded,
-                        Some(a) => {
-                            let mut aops = vec![a, guarded];
-                            aops.extend_from_slice(&bnd(hi));
-                            self.emit(OP_ADD, &aops)
-                        }
-                    });
+                    let next_check = self.new_target();
+                    let at = self.words.len();
+                    // cc EQ, cond cmp, true edge (arity 0), false edge (arity 0);
+                    // terminators mint no static value id.
+                    self.push(insn(OP_BR, &[CC_EQ, cmp, 0, 0, 0, 0]));
+                    self.note_target_word(arm_t[i], at + 3);
+                    self.note_target_word(next_check, at + 5);
+                    self.blocks[self.cur].edges.push(arm_t[i]);
+                    self.blocks[self.cur].edges.push(next_check);
+                    let nb = self.begin_block(Vec::new());
+                    self.place_target(next_check, nb);
                 }
-                acc
+                for (i, (_, _, arm)) in infos.iter().enumerate() {
+                    let nb = self.begin_block(Vec::new());
+                    self.place_target(arm_t[i], nb);
+                    let v = match self.value(*arm, declared_ty) {
+                        Some(v) => v,
+                        // a halting arm already terminated its block
+                        None => continue,
+                    };
+                    let at = self.words.len();
+                    self.push(insn(OP_JMP, &[0, 1, v]));
+                    self.note_target_word(join_t, at + 1);
+                    self.blocks[self.cur].edges.push(join_t);
+                }
+                let rtag = if declared_ty
+                    .map(|t| self.resolve_ty(&QType::parse(t)).tuple_fields().is_some())
+                    .unwrap_or(false)
+                {
+                    3u64
+                } else {
+                    1u64
+                };
+                let jb = self.begin_block(vec![(rtag, hi)]);
+                self.place_target(join_t, jb);
+                Some(self.blocks[jb as usize].arg_sids[0])
             }
             _ => {
                 self.diags.push(diag("E_LOWERING_AMBIGUOUS", sp, "construct has no declared lowering",
@@ -1388,6 +1588,8 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
         opcodes: 0, refs: HashMap::new(), types: HashMap::new(), next_id: n_callees, callee_ids, store_idx: HashMap::new(),
         next_store_idx: 0, call_targets: Vec::new(), hash_bnds: Vec::new(), bootstrap,
         in_callee: false, segments: Vec::new(), diags: Vec::new(),
+        blocks: vec![BlockOut::default()], cur: 0, pending_targets: Vec::new(),
+        logical_targets: HashMap::new(), next_logical: 0,
     };
     if cycle {
         em.diags.push(diag("E_LOWERING_AMBIGUOUS", Span::default(),
@@ -1419,6 +1621,7 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
     }
 
     let mut callees: Vec<Cbor> = Vec::new();
+    let mut callee_block_counts: Vec<usize> = Vec::new();
     let mut callee_interiors: Vec<u64> = Vec::new();
     let mut direct: Vec<Vec<usize>> = Vec::new();
     let call_names: Vec<String> = ordered.iter().filter_map(|t| callee_name(t)).collect();
@@ -1434,9 +1637,16 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
         if let Some(b) = body {
             // The callee body is emitted into its own §2.6 block stream,
             // carried by key 9 (§8.2), never into the caller entry stream.
+            em.flush_block();
             let entry_words = std::mem::take(&mut em.words);
             let entry_tags = std::mem::take(&mut em.op_tags);
             let entry_bnds = std::mem::take(&mut em.hash_bnds);
+            let entry_blocks = std::mem::replace(&mut em.blocks, vec![BlockOut::default()]);
+            let entry_cur = em.cur;
+            em.cur = 0;
+            let entry_pending = std::mem::take(&mut em.pending_targets);
+            let entry_logical = std::mem::take(&mut em.logical_targets);
+            let entry_next_logical = em.next_logical;
             em.in_callee = true;
             // Static value ids in a callee are dense in its own space (§8.2).
             let saved_next = em.next_id;
@@ -1449,7 +1659,13 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
                 em.next_id += 1;
                 em.bind_ref(n.clone(), Some(ty), id);
             }
-            let start = em.charge_now();
+            // T117: block 0 declares the callee's argument signature; its
+            // static ids are 0..argc-1 (the OP_CALL binding).
+            em.blocks[0].arg_bnds = params
+                .iter()
+                .map(|(_, ty)| (1u64, bound_hi(ty).unwrap_or(u64::MAX)))
+                .collect();
+            em.blocks[0].arg_sids = (0..params.len() as u64).collect();
             let mut ret_ref = 0u64;
             if let NodeKind::Block { stmts, tail, .. } = &em.p.node(b).kind {
                 for &s in stmts {
@@ -1465,37 +1681,42 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
                     ret_ref = em.value(*t, None).unwrap_or(0);
                 }
             }
-            let interior = em.charge_now() - start;
-            em.segments.push((name.clone(), interior));
             em.push(insn(OP_RET, &[1u64, ret_ref]));
-            let callee_words = std::mem::replace(&mut em.words, entry_words);
-            let callee_tags = std::mem::replace(&mut em.op_tags, entry_tags);
-            let callee_bnds = std::mem::replace(&mut em.hash_bnds, entry_bnds);
-            // §8.4: the callee's DP bound already includes its fallback
-            // branch maximum; do not add the fallback charge twice.
-            let interior: u64 = callee_tags.iter().zip(&callee_bnds).map(|(t, b)| charge_at(*t, *b)).sum::<u64>();
+            em.flush_block();
+            debug_assert!(em.pending_targets.iter().all(|(_, _, l)| em.logical_targets.contains_key(l)));
+            // T117: block-aware interior = the max path over the callee's
+            // blocks, matching QnIR's bhat.rs; the segment value excludes the
+            // ret charge exactly as the pre-T117 straight-line sum did.
+            let interior = em.max_path_charge().unwrap_or(0);
+            let interior_seg = interior.saturating_sub(charge_at(OP_RET, 0));
+            em.segments.push((name.clone(), interior_seg));
             callee_interiors.push(interior);
+            callee_block_counts.push(em.blocks.len());
+            let callee_stream = em.block_stream();
             // T37c: direct OP_CALL targets inside this callee (by ordered callee_id).
             let mut called_ptops: Vec<usize> = Vec::new();
             if let Some(b) = callee_body(t) { collect_calls(p, b, &call_names, &mut called_ptops); }
             direct.push(called_ptops);
+            em.blocks = entry_blocks;
+            em.cur = entry_cur;
+            em.pending_targets = entry_pending;
+            em.logical_targets = entry_logical;
+            em.next_logical = entry_next_logical;
+            em.words = entry_words;
+            em.op_tags = entry_tags;
+            em.hash_bnds = entry_bnds;
             em.next_id = saved_next;
             em.refs = saved_refs;
             em.types = saved_types;
             em.in_callee = false;
             let arg_bnds: Vec<u64> = params.iter()
                 .flat_map(|(_, ty)| bnd(bound_hi(ty).unwrap_or(u64::MAX))).collect();
-            // block id 0, argument arity = argc, then arg bnds, insn count, insns.
-            let mut cblock = vec![0u64, params.len() as u64];
-            cblock.extend_from_slice(&arg_bnds);
-            cblock.push(callee_tags.len() as u64);
-            cblock.extend_from_slice(&callee_words);
             let idx = callees.len() as u64;
             callees.push(Cbor::Array(vec![
                 Cbor::UInt(idx),
                 Cbor::Bytes(words_to_bytes(&arg_bnds)),
                 Cbor::Bytes(words_to_bytes(&bnd(1))),
-                Cbor::Bytes(words_to_bytes(&cblock)),
+                Cbor::Bytes(words_to_bytes(&callee_stream)),
             ]));
         }
     }
@@ -1512,7 +1733,6 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
     let folded = folded_interior(&callee_interiors, &direct);
 
     // Entry block: top-level statements.
-    let start = em.charge_now();
     for t in &p.tops {
         if let TopKind::Conjecture { name, body, .. } = &t.kind {
             if !name.starts_with("$stmt") { continue; }
@@ -1526,8 +1746,10 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
             }
         }
     }
-    em.segments.push(("$entry".into(), em.charge_now() - start));
     em.push(insn(OP_HALT, &[]));
+    em.flush_block();
+    let charged = em.max_path_charge().unwrap_or(0);
+    em.segments.push(("$entry".into(), charged));
 
     // T94: the target encoding must be admitted by the DCC profile's enc_max.
     if crate::dcc::enc_rank(target).map(|r| r > dcc_prof.enc_max).unwrap_or(true) {
@@ -1568,23 +1790,20 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
         }
     }
 
-    let words = em.words.len();
-    // §2.6 block framing: block id, argument arity, instruction count, then
-    // the instructions. Stage 0B emits exactly one entry block (id 0).
-    let mut framed = vec![0u64, 0u64, em.op_tags.len() as u64];
-    framed.extend_from_slice(&em.words);
-    // B_hat is the admission surrogate of the EMITTED entry stream, which
-    // terminates at the first HALT: callee bodies are not inlined into it
-    // (qir-enc-4 §8.2/§8.4). Source-level declaration charges are reported
-    // separately by the budget check above.
-    let mut charged = 0u64;
-    for (t, b) in em.op_tags.iter().zip(&em.hash_bnds) {
-        charged += charge_at(*t, *b);
-        if *t == OP_HALT {
-            break;
-        }
-    }
-    if !bootstrap && em.op_tags.iter().any(|t| *t >= 32) {
+    // §2.6 block framing: every emitted block in stream order (id, argument
+    // arity and signature, instruction count, instructions). A single-block
+    // program is exactly `[0, 0, count, insns...]`, the pre-T117 bytes.
+    let framed = em.block_stream();
+    // `words` keeps its pre-T117 meaning: instruction words across blocks,
+    // excluding the block headers (the framed stream includes them).
+    let words = em.blocks.iter().map(|b| b.words.len()).sum::<usize>();
+    let block_count = em.blocks.len() as u64;
+    // B_hat is the admission surrogate of the EMITTED entry stream: the max
+    // over branch paths to a HALT (matching QnIR bhat.rs), never the sum of
+    // untaken arms. Callee bodies are not inlined into it (qir-enc-4
+    // §8.2/§8.4); source-level declaration charges are reported separately by
+    // the budget check above.
+    if !bootstrap && em.blocks.iter().flat_map(|b| b.op_tags.iter()).any(|t| *t >= 32) {
         em.diags.push(diag("E_TARGET_MISMATCH", Span { line: 1, col: 1 },
             "bootstrap opcode emitted under qir-enc-4", "--target qir-enc-5",
             target, "select qir-enc-5 for bootstrap operations"));
@@ -1616,7 +1835,7 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
             // target-selected committed strings for byte stability).
             (Cbor::UInt(3), Cbor::Text(prof_name.into())),
             (Cbor::UInt(4), Cbor::Array(Vec::new())),
-            (Cbor::UInt(5), Cbor::UInt(1u64)),
+            (Cbor::UInt(5), Cbor::UInt(block_count)),
             (Cbor::UInt(6), Cbor::Bytes(words_to_bytes(&framed))),
             (Cbor::UInt(7), Cbor::Array(Vec::new())),
             (Cbor::UInt(8), Cbor::Array(Vec::new())),
@@ -1627,8 +1846,9 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
     let bytes = cbor.as_ref().map(|c| c.len()).unwrap_or(0);
     let digest = cbor.as_ref().map(|c| sha256::hex16(&sha256::sha256(c))).unwrap_or_default();
     LowerResult {
-        ok, cbor, sha256: digest, bytes, words, opcodes: em.opcodes, blocks: 1,
+        ok, cbor, sha256: digest, bytes, words, opcodes: em.opcodes, blocks: block_count as usize,
         callees: callees.len(), ext_records: 0, b_hat: Some(b_hat),
+        callee_blocks: callee_block_counts,
         budgets: erased.budgets.iter().map(|(n, _, v)| (n.clone(), *v)).collect(),
         budget_checks,
         diagnostics: em.diags,

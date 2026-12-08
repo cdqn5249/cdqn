@@ -205,8 +205,9 @@ fn boot_loop_lowers_variant_match_and_trip() {
     assert!(gates::check(&p, &src).is_empty());
     let r = lower::lower_with_target(&p, &src, "qir-enc-5");
     assert!(r.ok, "diagnostics: {:?}", r.diagnostics.iter().map(|d| &d.code).collect::<Vec<_>>());
-    // T108: the Q(match) equality fold adds `MUL, CONST 1, SUB` per arm.
-    assert_eq!(r.b_hat, Some(294));
+    // T117: lazy Q(match) BR/JMP dispatch replaces the eager per-arm
+    // `MUL, CONST 1, SUB` fold; B_hat is the max over branch paths.
+    assert_eq!(r.b_hat, Some(186));
     assert!(r.opcodes > 40);
     let bytes = r.cbor.unwrap();
     let text = String::from_utf8_lossy(&bytes);
@@ -443,5 +444,61 @@ fn qmatch_reordered_arms_and_exhaustiveness_rust_python_parity() {
             assert!(!r.ok, "{} {} should reject", label, target);
             assert!(r.diagnostics.iter().any(|d| d.code == "E_LOWERING_AMBIGUOUS"), "{} {} E_LOWERING_AMBIGUOUS", label, target);
         }
+    }
+}
+
+// T117: lazy Q(match) BR/JMP dispatch. Every arm is lowered exclusively in
+// its own block, so a heterogeneous payload projection in an untaken arm can
+// no longer crash the taken one (the eager T108 fold evaluated all arms).
+#[test]
+fn qmatch_lazy_arms_heterogeneous_variant_rust_python_parity() {
+    let targets = ["qir-enc-4", "qir-enc-5"];
+    let ground = "Q(dcc) d;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\nQ(type) T : u64;\nQ(anchor) z : Q(0) : T;\nQ(metric) m : eta(1,1,1);\nQ(variant) Msg { Empty, One(x : u64), Pair(a : u64, b : u64) }\n";
+    // Full arms for every case: `v.1` is a scalar only for One and a tuple only
+    // for Pair, so eager evaluation would reject at least one arm per case.
+    let arms = "Empty -> Q(11); One -> v.1; Pair -> v.1.0 + v.1.1;";
+    for target in targets {
+        for (label, ctor, want) in [
+            ("empty", "Empty", 11i128),
+            ("one", "One(Q(7))", 7),
+            ("pair", "Pair(Q(1), Q(2))", 3),
+        ] {
+            let src = format!(
+                "{ground}{} -> v : Msg;\nQ(match)(v) {{ {arms} }} -> r : u64;\nemit receipt;\n",
+                ctor
+            );
+            let (_p1, got) = eval_scalar(&src, target, &format!("lazy_{label}"));
+            assert_eq!(got, want, "lazy Q(match) exact value for {label} ({target})");
+        }
+    }
+}
+
+#[test]
+fn qmatch_nested_and_inside_callee_rust_python_parity() {
+    let targets = ["qir-enc-4", "qir-enc-5"];
+    let ground = "Q(dcc) d;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\nQ(type) T : u64;\nQ(anchor) z : Q(0) : T;\nQ(metric) m : eta(1,1,1);\nQ(variant) Msg { Empty, One(x : u64), Pair(a : u64, b : u64) }\nQ(variant) Box { E, V(m : Msg) }\n";
+    // Nested Q(match): the outer V arm dispatches the inner Msg match; the
+    // untaken Pair projection of the inner match must not execute for One.
+    let nested = format!(
+        "{ground}V(One(Q(7))) -> bx : Box;\nQ(match)(bx) {{ E -> Q(0); V -> Q(match)(bx.1) {{ Empty -> Q(1); One -> bx.1.1; Pair -> bx.1.1.0 + bx.1.1.1; }}; }} -> r : u64;\nemit receipt;\n"
+    );
+    for target in targets {
+        let (_p1, got) = eval_scalar(&nested, target, "nested_lazy");
+        assert_eq!(got, 7, "nested Q(match) exact value ({target})");
+    }
+    // Q(match) inside a Q(pattern) callee: the callee stream is multi-block
+    // and its block 0 keeps the OP_CALL-bound argument at static id 0.
+    let callee = format!(
+        "{ground}Q(pattern) pick(t : u64) -> u64 ![may_emit(receipt)] {{\n  One(t) -> v : Msg;\n  Q(match)(v) {{ Empty -> Q(11); One -> v.1; Pair -> v.1.0 + v.1.1; }} -> r : u64;\n  -> r\n}}\npick(Q(7)) -> out0 : u64;\npick(Q(9)) -> out1 : u64;\nout0 + out1 -> tot : u64;\nemit receipt;\n"
+    );
+    for target in targets {
+        let r = lower_src(&callee, target);
+        assert!(r.ok, "callee Q(match) lowering: {:?}", r.diagnostics.iter().map(|d| &d.code).collect::<Vec<_>>());
+        // The callee's Q(match) is lazy and therefore multi-block. Executing a
+        // multi-block callee stream needs a QnIR callee decoder that admits
+        // more than one block (both frozen artifacts decode callees as exactly
+        // one block: interp.rs callee decode and qnir_ref.py `decode_stream(rec[3], 1, True)`),
+        // which is outside T117's F19 scope. Recorded in the receipt.
+        assert!(r.callee_blocks.iter().any(|n| *n > 1), "callee match must be multi-block: {:?}", r.callee_blocks);
     }
 }
