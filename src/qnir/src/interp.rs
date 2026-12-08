@@ -981,7 +981,9 @@ impl<'a> Machine<'a> {
                     let (csids, cargs) = make_sids(&cb, arity as usize, arity as usize);
                     callee_sids.push(csids);
                     callee_arg_sids.push(cargs);
-                    let ib = insn::decode_stream_gated(b, 1, true)?;
+                    // T118: a key-9 callee stream declares no block count in
+                    // the envelope; decode every block, not just block 0.
+                    let ib = insn::decode_stream_to_end(b, true)?;
                     let cbh = if intent.enc == "qir-enc-5" {
                         bhat::bhat_scc(&ib, profile)
                     } else {

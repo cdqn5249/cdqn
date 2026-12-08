@@ -2084,7 +2084,7 @@ fn intent_has_emit(intent: &insn::Intent) -> bool {
     for rec in &intent.callees {
         if let Cbor::Array(f) = rec {
             if let Some(Cbor::Bytes(b)) = f.get(3) {
-                if let Ok(cb) = insn::decode_stream_gated(b, 1, true) {
+                if let Ok(cb) = insn::decode_stream_to_end(b, true) {
                     if scan(&cb) {
                         return true;
                     }
@@ -2160,7 +2160,7 @@ fn eval_cbor(path: &str, budget: u64) {
     for rec in &intent.callees {
         if let Cbor::Array(f) = rec {
             if let Some(Cbor::Bytes(b)) = f.get(3) {
-                callee_targets.push(calls::call_targets(b, 1, true).unwrap_or_default());
+                callee_targets.push(calls::call_targets_all(b, true).unwrap_or_default());
             } else {
                 callee_targets.push(Vec::new());
             }

@@ -106,10 +106,22 @@ fn frame_ok(live: u64) -> Result<(), String> {
 /// tag word is peeked before each decode (the reader's word list and index
 /// are public) and the following word read as the callee id.
 pub fn call_targets(stream: &[u8], n_blocks: u64, allow_ext: bool) -> Result<Vec<u64>, String> {
+    call_targets_inner(stream, Some(n_blocks), allow_ext)
+}
+
+/// T118: every `OP_CALL` callee id of a self-delimiting stream (a key-9
+/// callee declares no block count in the envelope, so it is walked to end).
+pub fn call_targets_all(stream: &[u8], allow_ext: bool) -> Result<Vec<u64>, String> {
+    call_targets_inner(stream, None, allow_ext)
+}
+
+fn call_targets_inner(stream: &[u8], n_blocks: Option<u64>, allow_ext: bool) -> Result<Vec<u64>, String> {
     let words = crate::value::words_of(stream)?;
     let mut r = crate::value::WordReader::new(&words);
     let mut out = Vec::new();
-    for _ in 0..n_blocks {
+    let mut decoded = 0u64;
+    while r.i < words.len() && n_blocks.map(|n| decoded < n).unwrap_or(true) {
+        decoded += 1;
         r.next("block id")?;
         let argc = r.take_count("block argument signature")?;
         for _ in 0..argc {

@@ -464,13 +464,18 @@ def decode_stream(stream, n_blocks, allow_ext=False):
     """Decode the committed instruction stream: per block its id, argument
     signature, instruction count, and instructions in declared operand order.
     Static value ids are dense over the Intent's value-defining instructions
-    in block-then-index scan order (P10)."""
+    in block-then-index scan order (P10).
+
+    T118: `n_blocks = None` decodes a self-delimiting stream to its end (a
+    key-9 callee declares no block count in the envelope)."""
     ws = words_of(stream)
     end = len(ws)
     i = 0
     blocks = []
     sid = 0
-    for _ in range(n_blocks):
+    count = 0
+    while (i < end) if n_blocks is None else (count < n_blocks):
+        count += 1
         if i + 2 > end:
             raise Malformed(S_PARTIAL)
         bid = ws[i]
@@ -1191,7 +1196,7 @@ class Machine:
         self.callees = []           # [(blocks, sids, interior_bh)]
         self.callee_arg_sids = []
         for rec in env.get("callees", []):
-            cb = decode_stream(rec[3], 1, True)
+            cb = decode_stream(rec[3], None, True)
             validate_edges(cb)
             arity = len(rec[1]) // 32  # one bnd = 4 words = 32 bytes
             sids = []
@@ -1433,7 +1438,9 @@ class Machine:
                 self.per_class["gateway"] = self.per_class.get("gateway", 0) + gateway
             self.step += 1
             self.clock += 1
-            last = idx == len(self.blocks[blk]["instrs"]) - 1
+            # T118: the current frame's blocks, not the entry stream's (a
+            # callee block id can exceed the entry stream's block count).
+            last = idx == len(blocks[blk]["instrs"]) - 1
             if transfer[0] == "halt":
                 if self.pending_miss and self.pending_miss[1] == blk and last:
                     # §2.5 tier rule (F12): the miss token is consumed when
@@ -3680,7 +3687,7 @@ def intent_has_emit(env):
                 return True
     for rec in env.get("callees", []):
         try:
-            cb = decode_stream(rec[3], 1, True)
+            cb = decode_stream(rec[3], None, True)
         except Exception:
             continue
         for b in cb:
@@ -3740,7 +3747,7 @@ def eval_cbor(path, budget=1000):
     callee_blocks = []
     for rec in env.get("callees", []):
         try:
-            callee_blocks.append(decode_stream(rec[3], 1, True))
+            callee_blocks.append(decode_stream(rec[3], None, True))
         except Exception:
             callee_blocks.append([])
     callee_targets = [call_targets(cb) for cb in callee_blocks]

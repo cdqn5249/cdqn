@@ -3,7 +3,7 @@
 Truth-source-first. Verify `git rev-parse HEAD`, `git status -s`, recompute `sha-256`, re-read source & logs before claiming. Receipt log per task. F19.
 
 ## Current
-Verified baseline `c12b1a8e34c8690d5d41baa3d53f02a0ed0d5b1b` (`main == origin/main`, clean) **c12b1a8 + T117** (uncommitted). Documentation: T100-T103 at `8517b8b`; T104/T105 at `4b10bc7`; T106-T108; T109 `d8f7d76`; T110 `2dfefbf`; T111 QnIR docs `d5d1b88`; T112 `eed3a1f`; T113 `808fd9c`; T115 `a224537`; T116 `c12b1a8` (cdqn/Qcc papers, Chronosa v0.3.0). `src/qnir` **53/53** (T115 edge-argument binding); `src/qnir-py/qnir_ref.py` **84/84** goldens + K/C/B/F27/F6 (`E=5a438424...15da`, trace `369ada2b...5866`, K `e83189cb00a56497`, C `2c96b152f38a7d44`, B `b6e8626488aa936a`); `src/qnlangc` **118/118** (T117 multi-block + lazy `Q(match)`). QnIR `[PENDING]`, QnLang `[PENDING]`. Stage-1 `src/qnlangc-stage1/`. T99 `-Q(k)` reverted twice on `ARR_LEN` tag-18 liveness `EXPRESSION_TOO_COMPLEX` at `pc=(0,404)`.
+Verified baseline `ad1e971c25a2a17abf9b1fe1d803be361dc6629c` (`main == origin/main`, clean) **ad1e971 + T118** (uncommitted). Documentation: T100-T103 at `8517b8b`; T104/T105 at `4b10bc7`; T106-T108; T109 `d8f7d76`; T110 `2dfefbf`; T111 QnIR docs `d5d1b88`; T112 `eed3a1f`; T113 `808fd9c`; T115 `a224537`; T116 `c12b1a8`; T117 `ad1e971` (multi-block + lazy `Q(match)`). `src/qnir` **55/55** (T118 multi-block callee decoding); `src/qnir-py/qnir_ref.py` **84/84** goldens + K/C/B/F27/F6 (`E=5a438424...15da`, trace `369ada2b...5866`, K `e83189cb00a56497`, C `2c96b152f38a7d44`, B `b6e8626488aa936a`); `src/qnlangc` **118/118**. QnIR `[PENDING]`, QnLang `[PENDING]`. Stage-1 `src/qnlangc-stage1/`. T99 `-Q(k)` reverted twice on `ARR_LEN` tag-18 liveness `EXPRESSION_TOO_COMPLEX` at `pc=(0,404)`.
 
 ## Session-Boot Protocol
 - New AI Studio chat uploads Point 1 only (`CONTEXT_BOOT.md`, `docs/simemp.md`, `docs/boc.md`).
@@ -20,7 +20,7 @@ Verified baseline `c12b1a8e34c8690d5d41baa3d53f02a0ed0d5b1b` (`main == origin/ma
 ## Baseline (verified, 2026-12-07)
 | area | count | truth |
 |---|---:|---|
-| `src/qnir` | 53/53 | `cargo test --offline -q`; 84/84 corpus; F27/F6 PASS; T115 edge-arg binding parity, T111 doc alignment, T95 pure-strict, T93 registry, T90 i128, T91 typed fatal |
+| `src/qnir` | 55/55 | `cargo test --offline -q`; 84/84 corpus; F27/F6 PASS; T118 multi-block callee decoding parity, T115 edge-arg binding parity, T111 doc alignment, T95 pure-strict, T93 registry, T90 i128, T91 typed fatal |
 | `src/qnir-py` | 84/84 | `qnir_ref.py` golden replay EXIT=0; Rust==Python parity; K/C/B/F27/F6 digests unchanged |
 | `src/qnlangc` | 118/118 | T117 multi-block + lazy `Q(match)` `BR`/`JMP`, T112 contract delegation + SCC-additive Gate 14, T108 zoom/metric_dot/match fold, T107 cross-module P_eff Gate 13, T106 cbor mask, T98 DCC fail-closed, T97 structural QType, T96 lattice, T94 registry, T89 Q(match) |
 
@@ -28,9 +28,9 @@ Verified baseline `c12b1a8e34c8690d5d41baa3d53f02a0ed0d5b1b` (`main == origin/ma
 `types.qnl` 54L `be1e5d89`, `cbor.qnl` 45L `67e02e42`, `driver_test.qnl` 17L `81838018`, `lexer.qnl` 107L `172b2f86`, `parser.qnl` 86L `022b8434`, `emit.qnl` 252L `73c21972` (sha256[:8]).
 
 ## Latest logs
-- QnIR: `docs/logs/qnir/index.md` - `t85`, `t90`, `t91`, `t93`, `t95`, `t111`, `t115`, `step6-3a`.
+- QnIR: `docs/logs/qnir/index.md` - `t85`, `t90`, `t91`, `t93`, `t95`, `t111`, `t115`, `t118`, `step6-3a`.
 - QnLang: `docs/logs/qnlang/index.md` - `t86`..`t98`, `t106`, `t107`, `t108`, `t112`; T99 revert recorded in `docs/qnlang.md` §7.2.
 - Reviews: `docs/AiReviews/AiReviewQnIRv0.6_DeepReview.md`, `AiReviewQnIRv0.7_DeepReview.md` (T105).
 
 ## Open Alpha gaps
-`Q(match)` `BR`/`JMP` multi-block **landed** (T117); still open: `Q(loop)`/`Q(fold)` multi-block `BR`/`JMP` loops, multi-block callee execution (frozen QnIR decodes callees as one block), `Stage-1 emit generalization (multi-digit / negation / arithmetic envelopes)`, `OP_CALL containers`, `Step 6.3b saturation (P_gap UNRESOLVED)`, formal SCC-additive soundness / irreducible-multi-entry-SCC gating, full frame-live-value `f_max` enforcement. Verified nuances (T111/T115): `const_min`/`div_min`/`mod_min` fixed and parity-tested (T91), `i128::MIN` rejected as `CONST` immediate but constructible via `SUB`; `put_container` stores opaque `Value::int(0)` (`interp.rs:1438`), `f_max` checks declared `argc` only with `depth >= 8`/`argc > 64` backstops, `s_max=1024` DP-refusal path unexercised by T93 fixtures, `ZOOM` requires non-negative `neg: false` mantissa (`value.rs:181-186`). Python big-int vs Rust `checked_*` i128. `Chronosa` & `QnKernel` deferred post-Alpha.
+`Q(match)` `BR`/`JMP` multi-block **landed** (T117); multi-block callee decoding **landed** (T118); still open: `Q(loop)`/`Q(fold)` multi-block `BR`/`JMP` loops, `Stage-1 emit generalization (multi-digit / negation / arithmetic envelopes)`, `OP_CALL containers`, `Step 6.3b saturation (P_gap UNRESOLVED)`, formal SCC-additive soundness / irreducible-multi-entry-SCC gating, full frame-live-value `f_max` enforcement. Verified nuances (T111/T115): `const_min`/`div_min`/`mod_min` fixed and parity-tested (T91), `i128::MIN` rejected as `CONST` immediate but constructible via `SUB`; `put_container` stores opaque `Value::int(0)` (`interp.rs:1438`), `f_max` checks declared `argc` only with `depth >= 8`/`argc > 64` backstops, `s_max=1024` DP-refusal path unexercised by T93 fixtures, `ZOOM` requires non-negative `neg: false` mantissa (`value.rs:181-186`). Python big-int vs Rust `checked_*` i128. `Chronosa` & `QnKernel` deferred post-Alpha.

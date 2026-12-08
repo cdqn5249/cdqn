@@ -398,29 +398,46 @@ pub fn decode_stream_gated(stream: &[u8], n_blocks: u64, allow_ext: bool) -> Res
     let mut r = WordReader::new(&words);
     let mut blocks = Vec::new();
     for _ in 0..n_blocks {
-        let id = r.next("instruction")?;
-        let arity = r.take_count("block argument signature")?;
-        for _ in 0..arity {
-            let t = r.next("instruction")?;
-            if t != 1 && t != 3 {
-                return Err(err("unknown result type tag"));
-            }
-            skip_value(&mut r)?;
-        }
-        let cnt = r.take_count("instruction count")?;
-        let mut insns = Vec::with_capacity(cnt);
-        for _ in 0..cnt {
-            insns.push(dec_insn_gated(&mut r, allow_ext)?);
-        }
-        blocks.push(Block {
-            id,
-            insns,
-        });
+        blocks.push(dec_one_block(&mut r, allow_ext)?);
     }
     if r.i != words.len() {
         return Err(err("trailing partial instruction"));
     }
     Ok(blocks)
+}
+
+/// T118: decode every block of a self-delimiting stream. A key-9 callee
+/// stream declares no block count in the envelope, so it is decoded until
+/// its words are exhausted (the same rule the execution decoder applies).
+pub fn decode_stream_to_end(stream: &[u8], allow_ext: bool) -> Result<Vec<Block>, String> {
+    let words = crate::value::words_of(stream)?;
+    let mut r = WordReader::new(&words);
+    let mut blocks = Vec::new();
+    while r.i < words.len() {
+        blocks.push(dec_one_block(&mut r, allow_ext)?);
+    }
+    Ok(blocks)
+}
+
+fn dec_one_block(r: &mut WordReader, allow_ext: bool) -> Result<Block, String> {
+    let id = r.next("instruction")?;
+    let arity = r.take_count("block argument signature")?;
+    for _ in 0..arity {
+        let t = r.next("instruction")?;
+        if t != 1 && t != 3 {
+            return Err(err("unknown result type tag"));
+        }
+        skip_value(r)?;
+    }
+    let cnt = r.take_count("instruction count")?;
+    let mut insns = Vec::with_capacity(cnt);
+    for _ in 0..cnt {
+        insns.push(dec_insn_gated(r, allow_ext)?);
+    }
+    Ok(Block {
+        id,
+        insns,
+    })
 }
 
 /// T115: static edge well-formedness over one encoded block stream.
