@@ -5,6 +5,7 @@
 //! `Qd` bounds and `Unknown` fallbacks.
 
 use qnlangc::qtype::QType;
+use qnlangc::{gates, parser};
 use std::collections::HashMap;
 
 fn env_q(pairs: &[(&str, &str)]) -> HashMap<String, QType> {
@@ -97,6 +98,21 @@ fn legacy_bound_hi(ty: &str) -> Option<u64> {
     inner.split("..").last()?.trim().parse::<u64>().ok()
 }
 
+/// T112: explicit post-delegation expectations for the contract-suffixed
+/// corpus forms. The legacy oracles above intentionally still encode the
+/// pre-T97 erasure; contract forms now have to match these values instead.
+fn contract_expectation(form: &str) -> Option<(Option<u64>, Option<(i128, i128)>, bool)> {
+    match form {
+        "T![budget(20 U)]" | "u64![may_emit(receipt)]" => Some((Some(u64::MAX), Some((0, u64::MAX as i128)), true)),
+        "bool![budget(20 U)]" => Some((Some(1), Some((0, 1)), true)),
+        "Qm[-255..255]![budget(20 U)]" => Some((Some(255), Some((0, 255)), true)),
+        "Qd[0..255,8]![budget(20 U)]" => Some((Some(255), None, true)),
+        "rat[3,4]![budget(20 U)]" => Some((Some(3), None, true)),
+        "Q(tuple)<u64,u64>![budget(20 U)]" | "Q(array)<u64, cap(2)>![budget(20 U)]" => Some((None, None, false)),
+        _ => None,
+    }
+}
+
 // ------------------------------------ corpus ---------------------------------
 const FORMS: &[&str] = &[
     "u8", "u16", "u32", "u64", "bool",
@@ -108,7 +124,7 @@ const FORMS: &[&str] = &[
     "Q(table)<u64,bool, cap(2)>", "Q(blade)<axes(3), u64>",
     "Qphy<unit(J), u64>", "sim<a,b>",
     "Qleaf<kappa(dyadic),z[0..4],q[-1..1],axis(x)>",
-    "T", "T![budget(20 U)]", "u64![may_emit(receipt)]",
+    "T", "T![budget(20 U)]", "u64![may_emit(receipt)]", "bool![budget(20 U)]",
     "Qm[-255..255]![budget(20 U)]", "Qd[0..255,8]![budget(20 U)]",
     "rat[3,4]![budget(20 U)]", "Q(tuple)<u64,u64>![budget(20 U)]",
     "Q(array)<u64, cap(2)>![budget(20 U)]",
@@ -122,14 +138,20 @@ fn matches_legacy_on_every_form() {
     let s_env = env_s(&aliases);
     for form in FORMS {
         let qt = QType::parse(form).resolve(&q_env);
-        assert_eq!(qt.bound_hi(), legacy_bound_hi(&legacy_resolve(&s_env, form)), "bound_hi {form}");
-        assert_eq!(qt.range(), legacy_range(&s_env, form), "range {form}");
+        if let Some((hi, range, scalar)) = contract_expectation(form) {
+            assert_eq!(qt.bound_hi(), hi, "bound_hi {form}");
+            assert_eq!(qt.range(), range, "range {form}");
+            assert_eq!(qt.is_known_scalar(), scalar, "is_known_scalar {form}");
+        } else {
+            assert_eq!(qt.bound_hi(), legacy_bound_hi(&legacy_resolve(&s_env, form)), "bound_hi {form}");
+            assert_eq!(qt.range(), legacy_range(&s_env, form), "range {form}");
+            assert_eq!(qt.is_known_scalar(), legacy_is_known_scalar(&s_env, form), "is_known_scalar {form}");
+        }
         assert_eq!(
             qt.tuple_fields().map(|v| v.len()),
             legacy_tuple_fields(&s_env, form).map(|v| v.len()),
             "tuple_fields {form}"
         );
-        assert_eq!(qt.is_known_scalar(), legacy_is_known_scalar(&s_env, form), "is_known_scalar {form}");
         // array_parts agrees with the legacy array shape.
         let legacy_array = legacy_resolve(&s_env, form).starts_with("Q(array)<");
         assert_eq!(qt.array_parts().is_some(), legacy_array, "array_parts {form}");
@@ -155,32 +177,65 @@ fn alias_cycle_terminates_and_fails_closed() {
 }
 
 #[test]
-fn contract_suffix_preserves_legacy_behavior() {
-    // The legacy string scans are quirky for `T![...]` (a trailing `]` is
-    // stripped from the contract suffix), so compare against the oracle
-    // rather than asserting a uniform None.
+fn contract_suffix_delegates_bound_range_and_scalar_shape() {
+    // T112: the pre-T97 string-scan quirks are superseded. A contract suffix
+    // keeps its declared base's bound, range and scalar shape; only tuple and
+    // array projections were already delegating and stay compared to the
+    // legacy shape oracle.
     let empty = env_s(&[]);
-    for base in [
-        "u64",
-        "bool",
-        "Qm[-255..255]",
-        "Qd[0..255,8]",
-        "rat[3,4]",
-        "Q(tuple)<u64,u64>",
-        "Q(array)<u64, cap(2)>",
+    for (base, hi, range, scalar) in [
+        ("u64", Some(u64::MAX), Some((0, u64::MAX as i128)), true),
+        ("bool", Some(1), Some((0, 1)), true),
+        ("Qm[-255..255]", Some(255), Some((0, 255)), true),
+        ("Qd[0..255,8]", Some(255), None, true),
+        ("rat[3,4]", Some(3), None, true),
+        ("Q(tuple)<u64,u64>", None, None, false),
+        ("Q(array)<u64, cap(2)>", None, None, false),
     ] {
         let text = format!("{}![budget(20 U)]", base);
         let qt = QType::parse(&text);
         assert!(matches!(qt, QType::Contract { .. }), "{text} must parse as Contract");
-        assert_eq!(qt.bound_hi(), legacy_bound_hi(&text), "bound_hi {text}");
-        assert_eq!(qt.range(), legacy_range(&empty, &text), "range {text}");
+        assert_eq!(qt.bound_hi(), hi, "bound_hi {text}");
+        assert_eq!(qt.range(), range, "range {text}");
+        assert_eq!(qt.is_known_scalar(), scalar, "is_known_scalar {text}");
         assert_eq!(
             qt.tuple_fields().map(|v| v.len()),
             legacy_tuple_fields(&empty, &text).map(|v| v.len()),
             "tuple_fields {text}"
         );
-        assert_eq!(qt.is_known_scalar(), legacy_is_known_scalar(&empty, &text), "is_known_scalar {text}");
         assert_eq!(qt.array_parts().is_some(), legacy_array_parts(&text).is_some(), "array_parts {text}");
+    }
+}
+
+#[test]
+fn contract_base_alias_resolves_and_cycle_fails_closed() {
+    let env = env_q(&[("T", "u64"), ("A", "B"), ("B", "A")]);
+    let resolved = QType::parse("T![budget(20 U)]").resolve(&env);
+    assert_eq!(resolved.bound_hi(), Some(u64::MAX), "alias inside contract must resolve");
+    assert_eq!(resolved.range(), Some((0, u64::MAX as i128)));
+    assert!(resolved.is_known_scalar());
+    let cyclic = QType::parse("A![budget(20 U)]").resolve(&env);
+    assert!(matches!(cyclic, QType::Contract { .. }), "{cyclic:?}");
+    assert_eq!(cyclic.bound_hi(), None, "a contract alias cycle must fail closed");
+    assert!(!cyclic.is_known_scalar());
+}
+
+#[test]
+fn gate2_rejects_out_of_bounds_literal_into_contract_typed_qm() {
+    let ground = "Q(dcc) d;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\nQ(anchor) z : Q(0) : Qm[0..10];\nQ(metric) m : eta(1,1,1);\n";
+    for (decl, ty) in [
+        ("", "Qm[0..10]![budget(20 U)]"),
+        ("Q(type) T : Qm[0..10];\n", "T![budget(20 U)]"),
+    ] {
+        let bad = format!("{ground}{decl}Q(12) -> a : {ty};\n");
+        let p = parser::parse_source(&bad).expect("parse");
+        let ds = gates::check(&p, &bad);
+        assert!(ds.iter().any(|d| d.code == "E_BOUND_OVERFLOW"), "{ty} bad: {:?}", ds.iter().map(|d| &d.code).collect::<Vec<_>>());
+
+        let good = format!("{ground}{decl}Q(5) -> a : {ty};\n");
+        let p = parser::parse_source(&good).expect("parse");
+        let ds = gates::check(&p, &good);
+        assert!(!ds.iter().any(|d| d.code == "E_BOUND_OVERFLOW"), "{ty} good: {:?}", ds.iter().map(|d| &d.code).collect::<Vec<_>>());
     }
 }
 

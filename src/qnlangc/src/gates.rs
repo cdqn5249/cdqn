@@ -467,7 +467,19 @@ pub fn gate_list() -> Vec<(usize, &'static str)> {
     GATES.iter().enumerate().map(|(i, g)| (i + 1, *g)).collect()
 }
 
+/// Cartesian (`qir-enc-4`) checker. Every pre-T112 caller keeps this exact
+/// behavior; the target-aware variant is [`check_with_target`].
 pub fn check(p: &Program, source: &str) -> Vec<Diag> {
+    check_inner(p, source, false)
+}
+
+/// Target-aware checker. `qir-enc-5` uses the SCC-additive loop-state sum at
+/// Gate 14; every other target keeps the Cartesian product.
+pub fn check_with_target(p: &Program, source: &str, target: &str) -> Vec<Diag> {
+    check_inner(p, source, target == "qir-enc-5")
+}
+
+fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
     let mut f = collect(p);
     // T94: resolve the closed DCC registry entry; an unregistered identifier
     // falls back to the baseline for the remaining gates (G10 reports it).
@@ -556,7 +568,10 @@ pub fn check(p: &Program, source: &str) -> Vec<Diag> {
     let declared: HashSet<&str> = f.types.keys().map(|s| s.as_str()).collect();
     for (core, ty, _unit, sp) in &f.qprim_bounds {
         if let Some(t) = ty {
-            if let QType::Qm { lo, hi } = QType::parse(t) {
+            // T112: resolve aliases inside a contract suffix before reading
+            // the declared Qm interval; a `T![...]` alias is no longer erased.
+            let resolved = QType::parse(t).resolve(&f.types);
+            if let Some((lo, hi)) = declared_qm(&resolved) {
                 if let Some(v) = num(core) {
                     if !(lo..=hi).contains(&v) {
                         d.push(Diag::new(
@@ -781,10 +796,16 @@ pub fn check(p: &Program, source: &str) -> Vec<Diag> {
         }
     }
 
-    // G14 — structural/budget ceiling (T94: the resolved profile's S_max).
+    // G14 — structural/budget ceiling (T112). `![budget(W U)]` is a work
+    // quantity, never a state count: it is checked against the declared
+    // `work_budget` only when the profile declares one. `lower.rs` remains the
+    // authority for `B_hat <= declared budget`. The profile's `s_max` governs
+    // the structural loop-state count below, not the work budget.
     for b in &f.budgets {
-        if *b > f.dcc.s_max {
-            d.push(Diag::new("E_SMAX_OR_BUDGET", Span { line: 1, col: 1 }, "budget above S_max", &format!("budget <= {} U", f.dcc.s_max), format!("{} U", b), "lower the declared budget"));
+        if let Some(wb) = f.dcc.work_budget {
+            if *b > wb {
+                d.push(Diag::new("E_SMAX_OR_BUDGET", Span { line: 1, col: 1 }, "budget above declared work_budget", &format!("budget <= {} U", wb), format!("{} U", b), "lower the declared budget or raise the declared work_budget"));
+            }
         }
     }
     for (trip, sp) in &f.loops {
@@ -792,19 +813,27 @@ pub fn check(p: &Program, source: &str) -> Vec<Diag> {
             d.push(Diag::new("E_SMAX_OR_BUDGET", *sp, "trip ceiling above S_max", &format!("trip(K) with K <= {}", f.dcc.s_max), trip.to_string(), "lower the declared trip ceiling"));
         }
     }
-    // T94: the declared trip product (the Cartesian state bound) must fit S_max.
-    let mut product: u128 = 1;
-    for (trip, _) in &f.loops {
-        product = match product.checked_mul((*trip as u128) + 1) {
-            Some(v) => v,
-            None => {
-                d.push(Diag::new("E_SMAX_OR_BUDGET", Span { line: 1, col: 1 }, "loop state product overflows S_max", &format!("product <= {} states", f.dcc.s_max), "overflow", "reduce trip counts or nesting"));
-                u128::MAX
-            }
-        };
-    }
-    if product > f.dcc.s_max as u128 {
-        d.push(Diag::new("E_SMAX_OR_BUDGET", Span { line: 1, col: 1 }, "loop state product above S_max", &format!("product <= {} states", f.dcc.s_max), format!("{} states", product), "reduce trip counts or nesting"));
+    // T94/T112: the declared trip product (Cartesian, `qir-enc-4`) or the
+    // SCC-additive sum (`qir-enc-5`) must fit the profile's structural S_max.
+    if scc_additive {
+        let sum = loop_state_count(p, true);
+        if sum > f.dcc.s_max as u128 {
+            d.push(Diag::new("E_SMAX_OR_BUDGET", Span { line: 1, col: 1 }, "SCC-additive loop state sum above S_max", &format!("sum <= {} states", f.dcc.s_max), format!("{} states", sum), "reduce trip counts or nested loop sites in one SCC"));
+        }
+    } else {
+        let mut product: u128 = 1;
+        for (trip, _) in &f.loops {
+            product = match product.checked_mul((*trip as u128) + 1) {
+                Some(v) => v,
+                None => {
+                    d.push(Diag::new("E_SMAX_OR_BUDGET", Span { line: 1, col: 1 }, "loop state product overflows S_max", &format!("product <= {} states", f.dcc.s_max), "overflow", "reduce trip counts or nesting"));
+                    u128::MAX
+                }
+            };
+        }
+        if product > f.dcc.s_max as u128 {
+            d.push(Diag::new("E_SMAX_OR_BUDGET", Span { line: 1, col: 1 }, "loop state product above S_max", &format!("product <= {} states", f.dcc.s_max), format!("{} states", product), "reduce trip counts or nesting"));
+        }
     }
     // T94: declared call-chain depth and frame argument ceiling. Depth is the
     // longest OP_CALL chain (NOT the callee count: the Stage-1 driver declares
@@ -1107,6 +1136,114 @@ pub fn check(p: &Program, source: &str) -> Vec<Diag> {
     }
 
     d
+}
+
+/// T112: the declared `Qm[lo..hi]` interval of a (possibly contract-wrapped,
+/// alias-resolved) qtype. Other qtypes have no signed integer interval here.
+fn declared_qm(t: &QType) -> Option<(i64, i64)> {
+    match t {
+        QType::Qm { lo, hi } => Some((*lo, *hi)),
+        QType::Contract { base, .. } => declared_qm(base),
+        _ => None,
+    }
+}
+
+/// T112: structural loop-state count. Cartesian multiplies every `(trip+1)`
+/// site; SCC-additive multiplies only loops nested in the same root SCC and
+/// sums the disjoint root groups. A saturating product keeps overflow visible
+/// as a ceiling violation instead of wrapping.
+fn loop_state_count(p: &Program, scc_additive: bool) -> u128 {
+    fn walk(
+        p: &Program,
+        id: NodeId,
+        visited: &mut HashSet<NodeId>,
+        groups: &mut Vec<u128>,
+        group: Option<usize>,
+        scc_additive: bool,
+    ) {
+        if !visited.insert(id) {
+            return;
+        }
+        match &p.node(id).kind {
+            NodeKind::Loop { trip, body } => {
+                let factor = (*trip as u128).saturating_add(1);
+                match group {
+                    Some(i) => groups[i] = groups[i].saturating_mul(factor),
+                    None if scc_additive => {
+                        groups.push(factor);
+                        walk(p, *body, visited, groups, Some(groups.len() - 1), scc_additive);
+                        return;
+                    }
+                    None => groups.push(factor),
+                }
+                walk(p, *body, visited, groups, group, scc_additive);
+            }
+            NodeKind::Fold { seq, over, init, body, .. } => {
+                for c in [*seq, *over, *init, *body] {
+                    walk(p, c, visited, groups, group, scc_additive);
+                }
+            }
+            NodeKind::Load { tbl, key, or_else, .. } => {
+                for c in [*tbl, *key] {
+                    walk(p, c, visited, groups, group, scc_additive);
+                }
+                if let Some(c) = or_else {
+                    walk(p, *c, visited, groups, group, scc_additive);
+                }
+            }
+            NodeKind::Block { stmts, tail } => {
+                for c in stmts {
+                    walk(p, *c, visited, groups, group, scc_additive);
+                }
+                if let Some(c) = tail {
+                    walk(p, *c, visited, groups, group, scc_additive);
+                }
+            }
+            NodeKind::Bind { value, .. } | NodeKind::Postfix { base: value, .. } => {
+                walk(p, *value, visited, groups, group, scc_additive);
+            }
+            NodeKind::Tuple(xs) | NodeKind::Call { args: xs, .. } => {
+                for c in xs {
+                    walk(p, *c, visited, groups, group, scc_additive);
+                }
+            }
+            NodeKind::Split { scrut, t, f } => {
+                for c in [*scrut, *t, *f] {
+                    walk(p, c, visited, groups, group, scc_additive);
+                }
+            }
+            NodeKind::Match { scrut, arms } => {
+                walk(p, *scrut, visited, groups, group, scc_additive);
+                for (_, c) in arms {
+                    walk(p, *c, visited, groups, group, scc_additive);
+                }
+            }
+            NodeKind::Binary { lhs, rhs, .. } | NodeKind::Range { lo: lhs, hi: rhs, .. } => {
+                walk(p, *lhs, visited, groups, group, scc_additive);
+                walk(p, *rhs, visited, groups, group, scc_additive);
+            }
+            _ => {}
+        }
+    }
+
+    let mut groups = Vec::new();
+    for t in &p.tops {
+        let body = match &t.kind {
+            TopKind::Pattern { body, .. }
+            | TopKind::Workflow { body, .. }
+            | TopKind::Conjecture { body, .. }
+            | TopKind::Falsify { body, .. } => Some(*body),
+            _ => None,
+        };
+        if let Some(body) = body {
+            walk(p, body, &mut HashSet::new(), &mut groups, None, scc_additive);
+        }
+    }
+    if scc_additive {
+        groups.into_iter().fold(0u128, |sum, g| sum.saturating_add(g))
+    } else {
+        groups.into_iter().fold(1u128, |prod, g| prod.saturating_mul(g))
+    }
 }
 
 fn is_builtin_qtype(t: &str) -> bool {

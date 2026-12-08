@@ -3,7 +3,7 @@
 //! Candidate spec consumption only (`docs/dcc_profile.md`); no `src/qnir*`
 //! change. Existing `Q(dcc)` identifiers keep their byte-stable behavior.
 
-use qnlangc::{gates, lower, modules, parser, sha256};
+use qnlangc::{dcc, gates, lower, modules, parser, sha256};
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -615,4 +615,68 @@ fn imported_declarations_are_checked_against_effective_profile() {
     }
 
     let _ = std::fs::remove_dir_all(&base);
+}
+
+// T112: Gate 14 is target-aware. qir-enc-4 keeps the Cartesian product;
+// qir-enc-5 uses the SCC-additive state sum over disjoint loop groups.
+#[test]
+fn gate14_scc_additive_passes_where_cartesian_refuses() {
+    let mut src = ground("dcc_pure_1"); // enc_max = 5, s_max = 1024
+    for i in 0..12 {
+        src.push_str(&format!(
+            "Q(loop) @[trip(1)] {{ Q(1) -> x{i} : u64; -> x{i} }} -> y{i} : u64;\n"
+        ));
+    }
+    let p = parser::parse_source(&src).expect("parse");
+    // Cartesian 2^12 = 4096 > 1024.
+    for target in ["qir-enc-4", "unspecified"] {
+        let ds = gates::check_with_target(&p, &src, target);
+        assert!(ds.iter().any(|d| d.code == "E_SMAX_OR_BUDGET"), "{target}: {:?}", ds.iter().map(|d| &d.code).collect::<Vec<_>>());
+    }
+    assert!(gates::check(&p, &src).iter().any(|d| d.code == "E_SMAX_OR_BUDGET"), "check() must keep Cartesian behavior");
+    // SCC-additive sum 12 * (1 + 1) = 24 <= 1024.
+    let ds = gates::check_with_target(&p, &src, "qir-enc-5");
+    assert!(ds.is_empty(), "qir-enc-5 must admit 24 states: {:?}", ds.iter().map(|d| (&d.code, &d.short)).collect::<Vec<_>>());
+}
+
+#[test]
+fn gate14_scc_additive_still_refuses_a_single_oversized_scc() {
+    // One SCC: trip(32) nested inside trip(32) -> 33 * 33 = 1089 > 1024.
+    let src = format!(
+        "{}Q(loop) @[trip(32)] {{\n  Q(loop) @[trip(32)] {{ Q(1) -> inner : u64; -> inner }} -> mid : u64;\n  -> mid\n}} -> out : u64;\n",
+        ground("dcc_pure_1")
+    );
+    let p = parser::parse_source(&src).expect("parse");
+    let ds = gates::check_with_target(&p, &src, "qir-enc-5");
+    assert!(ds.iter().any(|d| d.code == "E_SMAX_OR_BUDGET"), "one SCC of 1089 states must refuse: {:?}", ds.iter().map(|d| &d.code).collect::<Vec<_>>());
+    assert!(gates::check_with_target(&p, &src, "qir-enc-4").iter().any(|d| d.code == "E_SMAX_OR_BUDGET"));
+}
+
+#[test]
+fn gate14_does_not_compare_declared_work_budget_with_s_max() {
+    // 5000 U is a work quantity; profile `d` has s_max = 4096 (a state count)
+    // and work_budget = None, so Gate 14 must not reject it. lower.rs still
+    // enforces B_hat <= declared budget when lowering is requested.
+    let src = format!(
+        "{}Q(pattern) p() -> u64 ![budget(5000 U)] {{ Q(1) -> v : u64; -> v }}\n",
+        ground("d")
+    );
+    let p = parser::parse_source(&src).expect("parse");
+    for target in ["qir-enc-4", "qir-enc-5"] {
+        let ds = gates::check_with_target(&p, &src, target);
+        assert!(ds.is_empty(), "{target} budget-vs-s_max must not fire: {:?}", ds.iter().map(|d| (&d.code, &d.short)).collect::<Vec<_>>());
+    }
+}
+
+#[test]
+fn dcc_work_budget_is_optional_and_attenuates_by_min() {
+    let mut a = dcc::DccProfile::baseline();
+    a.work_budget = Some(5000);
+    let mut c = dcc::DccProfile::baseline();
+    c.work_budget = Some(1024);
+    let b = dcc::DccProfile::baseline();
+    assert_eq!(b.work_budget, None, "no committed profile declares a work budget");
+    assert_eq!(dcc::attenuate(&a, &b).work_budget, Some(5000));
+    assert_eq!(dcc::attenuate(&b, &a).work_budget, Some(5000));
+    assert_eq!(dcc::attenuate(&a, &c).work_budget, Some(1024));
 }

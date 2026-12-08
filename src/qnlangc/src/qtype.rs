@@ -2,8 +2,9 @@
 //! (`docs/qnlang.md` §4 `qtype`, §5.1). `QType` replaces the raw
 //! `HashMap<String, String>` type maps while preserving the legacy semantics
 //! exactly: parsing is total (`Unknown` on unrecognized syntax), resolution
-//! chases `Q(type)` aliases with a visited-set cycle guard, and `Contract`
-//! (`T![...]`) keeps the legacy non-scalar/`None` behavior.
+//! chases `Q(type)` aliases with a visited-set cycle guard (including aliases
+//! inside a `Contract` base), and `Contract` (`T![...]`) delegates its bound,
+//! range, scalar, tuple, and array shape to the base qtype (T112).
 
 use std::collections::{HashMap, HashSet};
 
@@ -203,22 +204,34 @@ impl QType {
     /// Chase `Q(type)` aliases through `env`. Deterministic and total: a
     /// visited set breaks cycles and an unresolved alias is returned as-is.
     pub fn resolve(&self, env: &HashMap<String, QType>) -> QType {
-        let mut cur = self.clone();
         let mut seen: HashSet<String> = HashSet::new();
-        while let QType::Alias(name) = &cur {
-            if !seen.insert(name.clone()) {
-                break;
-            }
-            match env.get(name) {
-                Some(next) if next != &cur => cur = next.clone(),
-                _ => break,
-            }
-        }
-        cur
+        self.resolve_with_seen(env, &mut seen)
     }
 
-    /// Declared INT_POS upper bound (`None` where the legacy string scan
-    /// returned `None`, including every `Contract`).
+    /// T112: one visited set is threaded through the whole resolution, so a
+    /// cycle in an alias nested inside a contract suffix terminates exactly as
+    /// a top-level cycle does.
+    fn resolve_with_seen(&self, env: &HashMap<String, QType>, seen: &mut HashSet<String>) -> QType {
+        match self {
+            QType::Alias(name) => {
+                if !seen.insert(name.clone()) {
+                    return self.clone();
+                }
+                match env.get(name) {
+                    Some(next) if next != self => next.resolve_with_seen(env, seen),
+                    _ => self.clone(),
+                }
+            }
+            QType::Contract { base, items } => QType::Contract {
+                base: Box::new(base.resolve_with_seen(env, seen)),
+                items: items.clone(),
+            },
+            _ => self.clone(),
+        }
+    }
+
+    /// Declared INT_POS upper bound (`None` where no declared bound exists;
+    /// a `Contract` suffix delegates to its base qtype under T112).
     pub fn bound_hi(&self) -> Option<u64> {
         match self {
             QType::UInt { bits: 8 } => Some(255),
@@ -229,13 +242,9 @@ impl QType {
             QType::Qm { hi, .. } => (*hi >= 0).then_some(*hi as u64),
             QType::Qd { hi, .. } => (*hi >= 0).then_some(*hi as u64),
             QType::Rat { num, .. } => (*num >= 0).then_some(*num as u64),
-            // Legacy string scan on `T![...]`: only the `Qd[`/`rat[` prefix forms
-            // still yield a bound (the trailing `]` is stripped from the suffix).
-            QType::Contract { base, .. } => match base.as_ref() {
-                QType::Qd { hi, .. } => (*hi >= 0).then_some(*hi as u64),
-                QType::Rat { num, .. } => (*num >= 0).then_some(*num as u64),
-                _ => None,
-            },
+            // T112: a contract suffix no longer erases the base's declared
+            // bound; it delegates exactly as `tuple_fields`/`array_parts` do.
+            QType::Contract { base, .. } => base.bound_hi(),
             _ => None,
         }
     }
@@ -250,8 +259,7 @@ impl QType {
             QType::UInt { bits: 32 } => Some((0, u32::MAX as i128)),
             QType::UInt { bits: 64 } => Some((0, u64::MAX as i128)),
             QType::Bool => Some((0, 1)),
-            // Legacy: a contract suffix defeats both the Qm scan and the exact
-            // scalar match, so the range is always None.
+            QType::Contract { base, .. } => base.range(),
             _ => None,
         }
     }
@@ -280,16 +288,7 @@ impl QType {
     /// Statically known scalar qtype (arrays/tables/tuples excluded).
     pub fn is_known_scalar(&self) -> bool {
         match self {
-            QType::Contract { base, .. } => matches!(
-                base.as_ref(),
-                QType::Qm { .. }
-                    | QType::Qd { .. }
-                    | QType::Rat { .. }
-                    | QType::QLeaf { .. }
-                    | QType::Qphy { .. }
-                    | QType::Sim { .. }
-                    | QType::Blade { .. }
-            ),
+            QType::Contract { base, .. } => base.is_known_scalar(),
             _ => matches!(
                 self,
                 QType::UInt { .. }

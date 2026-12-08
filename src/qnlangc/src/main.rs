@@ -107,7 +107,14 @@ fn main() -> ExitCode {
             return ExitCode::from(1);
         }
     };
-    let diags = gates::check(&prog, &src);
+    let target = match target_arg(&args) {
+        Ok(t) => t,
+        Err(_) => {
+            eprintln!("--target requires qir-enc-4 or qir-enc-5 (no silent guessing)");
+            return ExitCode::from(2);
+        }
+    };
+    let diags = gates::check_with_target(&prog, &src, target);
     let name_map = if args.iter().any(|a| a == "--name-map") {
         Some(&prog.name_map)
     } else {
@@ -175,7 +182,7 @@ fn expose_program(file: &str, target: &str) -> ExitCode {
         }
     };
     // Checker: the Exposer only runs on a gate-clean AST.
-    let gate_diags = gates::check(&prog, &src);
+    let gate_diags = gates::check_with_target(&prog, &src, target);
     if !gate_diags.is_empty() {
         for d in &gate_diags {
             println!("CHANNEL_A {}", d.channel_a());
@@ -219,7 +226,7 @@ fn emit_qir(file: &str, out: Option<&str>, certify: Option<&str>, target: &str) 
             return ExitCode::from(1);
         }
     };
-    let gate_diags = gates::check(&prog, &src);
+    let gate_diags = gates::check_with_target(&prog, &src, target);
     if !gate_diags.is_empty() {
         for d in &gate_diags {
             println!("CHANNEL_A {}", d.channel_a());
