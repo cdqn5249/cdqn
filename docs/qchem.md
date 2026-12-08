@@ -2,8 +2,8 @@
 layout: default
 title: Qchem — Quang Chemistry (Discrete Stoichiometry, Molecular Graphs, and Reaction Energetics)
 description: Canonical domain specification for Qchem, formalizing discrete Diophantine stoichiometry, content-addressed molecular graphs, stereochemical Clifford chirality, and reaction kinetics under SIMEMP constraints.
-version: 1.0.4
-updated: 2026-12-07
+version: 1.0.5
+updated: 2026-12-08
 author: Christophe Duy Quang Nguyen
 license: Scaling Source License (SSL) 1.0
 license_file: LICENSE.md
@@ -40,8 +40,8 @@ terms_used:
 | Field | Specification |
 |---|---|
 | **Document Title** | Qchem — Quang Chemistry: Discrete Stoichiometry, Molecular Graphs, and Reaction Energetics |
-| **Version** | 1.0.3 |
-| **Last Updated** | 2026-10-19 (Bao Loc, Vietnam) |
+| **Version** | 1.0.5 |
+| **Last Updated** | 2026-12-08 |
 | **Author** | Christophe Duy Quang Nguyen |
 | **License** | [Scaling Source License (SSL) 1.0](https://github.com/cdqn5249/cdqn/blob/main/LICENSE.md) |
 | **Status** | Candidate Domain Specification — Category D ({% include term.html id="complexity-degree" text="Complexity Degree 3" %}) |
@@ -57,6 +57,10 @@ Under **Axiom 13** this is a new versioned artifact; all prior content and recor
 | **Receipts → sealed Axiom-6 statuses**: `RECEIPT_STOICHIOMETRIC_VIOLATION` / `RECEIPT_THERMODYNAMIC_EXHAUSTION` mapped to `REJECTION_BY_GATEWAY` / `EXPRESSION_TOO_COMPLEX` | §5.2 | `AiReviewQnIRv0.6_DeepReview.md` Section II.4 item 5; `docs/abstractionLayers.md` §3.6 | alignment |
 | **`Q(bypass)` identity vs. reuse admission**: `OP_BYPASS` identity suite; reuse under §1.15/§5.9 with `W_net > 0` | §6.2 | `docs/qnPrimitive.md` §1.15/§1.16/§5.9 v1.4.2 | alignment |
 | **Rung-0 demarcation**: `Qchem` abiotic isolation + `Q(metric_dot)` active; Rung-1+ thermodynamic structures deferred | §7.1 | `AiReviewQnIRv0.6_DeepReview.md` | clarification |
+
+## Revision Record (v1.0.5)
+
+Under **Axiom 13** this is a new versioned artifact; the `Revision Record (v1.0.4)` and all prior records are preserved verbatim. This amendment resolves the verified open DeepReview v0.7 findings of `AiReviews/AiReviewQnIRv0.7_DeepReview.md`: §2.1 scopes the `Q(reuse)` deduplication benefit to zero re-derivation/re-allocation work subject to the non-zero lookup ledger charge (`W_net > 0`, `docs/qnPrimitive.md` §1.15/§5.9); and §8.2 item 3 is re-issued as the two-stage BOC policy (`C_valid` Tier-1 admission, `LexKey` minimization, `docs/boc.md` §6 tie adjudication). No rule, anchor, or committed byte changes. No new term includes are introduced.
 
 ## Normative References
 
@@ -119,7 +123,7 @@ $$H(S_t \mid \mathcal{D}(S_t)) = 0$$
 Molecules are represented within {% include term.html id="qexpr" %} Content-Addressed Expression DAGs ({% include term.html id="cae-dag" %}):
 - **Atomic Vertices:** Each atom is an immutable leaf artifact carrying atomic number $Z \in \mathbb{N}$, discrete mass number $A \in \mathbb{N}$, and formal oxidation state.
 - **Valence Bonds as Clifford Blades:** Covalent, ionic, and coordination bonds are modeled as localized Clifford multivector blades (`docs/qm_geometry.md`), declaring discrete bond order ($1, 2, 3$) and directional orientation.
-- **Deduplication via Hash-Consing:** Identical molecular sub-structures share identical commitment hashes $\mathcal{H}(\text{Molecule})$. Common functional groups are allocated once in memory, maximizing {% include term.html id="q-reuse" %} at zero marginal Landauer cost ($\Delta W = 0$).
+- **Deduplication via Hash-Consing:** Identical molecular sub-structures share identical commitment hashes $\mathcal{H}(\text{Molecule})$. Common functional groups are allocated once in memory, maximizing {% include term.html id="q-reuse" %}: the deduplicated body incurs zero re-derivation/re-allocation work, while the reference itself pays the non-zero lookup ledger charge (`W_net > 0` = `τ_U[tier(h)] + ε_U`) under the Two-Axis Consequentiality Predicate of `docs/qnPrimitive.md` §1.15/§5.9.
 
 ### 2.2. Stereochemical Chirality via Clifford Sign Parity (σ)
 Enantiomers (chiral mirror-image molecules such as D- and L-amino acids) share identical scalar connectivity, bond lengths, and atom counts. Classical cheminformatics often relies on ambiguous textual conventions (R/S or D/L labels).
@@ -274,7 +278,7 @@ $$\text{Given } S_{\mathrm{obs}} \implies \text{Find } \big\langle \mathcal{H}(\
 
 1. **Receipt Ingestion:** Mass spectrometer readings are anchored as verified sensor receipts (`MODAL_EMPIRICAL`, $G = 1.0$).
 2. **Candidate Hypothesis Generation:** Stochastic or neural engines propose candidate molecular graphs ($M_1 \dots M_n$).
-3. **BOC Abductive Resolution:** The {% include term.html id="boc-policy" text="BOC Policy" %} selects the candidate graph that matches the observed fragmentation peaks while minimizing unmeasured conditional entropy ($H(S \mid \mathcal{D}) \to 0$).
+3. **BOC Abductive Resolution:** The {% include term.html id="boc-policy" text="BOC Policy" %} first applies Tier-1 admission (`C_valid`: `I_Id ∧ I_Met ∧ I_Sec`) and then minimizes the declared lexicographic key `LexKey(M) = ( ImplicitDeps(M), perm_π(ΔW_worst(M), M_coupling(M), P_gap(M)) )` (`docs/simemp.md` §7; `docs/boc.md` §7), selecting the candidate graph that matches the observed fragmentation peaks while minimizing unmeasured conditional entropy ($H(S \mid \mathcal{D}) \to 0$) as expressed through those declared metrics. Ties are adjudicated under `docs/boc.md` §6, never by a scalar compliance score.
 4. **Structure Sealing:** The reconstructed molecular graph is sealed into the local chemical registry.
 
 ---

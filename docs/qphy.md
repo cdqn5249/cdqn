@@ -2,8 +2,8 @@
 layout: default
 title: Qphy — Quang Physics (Discrete Field Dynamics, Computational Thermodynamics, and Physical Entropy Accounting)
 description: Computational thermodynamics, discrete exterior field mechanics, physical Q(anchors), and the world model
-version: 1.1.1
-updated: 2026-12-07
+version: 1.1.2
+updated: 2026-12-08
 author: Christophe Duy Quang Nguyen
 license: Scaling Source License (SSL) 1.0
 license_file: LICENSE.md
@@ -51,8 +51,8 @@ terms_used:
 | Field | Specification |
 |---|---|
 | **Document Title** | Qphy — Quang Physics: Discrete Field Dynamics, Computational Thermodynamics, and Physical Entropy Accounting |
-| **Version** | 1.1.0 |
-| **Last Updated** | 2026-10-28 (Bao Loc, Vietnam) |
+| **Version** | 1.1.2 |
+| **Last Updated** | 2026-12-08 |
 | **Author** | Christophe Duy Quang Nguyen |
 | **License** | [Scaling Source License (SSL) 1.0](https://github.com/cdqn5249/cdqn/blob/main/LICENSE.md) |
 | **Status** | Candidate Domain Specification — Category D ({% include term.html id="complexity-degree" text="Complexity Degree 3" %}) |
@@ -90,6 +90,10 @@ Under **Axiom 13** this is a new versioned artifact; the v1.1.0 record and all p
 | **Two-stage BOC** replaces scalar compliance maximization | §8.2 | `docs/simemp.md` §7; `docs/boc.md` v0.4.3 | alignment |
 | **`RECEIPT_PHYSICAL_VIOLATION` → `REJECTION_BY_GATEWAY`** | §5.2 | `docs/abstractionLayers.md` §3.6 | alignment |
 | **Rung-0 vs Rung-1+ demarcation** (`Qphy<unit(...)>`, `leash` active; DEC/simplicial deferred) | §7 | `AiReviewQnIRv0.6_DeepReview.md` Section II.6 | clarification |
+
+## Revision Record (v1.1.2)
+
+Under **Axiom 13** this is a new versioned artifact; the `Revision Record (v1.1.1)` and all prior records are preserved verbatim. This amendment resolves the verified open DeepReview v0.7 finding of `AiReviews/AiReviewQnIRv0.7_DeepReview.md` on §7.1: swapping two homogeneous differential forms flips the orientation `σ` if and only if both degrees `p` and `q` are odd (`(-1)^{p·q} = -1`); if either factor has even degree, they commute. No rule, anchor, or committed byte changes. No new term includes are introduced.
 
 ## Review Integration Record (v1.1.0)
 
@@ -325,7 +329,7 @@ Physical dynamical trajectories are integrated using discrete symplectic morphis
 Under the {% include term.html id="no-implicit-rule" %}, every tensor interaction in $\mathrm{Qphy}$ must declare its algebraic symmetry within its DCC Profile:
 - **Permutation-Invariant (`DCC_SYM_COMMUTATIVE`):** Operations where component order carries zero physical difference (e.g., thermal energy accumulation, scalar potential sums). Child hashes are sorted lexicographically, enabling $\mathcal{O}(1)$ deduplication via {% include term.html id="q-reuse" %}.
 - **Permutation-Sensitive (`DCC_SYM_NON_COMMUTATIVE`):** Operations where order dictates causality or direction (e.g., sequential time steps $S_t \otimes S_{t+\Delta t}$, non-commutative rotor sandwiches $R \vec{v} R^\dagger$). Order is strictly preserved.
-- **Graded Anti-Commutative (`DCC_SYM_ANTI_COMMUTATIVE`):** Outer products of differential forms ($\vec{u} \wedge \vec{v} = -\, \vec{v} \wedge \vec{u}$). Swapping elements flips the sign parity ($\sigma \to \mathcal{I}(\sigma)$) exactly by the degree factor $(-1)^{p \cdot q}$ for homogeneous $p$- and $q$-cochains: odd-degree cochains flip $\sigma$; even-degree cochains commute.
+- **Graded Anti-Commutative (`DCC_SYM_ANTI_COMMUTATIVE`):** Outer products of differential forms ($\vec{u} \wedge \vec{v} = -\, \vec{v} \wedge \vec{u}$). Swapping two homogeneous differential forms multiplies by the degree factor $(-1)^{p \cdot q}$, so the sign parity flips ($\sigma \to \mathcal{I}(\sigma)$) **if and only if both degrees $p$ and $q$ are odd**; if either factor has even degree, the forms commute ($(-1)^{p \cdot q} = +1$).
 
 **Rung-0 active checks [v1.1.1].** At Rung 0, `Qphy` actively checks only the declared `Qphy<unit(...)>` unit identity (Gate 9, `E_UNIT_MISMATCH`) and the `leash(...)` telemetry bound; the DEC / simplicial structures of this section (graded cochains, the exterior derivative, and their sign conditions) are Rung-1+ design targets, deferred and not executed.
 

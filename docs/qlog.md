@@ -2,8 +2,8 @@
 layout: default
 title: Qlog — Quang Logics (Constructive Type Theory, Pattern Verification, and Epistemic Deduction)
 description: Canonical Qlog specification — constructive type theory, inferential modes, and pattern verification
-version: 1.2.1
-updated: 2026-12-07
+version: 1.2.2
+updated: 2026-12-08
 author: Christophe Duy Quang Nguyen
 license: Scaling Source License (SSL) 1.0
 license_file: LICENSE.md
@@ -47,8 +47,8 @@ terms_used:
 | Field | Specification |
 |---|---|
 | **Document Title** | Qlog — Quang Logics: Constructive Type Theory, Pattern Verification, and Epistemic Deduction |
-| **Version** | 1.2.0 |
-| **Last Updated** | 2026-10-27 (Bao Loc, Vietnam) |
+| **Version** | 1.2.2 |
+| **Last Updated** | 2026-12-08 |
 | **Author** | Christophe Duy Quang Nguyen |
 | **License** | [Scaling Source License (SSL) 1.0](https://github.com/cdqn5249/cdqn/blob/main/LICENSE.md) |
 | **Status** | Candidate Domain Specification — Category D ({% include term.html id="complexity-degree" text="Complexity Degree 3" %}) |
@@ -84,6 +84,10 @@ Under **Axiom 13** this is a new versioned artifact; the v1.2.0 record and all p
 | **`SUCCESS_EXACT` → `SUCCESS`**: informal exactness label mapped to the sealed Axiom-6 terminal status | §2.1 | `AiReviewQnIRv0.6_DeepReview.md` Section II.4 item 5; `docs/abstractionLayers.md` §3.6 | alignment |
 | **`REJECTED` → `REJECTION_BY_GATEWAY`**: bare terminal mapped to the sealed status | §4.3 | same | alignment |
 | **Two-stage BOC**: `C_valid` + `LexKey` minimization replaces scalar compliance argmax | §7.2 | `docs/simemp.md` §7; `docs/boc.md` v0.4.3 | alignment |
+
+## Revision Record (v1.2.2)
+
+Under **Axiom 13** this is a new versioned artifact; the `Revision Record (v1.2.1)` and all prior records are preserved verbatim. This amendment resolves the verified open DeepReview v0.7 findings of `AiReviews/AiReviewQnIRv0.7_DeepReview.md`: §5.2's breakeven prose is inverted to match the governing inequality (retrieval is admitted only when it is consequently faster and cheaper than direct inferential re-derivation); §6's Memory Wall Latency Harvester diagram replaces the deprecated `OP_REWRITE` alias with `OP_SATURATE`; §2.1 distinguishes the pre-dispatch gateway interception of division by origin (`REJECTION_BY_GATEWAY`) from runtime zero-divisor evaluation (`DIVISION_BY_ZERO_REJECTED`); and a Rung-0 vs. Rung-1+ demarcation note records which Qlog constructs are active in Rung-0. No new term includes are introduced.
 
 ## Review Integration Record (v1.2.0)
 
@@ -142,7 +146,7 @@ A {% include term.html id="q-patterns" text="Q(pattern)" %} is an invariant, rep
 
 $$\mathcal{P}: \mathcal{H}(S_0) \xrightarrow{\quad \mathcal{M}_{\mathrm{contract}} \quad} \mathcal{H}(S_1)$$
 
-Quang Patterns capture structural, algebraic, and physical causality. They are intent-neutral and evaluate identically across all nodes, whether resolving to `SUCCESS` ({% include term.html id="terminal-exactness" %}; the earlier `SUCCESS_EXACT` label is an informal exactness description, not a sealed Axiom-6 terminal status) or an invariant terminal fault (e.g., `RECEIPT_DIVISION_BY_ZERO_REJECTED`, which surfaces as `REJECTION_BY_GATEWAY` or `EXPRESSION_TOO_COMPLEX`).
+Quang Patterns capture structural, algebraic, and physical causality. They are intent-neutral and evaluate identically across all nodes, whether resolving to `SUCCESS` ({% include term.html id="terminal-exactness" %}; the earlier `SUCCESS_EXACT` label is an informal exactness description, not a sealed Axiom-6 terminal status) or an invariant terminal fault (e.g., `RECEIPT_DIVISION_BY_ZERO_REJECTED`: a pre-dispatch gateway interception surfaces as `REJECTION_BY_GATEWAY`, while a zero divisor evaluated inside the runtime lifts to the sealed `DIVISION_BY_ZERO_REJECTED` of `docs/qnir_semantics.md` §2.5).
 
 ### 2.2. Quang Workflows (Q(workflows))
 A {% include term.html id="q-workflows" text="Q(workflow)" %} is a goal-directed, composite causal directed acyclic graph assembling multiple `Q(patterns)` under an explicit {% include term.html id="intent-contract" %} and finite metric budget allocation ($W_{\mathrm{budget}}$). It represents an end-to-end navigational route across the computational landscape, executing human or delegated intent.
@@ -156,6 +160,8 @@ A {% include term.html id="q-workflows" text="Q(workflow)" %} is a goal-directed
 | **Fault Handling** | Encompasses deterministic terminal fault invariants. | Enforces fault containment, alternative branches, and budget ceilings. |
 | **Execution Currency** | The atomic **Road Receipt** ($\mathcal{R}_{\mathrm{road}}$). | An assembled **Chained Receipt Vector** ($\vec{\mathcal{R}}_{\mathrm{road}}$). |
 | **Optimization Target** | Optimized via {% include term.html id="q-bypass" %} and cached via {% include term.html id="q-reuse" %}. | Optimized via recursive self-optimization ({% include term.html id="qn-rsi" %}). |
+
+**Rung-0 demarcation [v1.2.2].** At Rung 0, `Q(pattern)`, `Q(workflow)`, and `Q(reuse)` are active; `Q(abduce)` and `Q(prefetch)` (specified in §6.3 and §7.2) are deferred to Rung 1+ per `docs/qnlang.md` §5.4.
 
 ---
 
@@ -272,7 +278,7 @@ Before scheduling memory bus transfers or search iterations, the gateway evaluat
 ### 5.2. Q(reuse): Lemma Memoization and Inferential Breakeven
 When intermediate `Q(patterns)` or sub-workflows are verified, they are indexed by their immutable commitment hash $\mathcal{H}(\mathcal{P})$:
 - **CAE-DAG Deduplication:** Identical sub-proofs share a single physical node in memory via {% include term.html id="hash-consing" %}.
-- **The Two-Axis Inferential Breakeven Predicate [v1.2.0 — CANDIDATE]:** Hash retrieval across the Memory Wall is admitted only when the direct inferential path is **consequently faster** and cheaper than retrieval — advantage declared on **both axes** of the Layer-0 Hardware Telemetry Envelope ([`docs/simemp.md`]({{ '/simemp.html' | relative_url }}) §4.4), instantiating the canonical predicate of [`docs/qnPrimitive.md`]({{ '/qnPrimitive.html' | relative_url }}) §1.15/§5.9:
+- **The Two-Axis Inferential Breakeven Predicate [v1.2.0 — CANDIDATE]:** Hash retrieval across the Memory Wall is admitted only when **retrieval is consequently faster and cheaper than the direct inferential path** — advantage declared on **both axes** of the Layer-0 Hardware Telemetry Envelope ([`docs/simemp.md`]({{ '/simemp.html' | relative_url }}) §4.4), instantiating the canonical predicate of [`docs/qnPrimitive.md`]({{ '/qnPrimitive.html' | relative_url }}) §1.15/§5.9:
 
 `Admit(Q(reuse)) ⟺ ( ΔW_compute > κ_dcc · (τ_U[tier(h)] + ε_U) ) ∧ ( Δt_compute_bound > κ_t · (τ_t[tier(h)] + ε_t) )`
 
@@ -291,7 +297,7 @@ In physical hardware architectures, retrieving data across the Memory Wall stall
                                           ▼
  ┌─────────────────────────────────────────────────────────────────────────────┐
  │ Qlog HARVESTER EXECUTION (Local Register Cache Workload)                    │
- │ 1. Background Equality Saturation : Apply OP_REWRITE rules via Q(rsi).      │
+ │ 1. Background Equality Saturation : Apply OP_SATURATE rules via Q(rsi).     │
  │ 2. Speculative Pre-Validation     : Audit pending Candidate Q(patterns).    │
  │ 3. Anchor Transition Pre-Routing  : Update Markov transition matrices.      │
  └────────────────────────────────────────┬────────────────────────────────────┘

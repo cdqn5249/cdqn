@@ -2,8 +2,8 @@
 layout: default
 title: Qbio — Quang Biology (Biosemiotics, Metabolic Homeostasis, and Active Inference)
 description: Canonical domain specification for Qbio, formalizing the categorical coupling of chemistry and semantics, genetic code translation, Markov blankets, and active inference under SIMEMP constraints.
-version: 1.0.3
-updated: 2026-12-07
+version: 1.0.4
+updated: 2026-12-08
 author: Christophe Duy Quang Nguyen
 license: Scaling Source License (SSL) 1.0
 license_file: LICENSE.md
@@ -43,8 +43,8 @@ terms_used:
 | Field | Specification |
 |---|---|
 | **Document Title** | Qbio — Quang Biology: Biosemiotics, Metabolic Homeostasis, and Active Inference |
-| **Version** | 1.0.2 |
-| **Last Updated** | 2026-10-19 (Bao Loc, Vietnam) |
+| **Version** | 1.0.4 |
+| **Last Updated** | 2026-12-08 |
 | **Author** | Christophe Duy Quang Nguyen |
 | **License** | [Scaling Source License (SSL) 1.0](https://github.com/cdqn5249/cdqn/blob/main/LICENSE.md) |
 | **Status** | Candidate Domain Specification — Category D ({% include term.html id="complexity-degree" text="Complexity Degree 3" %}) |
@@ -62,6 +62,10 @@ Under **Axiom 13** this is a new versioned artifact; all prior content and recor
 | **Receipts → sealed statuses**: starvation `REJECTION_BY_GATEWAY`, homeostatic collapse `EXPRESSION_TOO_COMPLEX`, metabolic exhaustion `BUDGET_EXHAUSTED` | §4.2, §7.2 | `docs/abstractionLayers.md` §3.6 | alignment |
 | **`Q(atp)` exact bound** (no `≈ 20 U`) + table paren fixes | §4, §4.1 | `AiReviewQnIRv0.6_DeepReview.md` | clarification |
 | **Rung-0 demarcation** (`Q(blanket)`, `metabolic_cap` active; variational Rung-1+ deferred) | §4.1 | `AiReviewQnIRv0.6_DeepReview.md` | clarification |
+
+## Revision Record (v1.0.4)
+
+Under **Axiom 13** this is a new versioned artifact; the `Revision Record (v1.0.3)` and all prior records are preserved verbatim. This amendment resolves the verified open DeepReview v0.7 findings of `AiReviews/AiReviewQnIRv0.7_DeepReview.md`: §2.2 scopes the hash-consing benefit to zero re-derivation/re-allocation work subject to the non-zero lookup ledger charge (`W_net > 0`, `docs/qnPrimitive.md` §5.9); and §3.1 item 2 applies the v1.0.3 amendment that the record table already claimed, replacing scalar survival-compliance maximization with the two-stage BOC policy (`C_valid` Tier-1 admission, `LexKey` minimization, `docs/boc.md` §6). §8.2 item 3 already carries the two-stage policy and is now listed in this record as aligned. No rule, anchor, or committed byte changes. No new term includes are introduced.
 
 ## Normative References
 
@@ -136,7 +140,7 @@ In $\mathrm{Qbio}$, DNA and RNA sequences are represented as linear **Content-Ad
 
 $$\mathcal{M}_{\mathrm{translation}}: \text{Codon}^{64} \longrightarrow \text{AminoAcid}^{20} \cup \{ \text{STOP} \}$$
 
-- **Hash-Consing Deduplication:** Identical genetic motifs and conserved protein domains share the exact same cryptographic hash $\mathcal{H}(\text{Domain})$, enabling $\mathcal{O}(1)$ structural comparison and zero marginal Landauer allocation via {% include term.html id="q-reuse" %}.
+- **Hash-Consing Deduplication:** Identical genetic motifs and conserved protein domains share the exact same cryptographic hash $\mathcal{H}(\text{Domain})$, enabling $\mathcal{O}(1)$ structural comparison and zero re-derivation/re-allocation work via {% include term.html id="q-reuse" %}; the reference itself pays the non-zero lookup ledger charge (`W_net > 0` = `τ_U[tier(h)] + ε_U`) under the Two-Axis Consequentiality Predicate of `docs/qnPrimitive.md` §1.15/§5.9.
 
 ---
 
@@ -148,7 +152,7 @@ A living organism persists by minimizing **Variational Free Energy** (Karl Frist
 $$F = \text{Internal Bound Energy} - T \cdot \text{Information Entropy}$$
 
 1. **Active Inference Loops:** An organism generates actions to fulfill its metabolic {% include term.html id="intent-contract" %}, ensuring that environmental surprises (entropy spikes) remain bounded.
-2. **Deterministic Selection via BOC:** Internal homeostatic adaptations are selected via the {% include term.html id="boc-policy" text="BOC Policy" %}, maximizing survival compliance while minimizing Landauer dissipation.
+2. **Deterministic Selection via BOC:** Internal homeostatic adaptations are selected via the {% include term.html id="boc-policy" text="BOC Policy" %} as a two-stage decision: Tier-1 admission (`C_valid`: `I_Id ∧ I_Met ∧ I_Sec`) then `LexKey` minimization (`docs/simemp.md` §7; `docs/boc.md` §7), with ties adjudicated under `docs/boc.md` §6. Survival viability and Landauer dissipation enter as declared metrics (`ΔW_worst`, `M_coupling`, `P_gap`), never as a scalar compliance score.
 
 ### 3.2. Entropy Export Across the Cellular Membrane
 Living systems survive by acting as **Prigogine dissipative engines**:

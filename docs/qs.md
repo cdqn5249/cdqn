@@ -2,8 +2,8 @@
 layout: default
 title: Qs — Quang Semantics (Constructive Relational Intent and Epistemic Grounding)
 description: Canonical specification of the constructive semantic base domain, multi-axial Clifford language frames, epistemic modal spectrum, human-agent intent contracts, and AI alignment under SIMEMP constraints.
-version: 1.3.3
-updated: 2026-12-07
+version: 1.3.4
+updated: 2026-12-08
 author: Christophe Duy Quang Nguyen
 license: Scaling Source License (SSL) 1.0
 license_file: LICENSE.md
@@ -48,8 +48,8 @@ terms_used:
 | Field | Specification |
 |---|---|
 | **Document Title** | Qs — Quang Semantics: Constructive Relational Intent and Epistemic Grounding |
-| **Version** | 1.3.2 |
-| **Last Updated** | 2026-11-19 |
+| **Version** | 1.3.4 |
+| **Last Updated** | 2026-12-08 |
 | **Author** | Christophe Duy Quang Nguyen |
 | **License** | [Scaling Source License (SSL) 1.0](https://github.com/cdqn5249/cdqn/blob/main/LICENSE.md) |
 | **Status** | Canonical Domain Specification — Category D (Local-First Base Domain) |
@@ -76,6 +76,10 @@ Under **Axiom 13** this is a new versioned artifact; the v1.3.2 record and all p
 |---|---|---|---|
 | **Two-stage BOC selection**: `C_valid` Tier-1 admission then `LexKey` minimization replaces the scalar compliance maximization and threshold tie-break | §6 | `AiReviewQnIRv0.6_DeepReview.md` Section II.4 item 5; `docs/simemp.md` §7 v1.4.2; `docs/boc.md` v0.4.3 | alignment |
 | **`Q(reuse)` two-axis admission + non-zero ledger**: replace "zero redundant bit allocation" with the declared work/latency predicate and `W_net > 0` | §2.3 | `AiReviewQnIRv0.6_DeepReview.md` Section II.4 item 5; `docs/qnPrimitive.md` §1.15/§5.9 v1.4.2 | alignment |
+
+## Revision Record (v1.3.4)
+
+Under **Axiom 13** this is a new versioned artifact; the v1.3.3 record and all prior records and tables are preserved verbatim. This amendment resolves the verified open DeepReview v0.7 findings of `AiReviews/AiReviewQnIRv0.7_DeepReview.md`: §6.2's `RECEIPT_INTENT_PARSE_AMBIGUOUS` trigger now cites the §6 two-stage BOC tie / unresolved-evidence condition (`docs/boc.md` §6) instead of the retired scalar "BOC compliance threshold"; §5.3's cross-reference is corrected to §§2.2 and 3.3; §4.1's `RECEIPT_UNANCHORED_ASSERTION_REJECTED` and the four §6.2 parser-boundary receipts are bound to sealed Axiom-6 terminal statuses; and §6's Metering paragraph no longer defers billing attribution, since `W_gate` is fixed in `docs/simemp.md` §6. No new term includes are introduced.
 
 ## Review Integration Record (v1.3.0)
 
@@ -294,7 +298,7 @@ If an artificial agent asserts: *"The motor temperature is 450°C"*, the gateway
 
 $$\text{Gateway Action: } \mathrm{Reject}\Big(\mathcal{H}(\mathrm{Statement})\Big) \implies \text{Emits Receipt}$$
 
-The gateway emits the rejection receipt `RECEIPT_UNANCHORED_ASSERTION_REJECTED`; the claim is physically barred from entering the execution pipeline.
+The gateway emits the rejection receipt `RECEIPT_UNANCHORED_ASSERTION_REJECTED` (sealed Axiom-6 terminal `REJECTION_BY_GATEWAY`; `docs/abstractionLayers.md` §3.6); the claim is physically barred from entering the execution pipeline.
 
 ### 4.2. Contextual Isolation for Creative Fiction
 $\mathrm{Qs}$ does not prohibit human imagination, creative writing, or artistic worldbuilding:
@@ -405,7 +409,7 @@ Autonomous agents cannot self-replicate or consume unmetered resources. Under **
 
 This subsection records a candidate logical anchoring for the conserved social residual $r_{\mathrm{social}}$ of §2.2 and §3.3. It carries `State: CANDIDATE` under **Axiom 14**: it remains subject to deterministic measurement and {% include term.html id="boc-policy" text="BOC" %} selection through the pipeline of §6, and it amends nothing in §5.1 or §5.2, which continue to apply exactly as written.
 
-Sections §5.2 and §3.3 conserve $r_{\mathrm{social}}$ but leave its logical type unspecified: representing $\text{Action} = (\text{Delegation} \times \text{Actor}) + r_{\mathrm{social}}$ as a Diophantine conservation constraint does not by itself say how multi-clause legal or safety obligations, deadline expirations, or secondary reparations are encoded into the residual once a primary obligation is only partially violated. The reviewer proposal recorded here anchors the semantics of `DCC_INTENT_CONTRACT_v1` in **resource-bounded dyadic deontic logic with contrary-to-duty (CTD) obligations**, composed with **dynamic epistemic logic (DEL)** for multi-agent state updates.
+Sections §2.2 and §3.3 conserve $r_{\mathrm{social}}$ but leave its logical type unspecified: representing $\text{Action} = (\text{Delegation} \times \text{Actor}) + r_{\mathrm{social}}$ as a Diophantine conservation constraint does not by itself say how multi-clause legal or safety obligations, deadline expirations, or secondary reparations are encoded into the residual once a primary obligation is only partially violated. The reviewer proposal recorded here anchors the semantics of `DCC_INTENT_CONTRACT_v1` in **resource-bounded dyadic deontic logic with contrary-to-duty (CTD) obligations**, composed with **dynamic epistemic logic (DEL)** for multi-agent state updates.
 
 Under this candidate reading:
 
@@ -477,7 +481,7 @@ If the lexicographic comparison is **degenerate** — a tie between non-isomorph
 
 4. **Sealing via {% include term.html id="qn-rsi" text="Q(rsi)" %}:** The selected candidate is sealed into `State: SEALED` as successor artifact $S_{k+1}$, advancing the monotonic causal index along the {% include term.html id="causal-arrow" %}. For parser-derived candidates carrying a `DCC_INTENT_CONTRACT_v1`, sealing additionally requires that the §6.1 handshake has returned a principal co-signature; without it, the candidate remains `MODAL_HYPOTHESIS` and is never sealed. Sub-optimal candidates emit negative receipts, ensuring the system never repeats failed paths.
 
-**Metering.** Every stage of the pipeline — parsing, deterministic measurement, BOC selection, verbalization, and co-signature verification — consumes finite compute and memory work and is metered under **Axiom 6**. Generation behind the stochastic boundary remains free; the attribution of gateway-crossing validation work to the invoking principal's remaining budget is a [`docs/simemp.md`]({{ '/simemp.html' | relative_url }}) concern and is deferred to that document's next versioned update.
+**Metering.** Every stage of the pipeline — parsing, deterministic measurement, BOC selection, verbalization, and co-signature verification — consumes finite compute and memory work and is metered under **Axiom 6**. Generation behind the stochastic boundary remains free; gateway-crossing validation work is billed to the invoking principal as the static `W_gate > 0` fee fixed in [`docs/simemp.md`]({{ '/simemp.html' | relative_url }}) §6 (the Two-Tier Boundary), with the inner QnIR ledger opening only against `W_budget = B_principal − W_gate`.
 
 **Verbalization fee [v1.3.1].** Deterministic verbalization (`qir-verbalizer-1`, step 1 above) is a **pre-seal boundary transform**: it runs before the co-signature decision and is billed as a static, size-linear fee `W_verbalize(|Contract|)` inside the outer gateway fee `W_gate` fixed in `docs/simemp.md` §6 — not as an inner QnIR work posting. The charge is recorded regardless of the §6.2 outcome, including `RECEIPT_ROUNDTRIP_CONFIRMATION_REJECTED`, because the canonical read-back was produced in full before the principal could reject it.
 
@@ -502,10 +506,10 @@ The receipt catalog of the Qn universe is closed but extensible by versioned upd
 
 | Receipt | Trigger | Disposition |
 |---|---|---|
-| `RECEIPT_INTENT_PARSE_AMBIGUOUS` | Multiple non-isomorphic candidate DAGs fit the prompt within the BOC compliance threshold (§6, step 3) — the intent-level analogue of `ORDERING_INDETERMINATE_AT_ZOOM` ([`docs/qm.md`]({{ '/qm.html' | relative_url }})) | No seal. The ambiguity is surfaced to the principal; the §6.1 handshake runs on the disambiguated set, or a fresh utterance is requested |
-| `RECEIPT_INTENT_MODALITY_MISMATCH` | The candidate's declared epistemic modality conflicts with the Epistemic Scope of `DCC_INTENT_CONTRACT_v1` or with the §4.4 ceiling | The candidate is rejected at the boundary and re-typed no higher than `MODAL_HYPOTHESIS`, or re-proposed |
-| `RECEIPT_INTENT_SCHEMA_MISMATCH` | The candidate fails structural validation against the `DCC_INTENT_CONTRACT_v1` schema (missing or ill-typed contract fields) | The candidate is rejected at the boundary; no contractual obligations attach to it |
-| `RECEIPT_ROUNDTRIP_CONFIRMATION_REJECTED` | The principal rejects the canonical read-back in §6.1 | The candidate is discarded; a negative receipt is sealed in the lineage, and the failed parse path is recorded |
+| `RECEIPT_INTENT_PARSE_AMBIGUOUS` | Multiple non-isomorphic candidate DAGs fit the prompt with equal two-stage BOC keys and unresolved three-valued evidence (`PASS`/`FAIL`/`UNRESOLVED`; §6, step 3, `docs/boc.md` §6) — the intent-level analogue of `ORDERING_INDETERMINATE_AT_ZOOM` ([`docs/qm.md`]({{ '/qm.html' | relative_url }})) | No seal; sealed Axiom-6 terminal `INCONCLUSIVE`. The ambiguity is surfaced to the principal; the §6.1 handshake runs on the disambiguated set, or a fresh utterance is requested |
+| `RECEIPT_INTENT_MODALITY_MISMATCH` | The candidate's declared epistemic modality conflicts with the Epistemic Scope of `DCC_INTENT_CONTRACT_v1` or with the §4.4 ceiling | The candidate is rejected at the boundary (sealed Axiom-6 terminal `REJECTION_BY_GATEWAY`) and re-typed no higher than `MODAL_HYPOTHESIS`, or re-proposed |
+| `RECEIPT_INTENT_SCHEMA_MISMATCH` | The candidate fails structural validation against the `DCC_INTENT_CONTRACT_v1` schema (missing or ill-typed contract fields) | The candidate is rejected at the boundary (sealed Axiom-6 terminal `REJECTION_BY_GATEWAY`); no contractual obligations attach to it |
+| `RECEIPT_ROUNDTRIP_CONFIRMATION_REJECTED` | The principal rejects the canonical read-back in §6.1 | The candidate is discarded (sealed Axiom-6 terminal `REJECTION_BY_GATEWAY`); a negative receipt is sealed in the lineage, and the failed parse path is recorded |
 
 These receipts make parser failures first-class, auditable lineage events. Under the **Non-Rogue Invariant**, an agent that repeatedly fails at the parse boundary is visible in the very lineage it emits; and the negative receipts of §6, step 4 gain the typed granularity needed to distinguish "the parser was ambiguous" from "the principal said no" — two failure modes that demand different remediation, and that an untyped rejection would conflate.
 

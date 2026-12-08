@@ -2,8 +2,8 @@
 layout: default
 title: Qm — Quang Mathematics (Constructive Numeric and Relational Substrate)
 description: Canonical specification of the constructive numeric, relational, and algebraic substrate
-version: 1.4.2
-updated: 2026-12-07
+version: 1.4.3
+updated: 2026-12-08
 author: Christophe Duy Quang Nguyen
 license: Scaling Source License (SSL) 1.0
 license_file: LICENSE.md
@@ -54,8 +54,8 @@ terms_used:
 | Field | Specification |
 |---|---|
 | **Document Title** | Qm — Quang Mathematics: Constructive Numeric and Relational Substrate |
-| **Version** | 1.4.1 |
-| **Last Updated** | 2026-11-18 |
+| **Version** | 1.4.3 |
+| **Last Updated** | 2026-12-08 |
 | **Author** | Christophe Duy Quang Nguyen |
 | **License** | [Scaling Source License (SSL) 1.0](https://github.com/cdqn5249/cdqn/blob/main/LICENSE.md) |
 | **Status** | Canonical Domain Specification — Category D (Local-First Base Domain) |
@@ -91,6 +91,10 @@ Under **Axiom 13** this is a new versioned artifact; the v1.4.1 record and all p
 | duplicate §5.5.V sentence removed; height bound tightened with `Q(1)^B -> Q(1)` and negative-base parity | §5.5.I, §5.5.V | DeepReview Section II.3 item 3, minor 1 | editorial/mathematical |
 | Form-1 `[0, δ_z(d))`, loop-stop at `r_z = Q(0)`, Form-2 metered expansion | §3.4, §4.2 | DeepReview Section II.3 minor 2 | clarification |
 | sign-magnitude (§5.1-§5.2) vs Euclidean (§5.3) remainder orientation | §5.3 | DeepReview Section II.3 item 3 | clarification |
+
+## Alignment Record (v1.4.3)
+
+Under **Axiom 13** this is a new versioned artifact; the `Alignment Record (v1.4.2)` and all prior records and tables are preserved verbatim. This amendment resolves the verified open DeepReview v0.7 findings of `AiReviews/AiReviewQnIRv0.7_DeepReview.md` without altering core `Qm` semantics: §5.3 corrects the zero-quotient condition of Euclidean division to `0 <= A < |B|` (a negative `A` can yield `C < 0` while `0 <= R < |B|` holds); §4.1 corrects the incremental-digit range for `k >= 1` to `κ(k)/κ(k-1) - 1` and clarifies `d_0 = q_0 ∈ ℕ_{≤ H_max}`; §5.5.I states the identity base's logarithmic height as `0` (`h(Q(1)) = 0`, distinct from the `Cons_B` chain depth `h_cons(Q(1)) = 1` of §3.6); and §5.3 distinguishes pre-dispatch gateway interception of division by origin (`REJECTION_BY_GATEWAY`) from runtime zero-divisor evaluation (`DIVISION_BY_ZERO_REJECTED`, `docs/abstractionLayers.md` §3.6 and `docs/qnir_semantics.md` §2.5). No numeric rule, tuple form, or committed vector changes. No new term includes are introduced.
 
 ## Review Integration Record (v1.3.0)
 
@@ -371,7 +375,7 @@ $$r_z = \Big( d_{z+1} \cdot \delta_{z+1}(d) \Big) + r_{z+1}$$
 
 **[v1.3.0 — CANDIDATE, Review Integration Segment 2 Point 2]** Notation discipline (No-Implicit Rule). The cascade and the canonical tuple use two distinct, explicitly related quantities:
 
-- **Incremental digits** $$d_k \in \{0, 1, \dots, \kappa(k+1)/\kappa(k) - 1\}$$ are the per-step quotients produced by the cascade, with $$d_0 \equiv q_0$$. The cascade equation above is stated over incremental digits.
+- **Incremental digits** $$d_k \in \{0, 1, \dots, \kappa(k)/\kappa(k-1) - 1\}$$ for $$k \ge 1$$ are the per-step quotients produced by the cascade, with $$d_0 \equiv q_0 \in \mathbb{N}_{\le H_{\mathrm{max}}}$$. The bound follows from $$r_z = d_{z+1} \cdot \delta_{z+1}(d) + r_{z+1}$$ with $$0 \le r_z \lt \delta_z(d) = Q(1)/\kappa(z)$$; it is stated as $$d_k \lt \kappa(k)/\kappa(k-1)$$ (the earlier $$\kappa(k+1)/\kappa(k)$$ was off by one step, masked under constant-ratio schedules but violated under `Factorial`). The cascade equation above is stated over incremental digits.
 - **Consolidated quotient** $$q_z$$ is the single self-contained magnitude carried by the canonical leaf tuple §3:
 
 $$q_z \;=\; \sum_{k=0}^{z} d_k \cdot \frac{\kappa(z)}{\kappa(k)}$$
@@ -455,7 +459,7 @@ $$A = (B \times C) + R$$
 $$A = (B \times C) + R, \qquad B \neq Q(0), \qquad 0 \le R \lt \lvert B \rvert, \qquad \sigma_R \equiv \oplus$$
 
 - **Remainder orientation:** $$\sigma_R \equiv \oplus$$ always. The remainder is a non-negative unsigned metric residual, matching the residual convention of §3.4 exactly — no additional orientation field is introduced on $$R$$ (minimal implicit state).
-- **Quotient determination:** $$C$$ is uniquely determined by the constraint equation; $$\sigma_C = \mathrm{sgn}(C)$$, with the **signed-zero guard** $$\sigma_C \to \odot$$ whenever $$C = Q(0)$$ (which occurs exactly when $$\lvert A \rvert \lt \lvert B \rvert$$; §3.1).
+- **Quotient determination:** $$C$$ is uniquely determined by the constraint equation; $$\sigma_C = \mathrm{sgn}(C)$$, with the **signed-zero guard** $$\sigma_C \to \odot$$ whenever $$C = Q(0)$$ (which occurs exactly when $$0 \le A \lt \lvert B \rvert$$; for a negative $$A$$ the Euclidean constraint yields $$C \lt 0$$ even when $$\lvert A \rvert \lt \lvert B \rvert$$ — e.g. $$A = -1, B = 3$$ gives $$C = -1, R = 2$$; §3.1).
 - **Exact-division parity:** when $$R = Q(0)$$, the parity composition of §5.2 holds identically: $$\sigma_C = \sigma_A \otimes \sigma_B$$.
 - **Uniqueness:** for every sign combination of $$\sigma_A, \sigma_B$$ there is exactly one pair $$(C, R)$$ satisfying the four conditions above. The solution space is a singleton, so the morphism is a function, not a relation.
 - **Orientation closure (§5.1-§5.3):** §5.1-§5.2 state magnitude and orientation separately (sign-magnitude reading); this section's Euclidean remainder is the canonical closure, and where the two readings differ the Euclidean orientation fixed here governs.
@@ -491,7 +495,7 @@ This distinction is normative across the corpus: conflating bounded search failu
 
 #### Terminal Rejection
 
-Attempted division by origin $$Q(0)$$ violates the DCC constraint and is intercepted deterministically at the gateway, emitting the immutable receipt `RECEIPT_DIVISION_BY_ZERO_REJECTED` with sealed Axiom-6 terminal status `REJECTION_BY_GATEWAY` and code `ERR_DIV_ZERO` (the earlier bare `REJECTED` label is not a sealed status; `docs/abstractionLayers.md` §3.6).
+Attempted division by origin $$Q(0)$$ violates the DCC constraint and is intercepted deterministically at the gateway, emitting the immutable receipt `RECEIPT_DIVISION_BY_ZERO_REJECTED` with sealed Axiom-6 terminal status `REJECTION_BY_GATEWAY` and code `ERR_DIV_ZERO` for the **pre-dispatch gateway interception** (the earlier bare `REJECTED` label is not a sealed status; `docs/abstractionLayers.md` §3.6). A zero-divisor evaluated **inside the runtime** instead lifts to the sealed terminal `DIVISION_BY_ZERO_REJECTED` (`docs/qnir_semantics.md` §2.5, `DOMAIN_ERROR`), so the two paths are distinguished rather than conflated.
 
 ### 5.4. Remainder Depth and Dissipative Truncation
 When recursive compositions cause the symbolic tree of $$r_C$$ to exceed the {% include term.html id="metric-envelope" text="Metric Envelope" %} ceiling $$\mathrm{Depth}_{\max}$$:
@@ -509,7 +513,7 @@ For integer exponents $$B \in \mathbb{N}_{\le H_{\mathrm{max}}}$$ (constructed p
 
 $$A^B = \prod_{j=1}^B A$$
 
-Evaluated at Layer 3 under `OP_FOLD`. The memory footprint expands linearly with the exponent: $$h(A^B) = B \cdot h(A) \le H_{\max}$$, evaluated on the reduced coprime form of $$A$$. The bound is tight for $$|A| \gt Q(1)$$; the identity base $$A = Q(1)$$ satisfies $$Q(1)^B = Q(1)$$ (height $$1$$) for every exponent $$B$$, and a negative base carries the §5.5.II parity sign (odd $$B$$ flips $$\sigma$$, even $$B$$ preserves it) without changing the height. If the resulting bit size exceeds the metric envelope ceiling, compilation halts with `RECEIPT_EXPRESSION_TOO_COMPLEX`.
+Evaluated at Layer 3 under `OP_FOLD`. The memory footprint expands linearly with the exponent: $$h(A^B) = B \cdot h(A) \le H_{\max}$$, evaluated on the reduced coprime form of $$A$$. The bound is tight for $$|A| \gt Q(1)$$; the identity base $$A = Q(1)$$ satisfies $$Q(1)^B = Q(1)$$ (logarithmic height $$0$$, since $$h(Q(1)) = \log(Q(1)) = 0$$ under §5.3's definition; the `Cons_B` chain depth $$h_{\mathrm{cons}}(Q(1)) = 1$$ of §3.6 is a distinct measure) for every exponent $$B$$, and a negative base carries the §5.5.II parity sign (odd $$B$$ flips $$\sigma$$, even $$B$$ preserves it) without changing the height. If the resulting bit size exceeds the metric envelope ceiling, compilation halts with `RECEIPT_EXPRESSION_TOO_COMPLEX`.
 
 #### II. Negative Exponents as Rational Pairs
 Negative powers do not invoke floating-point arithmetic; they map to exact rational inversion pairs under the Node Class 1 ordered call `OP_RATIO(Q(1), A^B)`:
