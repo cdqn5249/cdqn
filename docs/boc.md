@@ -2,8 +2,8 @@
 layout: default
 title: BOC Decision, Comparison, and Receipt Specification
 description: BOC decision outcomes, comparison rules, and immutable auditable receipt requirements
-version: 0.4.3
-updated: 2026-12-06
+version: 0.4.4
+updated: 2026-12-07
 author: "Christophe Duy Quang Nguyen via GPT-6 (OpenAI) and Claude Sonnet 5.5 (Anthropic)"
 license: Scaling Source License (SSL) 1.0
 license_file: LICENSE.md
@@ -25,8 +25,8 @@ terms_used:
 | Field | Specification |
 |---|---|
 | **Document Title** | BOC: Decision, Comparison, and Receipt Specification |
-| **Version** | 0.4.2 |
-| **Last Updated** | 2026-11-18 |
+| **Version** | 0.4.4 |
+| **Last Updated** | 2026-12-07 |
 | **Author** | Christophe Duy Quang Nguyen via GPT-6 (OpenAI) and Claude Sonnet 5.5 (Anthropic) |
 | **Status** | Provisional implementation specification for the Qn-universe implementation; subject to replacement or binding by equivalent Qn artefacts |
 | **Parent Policy** | `docs/simemp.md` §7 |
@@ -41,6 +41,10 @@ Under **Axiom 13** this is a new versioned artifact; no earlier table row, the �
 ## Revision Record (v0.4.3)
 
 Under **Axiom 13** this is a new versioned artifact; the `Revision Record (v0.4.2)` and every earlier record, table, and receipt shape are preserved verbatim except the synchronized specification-version fields it explicitly owns. This amendment resolves the verified open findings of `AiReviews/AiReviewQnIRv0.6_DeepReview.md` (Section II.2, item 5, and item 2): §7 now states explicitly that at a sealed SIMEMP Gateway `LexKey(c)` retains its four-component schema with `ImplicitDeps(c) = 0` fixed in first position for every Tier-1-admitted candidate, while any candidate with `ImplicitDeps(c) > 0` is rejected at Stage 1 and never enters Tier-2 ranking (the ambiguous pronoun is removed); §10.8 now frames `op_id` with an explicit ASCII domain separator and length-prefixed components, and declares the canonical `candidate_id` sentinel `__INVOCATION__` for invocation-wide operations lacking an individual candidate (`W_gate` pre-inspection debit and final receipt sealing). The illustrative receipt and §14 are synchronized to `boc 0.4.3` / `simemp 1.4.2`. No result state, metric, receipt field other than the specification versions, conformance test, or test outcome changes. No new term includes are introduced.
+
+## Revision Record (v0.4.4)
+
+Under **Axiom 13** this is a new versioned artifact; the `Revision Record (v0.4.3)` and every earlier record, table, and receipt shape are preserved verbatim except the synchronized specification-version fields this record explicitly owns. This amendment resolves the verified open finding of `AiReviews/AiReviewQnIRv0.7_DeepReview.md` on the §12 conformance surface: `BOC-2-T01` is scoped explicitly to pre-gateway synthesis/repair profiles (where `ImplicitDeps(c) > 0` is admissible), and the companion row `BOC-2-T13` verifies that at a sealed SIMEMP Gateway `ImplicitDeps(c) > 0` is rejected at Stage 1 with `REJECTION_BY_GATEWAY` and no Tier-2 key assigned (`BOC-3-T03`). The §7 Stage-1 placement text is unchanged; the illustrative receipt and §14 are synchronized to `boc 0.4.4` / `simemp 1.4.3`. No result state, metric, receipt field other than the specification versions, prior conformance test, or test outcome changes. No new term includes are introduced.
 
 ## 1. Purpose and scope
 
@@ -500,8 +504,8 @@ The following is an illustrative outer-envelope shape, not a complete JSON Schem
     "time_basis": "UTC"
   },
   "specification": {
-    "boc": "0.4.3",
-    "simemp": "1.4.2",
+    "boc": "0.4.4",
+    "simemp": "1.4.3",
     "dcc_profile": {
       "id": "<profile-id>",
       "version": "<profile-version>"
@@ -690,7 +694,7 @@ This provisional version does not yet define a complete machine-readable JSON Sc
 | BOC-1-T12 | Non-reproducible failure is silently converted to `PASS` | Conformance failure |
 | BOC-1-T13 | Dependency change overwrites a historical receipt | Conformance failure |
 | BOC-1-T14 | A failure determining rejection has no traceable justification or evidence reference | Conformance failure |
-| BOC-2-T01 | Candidate has one discoverable dependency absent from its commitment | `ImplicitDeps` increases by one |
+| BOC-2-T01 | Candidate has one discoverable dependency absent from its commitment, in a pre-gateway synthesis/repair profile | `ImplicitDeps` increases by one |
 | BOC-2-T02 | Dependency identity or origin cannot be verified | Tier-1 identity/lineage is `UNRESOLVED` or `FAIL`; not a favorable Tier-2 count |
 | BOC-2-T03 | Two candidates have compatible worst-case logical-work bounds | Compare `ΔW_worst` in `U` under the same workload and cost model |
 | BOC-2-T04 | Candidate architecture adds one distinct external coupling edge | `M_coupling` increases by one |
@@ -702,6 +706,7 @@ This provisional version does not yet define a complete machine-readable JSON Sc
 | BOC-2-T10 | Earlier lexicographic component is unknown but a later component favors one candidate | Later component MUST NOT decide the comparison |
 | BOC-2-T11 | `P_coverage` is minimized as the current portability component | Conformance failure |
 | BOC-2-T12 | A measured runtime sample is substituted for a required worst-case bound | Conformance failure |
+| BOC-2-T13 | At a sealed SIMEMP Gateway, a candidate has a discoverable dependency absent from its commitment (`ImplicitDeps(c) > 0`) | Rejected at Stage 1 with `REJECTION_BY_GATEWAY`; no Tier-2 key assigned (`BOC-3-T03`) |
 | BOC-3-T01 | Completed invocation has no receipt | Conformance failure |
 | BOC-3-T02 | Receipt omits one required invocation input or the bound result | Conformance failure |
 | BOC-3-T03 | Candidate rejected at Tier 1 is assigned a Tier-2 comparison key | Conformance failure |
@@ -751,8 +756,8 @@ This provisional version does not yet define a complete machine-readable JSON Sc
 
 ## 14. Versioning and integration
 
-This document is a versioned, provisional implementation specification subordinate to `docs/simemp.md` §7. Version 0.3.0 added immutable decision-receipt content, evidence-manifest, canonicalization, integrity-commitment, signature, and verification requirements to the BOC-1 and BOC-2 decision and comparison rules. Version 0.3.1 clarified that these implementation specifications remain provisional pending equivalent native Qn artefacts, established Qn artefact precedence and mapping requirements, and limited conformance language to this provisional BOC profile. Version 0.4.0 adds a provisional operational evaluation protocol for deterministic scheduling, budget reservation and settlement, Tier-1 short-circuit recording, Tier-2 comparison completion, atomic checkpoints, interruption, recovery, idempotency, and operational reproducibility. It retains the parent policy correction from `P_coverage` to `P_gap`. Version 0.4.1 is a documentation-only correction: it removes a blank-line gap that split the §12 conformance table so that the BOC-4 rows rendered outside it, updates the illustrative receipt's specification-version field, and records co-attribution in the metadata. No requirement, result state, metric, receipt field, conformance test, or test outcome changed. Version 0.4.2 adds four provisional clarifications without changing any result state, metric, receipt field, conformance test, or test outcome: (1) the Stage-1 placement of the undeclared-dependency requirement `ImplicitDeps(c) = 0` under both `I_Id` and `I_Sec`, with `ImplicitDeps(c) > 0` admissible only inside pre-gateway synthesis/repair BOC profiles; (2) the `MEASURED`-scope rule restricting `W_worst(c)` to exhaustive deterministic evaluation of a finite workload domain under the declared cost model; (3) the frontier-reduction pruning rule that skips a candidate strictly dominated at an earlier component `j < k`; and (4) the atomic persistence of every in-flight pre-operation budget reservation with each checkpoint. The illustrative receipt's specification-version fields are synchronized to `boc 0.4.2` and `simemp 1.4.1`. Version 0.4.3 resolves two verified DeepReview v0.6 findings: the §7 `ImplicitDeps` wording now fixes `LexKey(c)`'s four-component schema with `ImplicitDeps(c) = 0` first for all Tier-1-admitted candidates, and §10.8 frames `op_id` with a domain separator and length-prefixed components plus the `__INVOCATION__` sentinel. The illustrative receipt's specification-version fields are synchronized to `boc 0.4.3` and `simemp 1.4.2`.
+This document is a versioned, provisional implementation specification subordinate to `docs/simemp.md` §7. Version 0.3.0 added immutable decision-receipt content, evidence-manifest, canonicalization, integrity-commitment, signature, and verification requirements to the BOC-1 and BOC-2 decision and comparison rules. Version 0.3.1 clarified that these implementation specifications remain provisional pending equivalent native Qn artefacts, established Qn artefact precedence and mapping requirements, and limited conformance language to this provisional BOC profile. Version 0.4.0 adds a provisional operational evaluation protocol for deterministic scheduling, budget reservation and settlement, Tier-1 short-circuit recording, Tier-2 comparison completion, atomic checkpoints, interruption, recovery, idempotency, and operational reproducibility. It retains the parent policy correction from `P_coverage` to `P_gap`. Version 0.4.1 is a documentation-only correction: it removes a blank-line gap that split the §12 conformance table so that the BOC-4 rows rendered outside it, updates the illustrative receipt's specification-version field, and records co-attribution in the metadata. No requirement, result state, metric, receipt field, conformance test, or test outcome changed. Version 0.4.2 adds four provisional clarifications without changing any result state, metric, receipt field, conformance test, or test outcome: (1) the Stage-1 placement of the undeclared-dependency requirement `ImplicitDeps(c) = 0` under both `I_Id` and `I_Sec`, with `ImplicitDeps(c) > 0` admissible only inside pre-gateway synthesis/repair BOC profiles; (2) the `MEASURED`-scope rule restricting `W_worst(c)` to exhaustive deterministic evaluation of a finite workload domain under the declared cost model; (3) the frontier-reduction pruning rule that skips a candidate strictly dominated at an earlier component `j < k`; and (4) the atomic persistence of every in-flight pre-operation budget reservation with each checkpoint. The illustrative receipt's specification-version fields are synchronized to `boc 0.4.2` and `simemp 1.4.1`. Version 0.4.3 resolves two verified DeepReview v0.6 findings: the §7 `ImplicitDeps` wording now fixes `LexKey(c)`'s four-component schema with `ImplicitDeps(c) = 0` first for all Tier-1-admitted candidates, and §10.8 frames `op_id` with a domain separator and length-prefixed components plus the `__INVOCATION__` sentinel. The illustrative receipt's specification-version fields are synchronized to `boc 0.4.3` and `simemp 1.4.2`. Version 0.4.4 resolves the verified DeepReview v0.7 finding on the §12 conformance surface: `BOC-2-T01` is scoped to pre-gateway synthesis/repair profiles and `BOC-2-T13` is added for sealed-gateway Stage-1 rejection of `ImplicitDeps(c) > 0`; the illustrative receipt's specification-version fields are synchronized to `boc 0.4.4` and `simemp 1.4.3`.
 
 Any future change to result states, invocation inputs, evidence semantics, lineage/applicability rules, receipt fields, canonicalization, or commitment semantics MUST be made through a new versioned artifact under the repository's versioning discipline. When an equivalent Qn artefact becomes authoritative, update the mapping and disposition through a versioned change; do not leave duplicate competing definitions. Historical decision receipts remain immutable.
 
-The parent policy is coordinated in `docs/simemp.md` v1.4.2. The two documents MUST remain aligned: changes to the Tier-2 key or metric direction require coordinated versioned updates. This BOC document remains provisional for implementation until its requirements have been mapped to, and where appropriate replaced by, equivalent accepted Qn artefacts.
+The parent policy is coordinated in `docs/simemp.md` v1.4.3. The two documents MUST remain aligned: changes to the Tier-2 key or metric direction require coordinated versioned updates. This BOC document remains provisional for implementation until its requirements have been mapped to, and where appropriate replaced by, equivalent accepted Qn artefacts.

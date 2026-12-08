@@ -2,8 +2,8 @@
 layout: default
 title: Qn Primitive Envelope — Governed Qn Artifact Model
 description: Governed Qn artifact model — operational axioms, payload profiles, and Category B optimization primitives
-version: 1.4.2
-updated: 2026-12-06
+version: 1.4.3
+updated: 2026-12-07
 author: Christophe Duy Quang Nguyen
 license: Scaling Source License (SSL) 1.0
 license_file: LICENSE.md
@@ -66,8 +66,8 @@ terms_used:
 | Field | Specification |
 |---|---|
 | **Document Title** | Qn Primitive Envelope — Governed Qn Artifact Model |
-| **Version** | 1.4.1 |
-| **Last Updated** | 2026-11-18 |
+| **Version** | 1.4.3 |
+| **Last Updated** | 2026-12-07 |
 | **Author** | Christophe Duy Quang Nguyen |
 | **License** | [Scaling Source License (SSL) 1.0](https://github.com/cdqn5249/cdqn/blob/main/LICENSE.md) |
 | **Status** | Canonical Primitive Specification — Category A/B Envelope Foundation |
@@ -81,6 +81,10 @@ Under **Axiom 13** this is a new versioned artifact; the `Review Integration Rec
 ## Revision Record (v1.4.2)
 
 Under **Axiom 13** this is a new versioned artifact; the `Revision Record (v1.4.1)` and all earlier records and tables are preserved verbatim. This amendment resolves verified open findings of `AiReviews/AiReviewQnIRv0.6_DeepReview.md`: §3 Axiom 9 now declares the canonical numeric entity as the 5-tuple `⟨σ, q_z, z, r_z, d⟩` of `docs/qm.md` §3, matching its orientation `σ` and consolidated magnitude quotient `q_z` fields instead of the abbreviated `⟨z, r, d⟩`; and §1.10 clarifies that the ten artifact lifecycle states of §10.1 are distinct from the twelve sealed Axiom-6 operation terminal statuses, which admit no `HALTED` terminal status. No new term includes are introduced.
+
+## Revision Record (v1.4.3)
+
+Under **Axiom 13** this is a new versioned artifact; the `Revision Record (v1.4.2)` and all earlier records and tables are preserved verbatim. This amendment resolves verified open findings of `AiReviews/AiReviewQnIRv0.7_DeepReview.md`: §1.13, §3 Axiom 3, and §5.1 now enumerate the full canonical numeric entity `⟨σ, q_z, z, r_z, d⟩` of `docs/qm.md` §3 (orientation `σ`, consolidated magnitude quotient `q_z`, zoom `z`, remainder `r_z`, dimension `d`) matching Axiom 9, rather than the superseded abbreviated 3-tuple; and §5.9 tightens the `W_refund` bullet so it releases unspent reserve from the admission escrow under Conservation Identity 3 instead of adding to spendable `remaining_budget`. No new term includes are introduced.
 
 ## Purpose and Scope
 
@@ -193,7 +197,7 @@ A bounded, immutable record of a state transition, fault translation, or boundar
 A proposed computational structure generated via heuristic, neural, or stochastic processes that has not passed gateway verification. Candidates cannot cross a {% include term.html id="simemp-gateway" %}.
 
 ### 1.13. Numeric Payload
-The specialized profile for numeric entities, explicitly encapsulating {% include term.html id="zoom-z" text="Zoom z" %}, {% include term.html id="remainder-r" text="Remainder r" %}, and {% include term.html id="dimension-d" text="Dimension d" %}.
+The specialized profile for numeric entities, explicitly encapsulating the five canonical fields `⟨σ, q_z, z, r_z, d⟩` of [`docs/qm.md`]({{ '/qm.html' | relative_url }}) §3: orientation `σ`, consolidated magnitude quotient `q_z`, {% include term.html id="zoom-z" text="Zoom z" %}, {% include term.html id="remainder-r" text="Remainder r" %}, and {% include term.html id="dimension-d" text="Dimension d" %}.
 
 ### 1.14. Exposure Class
 The classification governing artifact visibility: local-only, sealable, exportable, attested, quarantined, or revoked.
@@ -240,7 +244,7 @@ Every Qn artifact must possess a finite canonical representation and a bounded r
 $$\forall \alpha \in \mathcal{Q}, \quad \mathrm{Size}(\alpha) \lt \infty \quad \wedge \quad \mathrm{Budget}(\alpha) \lt \infty$$
 
 ### Axiom 3 — Typed Payload Separation
-Fields specific to numeric representations ({% include term.html id="zoom-z" text="Zoom z" %}, {% include term.html id="remainder-r" text="Remainder r" %}, {% include term.html id="dimension-d" text="Dimension d" %}) belong strictly to typed payload profiles and must not be made mandatory for non-numeric entities. Sovereign user data remains an uninspected {% include term.html id="payload" %}.
+Fields specific to numeric representations (orientation `σ`, consolidated magnitude quotient `q_z`, {% include term.html id="zoom-z" text="Zoom z" %}, {% include term.html id="remainder-r" text="Remainder r" %}, {% include term.html id="dimension-d" text="Dimension d" %}) belong strictly to typed payload profiles and must not be made mandatory for non-numeric entities. Sovereign user data remains an uninspected {% include term.html id="payload" %}.
 
 ### Axiom 4 — Local Genesis Dependency
 Every governed Qn artifact within a local universe must trace its lineage directly or transitively to the local genesis origin {% include term.html id="q0" text="Q(0)" %}:
@@ -347,7 +351,7 @@ A typed, content-addressed pointer to the associated {% include term.html id="pa
 ## 5. Typed Payload Profiles
 
 ### 5.1. Numeric Payload Profile
-Carries {% include term.html id="zoom-z" text="Zoom z" %}, {% include term.html id="remainder-r" text="Remainder r" %}, {% include term.html id="dimension-d" text="Dimension d" %}, precision boundaries, and base-independent scale lattice representations ([`docs/qm.md`]({{ '/qm.html' | relative_url }}) §3).
+Carries orientation `σ`, consolidated magnitude quotient `q_z`, {% include term.html id="zoom-z" text="Zoom z" %}, {% include term.html id="remainder-r" text="Remainder r" %}, {% include term.html id="dimension-d" text="Dimension d" %}, precision boundaries, and base-independent scale lattice representations ([`docs/qm.md`]({{ '/qm.html' | relative_url }}) §3).
 
 ### 5.2. Expression Payload Profile (Content-Addressed Expression DAG)
 Under the {% include term.html id="boc-policy" text="Best of Choices (BOC) Policy" %} ([`docs/simemp.md`]({{ '/simemp.html' | relative_url }}) §7), symbolic expressions ({% include term.html id="qexpr" %}) are represented as **Content-Addressed Expression DAGs (CAE-DAGs)** with cryptographic hash-consing and arity-indexed child commitment vectors ([`docs/qexpr.md`]({{ '/qexpr.html' | relative_url }})):
@@ -392,7 +396,7 @@ If the direct path fails to clear either margin (e.g. single-cycle integer ALU o
 **Admission Ledger (reserve/charge/refund) [v1.4.0 — CANDIDATE].** Every admitted reuse executes as a declared four-field accounting, closing the double-charge defect (Loop-2 finding F2) and the ledger-transparency demand (Objection-4). The ledger is a declared accounting, not a measurement: all four fields are deterministic declared quantities, receipt-replayable on any peer.
 - `W_gross_reserve = ΔW_compute` — the pessimistic ceiling reserved from the invoking budget at admission (an admitted reuse never costs more than direct re-evaluation, or it would not have been admitted);
 - `W_actual_charge = τ_U[tier(h)] + ε_U` — the declared lookup work of the executed path, charged on completion; the base compute work is never charged on top of reuse, so the F2 double charge is closed by construction;
-- `W_refund = W_gross_reserve − W_actual_charge` — returned to the invoking remaining budget at completion;
+- `W_refund = W_gross_reserve − W_actual_charge` — releases unspent reserve from the admission escrow under Conservation Identity 3 (`docs/qnir_accounting.md` §3.3); it does **not** add to spendable `remaining_budget`, because a refund returns outstanding reserve to the reserve pool, never budget;
 - `W_net = W_actual_charge` — recorded on the reuse receipt as the net metric cost of the morphism.
 
 All four fields are recorded in the reuse receipt. **Fault and recovery semantics [v1.4.1].** A faulted lookup (referenced commitment missing from the local store, with no declared fallback block) is not an unregistered `HALTED` terminal: the sealed Axiom-6 registry admits no `HALTED` status. The gateway instead emits `FAILURE`, or `REJECTION_BY_GATEWAY` when the loss is detected as a pre-dispatch refusal, and releases the full `W_gross_reserve` back to the invoking budget — `0 U` is charged in the inner reuse ledger beyond the outer `W_gate` fee, which remains charged at the boundary under `docs/simemp.md` §6. By contrast, a recoverable lookup miss carries `STATUS_LOOKUP_MISS` and routes to the declared fallback block; it settles at terminalization under Conservation Identity 3 (`refund_final = I_opened * B(P) − charged`, `docs/qnir_accounting.md` §3.3), so the four-field ledger is macro-realized by the inner escrow without creating budget mid-run. No new Axiom-6 terminal status is introduced.
