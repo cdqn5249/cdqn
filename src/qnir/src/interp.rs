@@ -914,6 +914,10 @@ struct Machine<'a> {
     callee_sids: Vec<Vec<Vec<Option<u64>>>>,
     /// T115: block-argument static ids per callee block.
     callee_arg_sids: Vec<Vec<Vec<u64>>>,
+    /// T123: declared frame live values per callee (block-0 args + later
+    /// block-arg ids + defining instruction ids), checked against the
+    /// resolved profile's `f_max` at `OP_CALL` (§8.3 / K6c).
+    callee_live: Vec<u64>,
     /// T115: block-argument static ids per entry-stream block.
     arg_sids: Vec<Vec<u64>>,
     callee_bh: Vec<u64>,
@@ -965,6 +969,7 @@ impl<'a> Machine<'a> {
         let mut callee_blocks: Vec<Vec<ExecBlock>> = Vec::new();
         let mut callee_sids: Vec<Vec<Vec<Option<u64>>>> = Vec::new();
         let mut callee_arg_sids: Vec<Vec<Vec<u64>>> = Vec::new();
+        let mut callee_live: Vec<u64> = Vec::new();
         let mut callee_bh: Vec<u64> = Vec::new();
         let mut callee_words: Vec<Vec<u64>> = Vec::new();
         for rec in &intent.callees {
@@ -979,8 +984,14 @@ impl<'a> Machine<'a> {
                     let arity_words = match &f[1] { Cbor::Bytes(x) => x.len() / 8, _ => 0 };
                     let arity = arity_words / 4; // one bnd = 4 words (rtag + INT_POS)
                     let (csids, cargs) = make_sids(&cb, arity as usize, arity as usize);
+                    // T123: every static id minted in this callee's instance
+                    // context is a frame live value; argc alone is a lower
+                    // bound. Mirrors `calls::frame_live_values`.
+                    let live = cargs.iter().flatten().count() as u64
+                        + csids.iter().flatten().filter(|s| s.is_some()).count() as u64;
                     callee_sids.push(csids);
                     callee_arg_sids.push(cargs);
+                    callee_live.push(live);
                     // T118: a key-9 callee stream declares no block count in
                     // the envelope; decode every block, not just block 0.
                     let ib = insn::decode_stream_to_end(b, true)?;
@@ -1152,6 +1163,7 @@ impl<'a> Machine<'a> {
             containers: HashMap::new(),
             callee_blocks,
             callee_sids,
+            callee_live,
             callee_bh,
             callee_words,
             n_callees: intent.callees.len(),
@@ -1999,7 +2011,13 @@ impl<'a> Machine<'a> {
                     return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: Cow::Borrowed("EXPRESSION_TOO_COMPLEX") });
                 }
                 let cid = *callee as usize;
-                if *argc > 64 {
+                // T123: enforce the resolved profile's declared `f_max` over
+                // the callee's full frame live-value count, not just argc.
+                // The static `--eval-cbor` gate applies the same ceiling; this
+                // is the runtime backstop for direct interpreter entry.
+                if *argc > self.profile.f_max
+                    || self.callee_live.get(cid).copied().unwrap_or(u64::MAX) > self.profile.f_max
+                {
                     return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: Cow::Borrowed("EXPRESSION_TOO_COMPLEX") });
                 }
                 let reserve = self.callee_bh[cid] + 6; // + charge(OP_RET)

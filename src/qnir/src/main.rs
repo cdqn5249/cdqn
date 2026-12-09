@@ -2154,18 +2154,24 @@ fn eval_cbor(path: &str, budget: u64) {
     }
     // Declared call ceilings: exact call-chain depth from the encoded streams
     // (callee ids are discarded by the operand summary, so calls::call_targets
-    // peeks the tag word) and the largest declared callee argc.
+    // peeks the tag word) and the largest declared callee frame live-value
+    // count (T123: block-0 args + later block-arg ids + defining instruction
+    // ids, not argc alone — §8.3 / §8.6 K6c).
     let mut callee_targets: Vec<Vec<u64>> = Vec::new();
-    let mut max_argc = 0u64;
+    let mut max_frame_live = 0u64;
     for rec in &intent.callees {
         if let Cbor::Array(f) = rec {
             if let Some(Cbor::Bytes(b)) = f.get(3) {
                 callee_targets.push(calls::call_targets_all(b, true).unwrap_or_default());
+                let argc = match f.get(1) {
+                    Some(Cbor::Bytes(x)) => (x.len() / 8 / 4) as u64,
+                    _ => 0,
+                };
+                max_frame_live = max_frame_live.max(
+                    calls::frame_live_values(b, argc, true).unwrap_or(argc)
+                );
             } else {
                 callee_targets.push(Vec::new());
-            }
-            if let Some(Cbor::Bytes(x)) = f.get(1) {
-                max_argc = max_argc.max((x.len() / 8 / 4) as u64);
             }
         }
     }
@@ -2173,7 +2179,7 @@ fn eval_cbor(path: &str, budget: u64) {
         .and_then(|st| calls::call_targets(&st, intent.n_blocks, true).ok())
         .unwrap_or_default();
     let depth = calls::declared_depth(&entry_targets, &callee_targets);
-    if calls::calls_ok_with_limits(depth, max_argc, profile.c_max, profile.f_max).is_err() {
+    if calls::calls_ok_with_limits(depth, max_frame_live, profile.c_max, profile.f_max).is_err() {
         println!("outcome: REJECTION_BY_GATEWAY");
         println!("cause: REJECTION_BY_GATEWAY");
         return;

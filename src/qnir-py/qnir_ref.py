@@ -1195,6 +1195,7 @@ class Machine:
         self.containers = {}        # (static id, instance id) -> Container
         self.callees = []           # [(blocks, sids, interior_bh)]
         self.callee_arg_sids = []
+        self.callee_live = []       # T123: declared frame live values per callee
         for rec in env.get("callees", []):
             cb = decode_stream(rec[3], None, True)
             validate_edges(cb)
@@ -1222,6 +1223,9 @@ class Machine:
                     if ii < len(sids[bi]):
                         ins["sid"] = sids[bi][ii]
             self.callee_arg_sids.append(arg_sids)
+            # T123: `n` is the final dense-id counter after block-arg and
+            # defining-id reservation: the callee frame's declared live values.
+            self.callee_live.append(n)
             self.callees.append((cb, sids, bh_fn(cb, profile["gateway"],
                                                 lambda i: ins_charge(i, profile),
                                                 profile["trip_ceiling"], profile["s_max"]) or 0,
@@ -1771,7 +1775,9 @@ class Machine:
         # Inside callee i (prog == i+1) OP_CALL may only target callee_id > i.
         if self._current_prog > 0 and cid <= self._current_prog - 1:
             raise Rejection("EXPRESSION_TOO_COMPLEX")
-        if ins["argc"] > 64:
+        # T123: enforce the resolved profile's declared `f_max` over the full
+        # frame live-value count, not just argc (mirrors Rust's runtime backstop).
+        if ins["argc"] > self.profile["f_max"] or self.callee_live[cid] > self.profile["f_max"]:
             raise Rejection("EXPRESSION_TOO_COMPLEX")
         cb, sids, interior, raw = self.callees[cid]
         reserve = interior + 6
@@ -3644,12 +3650,26 @@ def profile_for_name(name):
             "may_emit": may_emit, "c_max": c_max, "f_max": f_max}
 
 
-def calls_ok_with_limits(depth, max_argc, c_max, f_max):
-    """T93 mirror of src/qnir/src/calls.rs: declared call ceilings."""
+def frame_live_values(blocks, argc):
+    """T123 mirror of Rust calls::frame_live_values: the callee frame's
+    declared live values = block-0 args (argc) + later block argument ids +
+    one static id per value-defining instruction (P10 dense ids, §8.3)."""
+    live = argc
+    for bi, blk in enumerate(blocks):
+        if bi > 0:
+            live += blk["arity"]
+        for ins in blk["instrs"]:
+            if ins["op"] in DEFINING:
+                live += 1
+    return live
+
+
+def calls_ok_with_limits(depth, max_frame_live, c_max, f_max):
+    """T93/T123 mirror of src/qnir/src/calls.rs: full frame live-value ceiling."""
     if depth > c_max:
         return f"statically illegal - C_max exceedance ({depth} > {c_max})"
-    if max_argc > f_max:
-        return f"statically illegal - F_max exceedance ({max_argc} > {f_max})"
+    if max_frame_live > f_max:
+        return f"statically illegal - F_max exceedance ({max_frame_live} > {f_max})"
     return None
 
 
@@ -3745,15 +3765,18 @@ def eval_cbor(path, budget=1000):
         print("cause: REJECTION_BY_GATEWAY")
         return 1
     callee_blocks = []
+    max_frame_live = 0
     for rec in env.get("callees", []):
         try:
-            callee_blocks.append(decode_stream(rec[3], None, True))
+            cb = decode_stream(rec[3], None, True)
         except Exception:
-            callee_blocks.append([])
+            cb = []
+        callee_blocks.append(cb)
+        argc = len(rec[1]) // 32
+        max_frame_live = max(max_frame_live, frame_live_values(cb, argc) if cb else argc)
     callee_targets = [call_targets(cb) for cb in callee_blocks]
     depth = declared_depth(call_targets(env["blocks"]), callee_targets)
-    max_argc = max((len(rec[1]) // 32 for rec in env.get("callees", [])), default=0)
-    if calls_ok_with_limits(depth, max_argc, profile["c_max"], profile["f_max"]):
+    if calls_ok_with_limits(depth, max_frame_live, profile["c_max"], profile["f_max"]):
         print("outcome: REJECTION_BY_GATEWAY")
         print("cause: REJECTION_BY_GATEWAY")
         return 1

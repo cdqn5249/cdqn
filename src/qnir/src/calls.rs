@@ -101,6 +101,53 @@ fn frame_ok(live: u64) -> Result<(), String> {
     if live > F_MAX { Err("statically illegal — F_max exceedance".to_string()) } else { Ok(()) }
 }
 
+/// T123: the value-defining opcode tags (§2.4/P10). Each defining instruction
+/// binds one dense static value id in its frame; together with the callee's
+/// declared block-argument ids these are the frame's live values bounded by
+/// `F_max`. Mirrors `interp::make_sids` and Python's `DEFINING` set exactly.
+fn is_defining_tag(tag: u64) -> bool {
+    matches!(tag, 1..=10 | 13 | 17..=30 | 32..=37)
+}
+
+/// T123: the declared frame live values of one encoded callee block stream —
+/// block 0's `argc` declared arguments plus every later block's argument
+/// arity plus one static id per value-defining instruction. The pre-T123
+/// `argc`-only check was a lower bound: a one-argument callee can declare
+/// arbitrarily many locals, all bound in its own instance context (§8.3).
+pub fn frame_live_values(stream: &[u8], argc: u64, allow_ext: bool) -> Result<u64, String> {
+    let words = crate::value::words_of(stream)?;
+    let mut r = crate::value::WordReader::new(&words);
+    let mut live = argc; // block 0 binds ids 0..argc-1 (the OP_CALL callee shape)
+    let mut block = 0usize;
+    while r.i < words.len() {
+        r.next("block id")?;
+        let arity = r.take_count("block argument signature")?;
+        for _ in 0..arity {
+            let t = r.next("instruction")?;
+            if t != 1 && t != 3 {
+                return Err("unknown result type tag".to_string());
+            }
+            crate::value::skip_value(&mut r)?;
+        }
+        if block > 0 {
+            live = live.saturating_add(arity as u64);
+        }
+        let cnt = r.take_count("instruction count")?;
+        for _ in 0..cnt {
+            let tag = words
+                .get(r.i)
+                .copied()
+                .ok_or_else(|| "trailing partial instruction".to_string())?;
+            crate::insn::dec_insn_gated(&mut r, allow_ext)?;
+            if is_defining_tag(tag) {
+                live = live.saturating_add(1);
+            }
+        }
+        block += 1;
+    }
+    Ok(live)
+}
+
 /// T93: collect `OP_CALL` callee ids from one encoded instruction stream.
 /// `dec_insn_gated` discards the callee id from its operand summary, so the
 /// tag word is peeked before each decode (the reader's word list and index
@@ -169,17 +216,18 @@ pub fn declared_depth(entry_targets: &[u64], callee_targets: &[Vec<u64>]) -> u64
     d.into_iter().max().unwrap_or(0)
 }
 
-/// T93: enforce the resolved profile's declared call ceilings. `depth` is the
-/// declared call-chain length and `max_argc` the largest declared callee
-/// argument count (the frame's declared live argument values).
-/// `src/qnir/src/interp.rs` keeps its hardcoded runtime backstop
-/// (`depth >= 8`, `argc > 64`) unchanged.
-pub fn calls_ok_with_limits(depth: u64, max_argc: u64, c_max: u64, f_max: u64) -> Result<(), String> {
+/// T93/T123: enforce the resolved profile's declared call ceilings. `depth`
+/// is the declared call-chain length and `max_frame_live` the largest declared
+/// callee frame live-value count (`frame_live_values`, i.e. block-0 arguments
+/// + later block-argument ids + defining instruction ids — §8.3/§8.6 K6c).
+/// An `argc`-only count is not sufficient: locals are frame live values too.
+/// `src/qnir/src/interp.rs` enforces the same profile ceilings at runtime.
+pub fn calls_ok_with_limits(depth: u64, max_frame_live: u64, c_max: u64, f_max: u64) -> Result<(), String> {
     if depth > c_max {
         return Err(format!("statically illegal — C_max exceedance ({} > {})", depth, c_max));
     }
-    if max_argc > f_max {
-        return Err(format!("statically illegal — F_max exceedance ({} > {})", max_argc, f_max));
+    if max_frame_live > f_max {
+        return Err(format!("statically illegal — F_max exceedance ({} > {})", max_frame_live, f_max));
     }
     Ok(())
 }
@@ -329,5 +377,45 @@ mod tests {
     fn k6_static_rejections() {
         let (a, b, c, d) = k6_static_checks();
         assert!(a && b && c && d);
+    }
+
+    #[test]
+    fn t123_frame_live_values_counts_defining_ids_beyond_argc() {
+        // One-block callee: declared argc = 1, three CONSTs and a RET.
+        // Live = 1 (arg) + 3 (defining CONST ids); RET is not defining.
+        let mut words = vec![0u64, 0u64, 4u64];
+        for _ in 0..3 {
+            words.extend_from_slice(&[1, 1, 1, 1, 1, 1, 1, 255, 0]);
+        }
+        words.extend_from_slice(&[31, 1, 3, 0]);
+        let mut stream = Vec::new();
+        for x in words {
+            stream.extend_from_slice(&crate::value::w(x));
+        }
+        assert_eq!(frame_live_values(&stream, 1, true), Ok(4));
+
+        // A later block's declared argument ids are frame live values too:
+        // block 0 = HALT; block 1 declares two INT_POS<=1 args and a HALT.
+        let words = vec![
+            0u64, 0u64, 1u64, 16u64, 0u64,
+            1u64, 2u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 1u64, 16u64, 0u64,
+        ];
+        let mut stream = Vec::new();
+        for x in words {
+            stream.extend_from_slice(&crate::value::w(x));
+        }
+        assert_eq!(frame_live_values(&stream, 1, true), Ok(3));
+    }
+
+    #[test]
+    fn t123_full_frame_live_f_max_enforcement() {
+        // argc <= f_max is no longer sufficient; the live count is checked.
+        assert!(calls_ok_with_limits(0, 64, 8, 64).is_ok());
+        assert!(calls_ok_with_limits(0, 65, 8, 64).is_err());
+        assert!(calls_ok_with_limits(0, 32, 4, 32).is_ok());
+        assert!(calls_ok_with_limits(0, 33, 4, 32).is_err());
+        // Depth uses the profile's c_max, unchanged by T123.
+        assert!(calls_ok_with_limits(5, 1, 4, 32).is_err());
+        assert!(calls_ok_with_limits(4, 1, 4, 32).is_ok());
     }
 }
