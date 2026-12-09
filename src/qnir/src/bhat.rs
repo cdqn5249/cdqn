@@ -412,6 +412,14 @@ pub fn b_hat(blocks: &[Block], profile: &Profile) -> Option<u64> {
         _ => return None,
     }
 
+    // T124: refuse irreducible/multi-entry cyclic SCCs before any DP table
+    // is allocated; their cycles consume no declared trip budget, so a
+    // finite bound here would be optimistic (docs/qnir_bootstrap.md §9.4).
+    let comp = tarjan(n, &edges);
+    if has_irreducible_cyclic_scc(n, &edges, &bes, &comp) {
+        return None;
+    }
+
     let be_index: HashMap<(usize, usize), usize> = bes
         .iter()
         .cloned()
@@ -540,6 +548,82 @@ pub fn tarjan(n: usize, edges: &[(usize, usize)]) -> Vec<usize> {
         remap[old] = new;
     }
     comp.into_iter().map(|c| remap[c]).collect()
+}
+
+/// T124: reducibility gate over the Tarjan condensation. A cyclic SCC is
+/// refused when it has more than one distinct entry block from outside the
+/// component (multiple edges into the *same* single header stay admitted),
+/// or when a cycle remains inside the component after removing the declared
+/// dominator back-edges (an irreducible inner cycle whose edges consume no
+/// trip budget and are invisible to the state count). The program entry
+/// block itself counts as the entry of the component containing block 0.
+/// Mirrors Python's `_has_irreducible_cyclic_scc` exactly.
+fn has_irreducible_cyclic_scc(
+    n: usize,
+    edges: &[(usize, usize)],
+    bes: &[(usize, usize)],
+    comp: &[usize],
+) -> bool {
+    if n == 0 {
+        return false;
+    }
+    let nc = comp.iter().copied().max().unwrap_or(0) + 1;
+    for c in 0..nc {
+        let members: Vec<usize> = (0..n).filter(|&b| comp[b] == c).collect();
+        if members.is_empty() {
+            continue;
+        }
+        let cyclic = members.len() > 1
+            || edges.iter().any(|&(s, d)| s == d && s < n && comp[s] == c);
+        if !cyclic {
+            continue;
+        }
+        let mut entries: Vec<usize> = Vec::new();
+        for &(s, d) in edges {
+            if s < n && d < n && comp[d] == c && comp[s] != c && !entries.contains(&d) {
+                entries.push(d);
+            }
+        }
+        if comp[0] == c && !entries.contains(&0) {
+            entries.push(0);
+        }
+        if entries.len() > 1 {
+            return true;
+        }
+        // Kahn peel of the component induced subgraph minus back-edges: any
+        // residue is a cycle that no dominator back-edge budgets.
+        let mut indeg: HashMap<usize, usize> =
+            members.iter().map(|&b| (b, 0usize)).collect();
+        let mut adj: HashMap<usize, Vec<usize>> = HashMap::new();
+        for &(s, d) in edges {
+            if s < n && d < n && comp[s] == c && comp[d] == c && !bes.contains(&(s, d)) {
+                adj.entry(s).or_default().push(d);
+                *indeg.get_mut(&d).unwrap() += 1;
+            }
+        }
+        let mut queue: Vec<usize> = members
+            .iter()
+            .copied()
+            .filter(|b| indeg[b] == 0)
+            .collect();
+        let mut processed = 0usize;
+        while let Some(v) = queue.pop() {
+            processed += 1;
+            if let Some(outs) = adj.get(&v) {
+                for &d in outs {
+                    let e = indeg.get_mut(&d).unwrap();
+                    *e -= 1;
+                    if *e == 0 {
+                        queue.push(d);
+                    }
+                }
+            }
+        }
+        if processed < members.len() {
+            return true;
+        }
+    }
+    false
 }
 
 fn join_exits(a: Option<Exits>, b: Option<Exits>) -> Option<Exits> {
@@ -705,7 +789,9 @@ pub fn scc_dp_states(blocks: &[Block], profile: &Profile) -> u128 {
         .sum()
 }
 
-/// The SCC-additive admission bound of §9.4; `None` is a refusal.
+/// The SCC-additive admission bound of §9.4; `None` is a refusal. T124 adds
+/// the reducibility gate: an irreducible or multi-entry cyclic SCC refuses
+/// here instead of yielding an optimistic finite bound.
 pub fn bhat_scc(blocks: &[Block], profile: &Profile) -> Option<u64> {
     let n = blocks.len();
     if n == 0 || n as u128 > profile.s_max as u128 {
@@ -717,6 +803,9 @@ pub fn bhat_scc(blocks: &[Block], profile: &Profile) -> Option<u64> {
         return None;
     }
     let comp = tarjan(n, &edges);
+    if has_irreducible_cyclic_scc(n, &edges, &bes, &comp) {
+        return None;
+    }
     let nc = comp.iter().copied().max().unwrap_or(0) + 1;
     let local_be: Vec<Vec<(usize, usize)>> = (0..nc)
         .map(|c| bes.iter().copied().filter(|(s, d)| comp[*s] == c && comp[*d] == c).collect())
@@ -843,5 +932,60 @@ mod tests {
         let blocks = vec![halt_block(0)];
         let profile = golden_profile();
         assert_eq!(b_hat(&blocks, &profile), Some(24));
+    }
+
+    fn br_block(id: u64, true_b: u64, false_b: u64) -> Block {
+        Block {
+            id,
+            insns: vec![Insn {
+                tag: OP_BR,
+                ext: 0,
+                refs: vec![],
+                targets: vec![true_b, false_b],
+                addr: None,
+            }],
+        }
+    }
+
+    #[test]
+    fn t124_multi_entry_irreducible_scc_refused() {
+        // 0 -> {1,2}; 1 -> 2 -> 1 cycle with exits 0->2 and 2->3: two
+        // distinct entries, and neither cycle edge is a dominator back-edge.
+        let blocks = vec![
+            br_block(0, 1, 2),
+            jmp_block(1, 2),
+            br_block(2, 1, 3),
+            halt_block(3),
+        ];
+        let profile = golden_profile();
+        assert_eq!(bhat_scc(&blocks, &profile), None);
+        assert_eq!(b_hat(&blocks, &profile), None);
+    }
+
+    #[test]
+    fn t124_single_entry_inner_irreducible_cycle_refused() {
+        // One entry (1) into {1,2,3}, but the inner cycle 2<->3 has no
+        // dominator back-edge: removing back-edges (only 3->1) leaves a cycle.
+        let blocks = vec![
+            jmp_block(0, 1),
+            br_block(1, 2, 3),
+            br_block(2, 3, 4),
+            br_block(3, 2, 1),
+            halt_block(4),
+        ];
+        let profile = golden_profile();
+        assert_eq!(bhat_scc(&blocks, &profile), None);
+        assert_eq!(b_hat(&blocks, &profile), None);
+    }
+
+    #[test]
+    fn t124_reducible_multi_edge_single_header_admitted() {
+        // Two external edges (0->1 twice) into the same single header: the
+        // self-loop back-edge is budgeted, the bound is unchanged.
+        // gateway 20 + BR(0) 4 + BR(1) first 4 + BR(1) again 4 + HALT 4 = 36.
+        let blocks = vec![br_block(0, 1, 1), br_block(1, 1, 2), halt_block(2)];
+        let profile = golden_profile();
+        assert_eq!(bhat_scc(&blocks, &profile), Some(36));
+        assert_eq!(b_hat(&blocks, &profile), Some(36));
     }
 }

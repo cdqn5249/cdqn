@@ -781,6 +781,10 @@ def b_hat(blocks, gateway, charge_of, trip_ceiling, s_max=4096):
     dp_bound = len(blocks) * (trip_ceiling + 1) ** len(back)
     if dp_bound > s_max:
         return None
+    # T124: refuse irreducible/multi-entry cyclic SCCs before the DP; their
+    # cycles consume no declared trip budget (mirrors Rust bhat.rs).
+    if _has_irreducible_cyclic_scc(n, edges, back, tarjan_scc(n, edges)):
+        return None
     entry_rem = tuple(trip_ceiling for _ in back)
     memo = {}
 
@@ -906,8 +910,55 @@ def scc_dp_states(blocks, trip_ceiling, s_max=4096):
     return total
 
 
+def _has_irreducible_cyclic_scc(n, edges, back, comp):
+    """T124 mirror of Rust bhat.rs::has_irreducible_cyclic_scc: True when a
+    cyclic SCC has >1 distinct entry block from outside (multiple edges into
+    the same single header stay admitted), or a cycle remains inside it after
+    removing the declared dominator back-edges."""
+    if n == 0:
+        return False
+    back_set = set(back)
+    for c in range(max(comp) + 1):
+        members = [b for b in range(n) if comp[b] == c]
+        if not members:
+            continue
+        cyclic = len(members) > 1 or any(
+            s == d and 0 <= s < n and comp[s] == c for (s, d) in edges)
+        if not cyclic:
+            continue
+        entries = []
+        for (s, d) in edges:
+            if 0 <= s < n and 0 <= d < n and comp[d] == c and comp[s] != c \
+                    and d not in entries:
+                entries.append(d)
+        if comp[0] == c and 0 not in entries:
+            entries.append(0)
+        if len(entries) > 1:
+            return True
+        indeg = {b: 0 for b in members}
+        adj = {}
+        for (s, d) in edges:
+            if 0 <= s < n and 0 <= d < n and comp[s] == c and comp[d] == c \
+                    and (s, d) not in back_set:
+                adj.setdefault(s, []).append(d)
+                indeg[d] += 1
+        queue = [b for b in members if indeg[b] == 0]
+        processed = 0
+        while queue:
+            v = queue.pop()
+            processed += 1
+            for d in adj.get(v, []):
+                indeg[d] -= 1
+                if indeg[d] == 0:
+                    queue.append(d)
+        if processed < len(members):
+            return True
+    return False
+
+
 def b_hat_scc(blocks, gateway, charge_of, trip_ceiling, s_max=4096):
-    """§9.4 SCC-additive admission bound; None is a refusal."""
+    """§9.4 SCC-additive admission bound; None is a refusal. T124 adds the
+    reducibility gate (mirrors Rust bhat.rs::bhat_scc)."""
     n = len(blocks)
     if n == 0 or n > s_max:
         return None
@@ -918,6 +969,8 @@ def b_hat_scc(blocks, gateway, charge_of, trip_ceiling, s_max=4096):
     if states > s_max:
         return None
     comp = tarjan_scc(n, edges)
+    if _has_irreducible_cyclic_scc(n, edges, back, comp):
+        return None
     nc = max(comp) + 1
     local_be = [[e for e in back if comp[e[0]] == c and comp[e[1]] == c]
                 for c in range(nc)]
