@@ -46,3 +46,12 @@ All commands here should otherwise finish well under `30s`; hard cap `90s` unles
 - `CONTEXT_BOOT.md` `<= 40` lines, UTF-8 clean, no self-hash amend loops.
 - Push text via MCP `tools.github.push_files`; binary CBOR fixtures as `.cbor.b64` text, never raw binary.
 - `git fetch origin`; verify `git diff -w --ignore-cr-at-eol --stat HEAD origin/main` empty (raw diff may show CRLF/LF only); `git reset --hard origin/main`; confirm `HEAD == origin/main`, `git diff HEAD --stat` empty.
+
+## 6. Post-Self-Containment / Pre-Beta Scaling Gate
+
+Trigger this gate once `qnlangc` becomes self-contained (the Stage-1 `lexer -> parser -> emit` seed drives its own build/emit path) or when the suite is scaled toward Beta. The §4 timeouts still apply; these controls keep duplicate build/test work and thermal load from turning a valid run into `UNDECIDABLE (TIMEOUT)`:
+
+1. **Consolidate integration binaries.** Replace scattered `tests/*.rs` binaries that repeat the same helpers with one shared harness module per concern, cutting duplicate compilation and linking before every targeted gate.
+2. **Batch parity runs.** Batch Rust/Python `--eval-cbor` parity over a persistent runner/corpus instead of spawning `qnir` + `python` per test case; record the one runner's exit code and the full parity result set.
+3. **Release + opt-level for heavy simulations.** Use `--release` QnIR and optimized `[profile.test.package.*] opt-level` for Stage-1/bootstrap workloads, with explicit `--test-threads` caps for thermal stability; keep the calibrated hard abort and report elapsed seconds.
+4. **Split fast and exhaustive gates.** Run fast affected-module gates during iteration; reserve the exhaustive self-hosted bootstrap suite for seal/release milestones. Both still obey §3's Hard 2-Try STOP Gate and honest full reporting.
