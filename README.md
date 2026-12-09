@@ -12,7 +12,7 @@
 
 CDQN reconstructs computation from the ground up on that question: exact discrete rationals instead of IEEE 754 drift, no unmeasured state across abstraction boundaries, every state transition metered to thermodynamic limits, and all artifacts sealed inside a governed envelope. The full architectural thesis lives on the documentation portal — this repository hosts its sources.
 
-*Status: formal theoretical and specification phase. No pre-compiled binaries or runtimes are hosted here.*
+*Status: specification and candidate-implementation phase. The portal sources are canonical or candidate artifacts; the conformance artifacts under `src/` are implementation evidence only. QnIR and QnLang both remain `[PENDING]`, and no pre-compiled binaries or runtimes are hosted here.*
 
 ---
 
@@ -24,6 +24,7 @@ Each specification exists as a source `.md` (this repository) and a rendered `.h
 |---|---|---|
 | Documentation Portal & Roadmap | [docs/index.md](https://github.com/cdqn5249/cdqn/blob/main/docs/index.md) | [Portal](https://cdqn5249.github.io/cdqn/) |
 | SIMEMP Constraints | [docs/simemp.md](https://github.com/cdqn5249/cdqn/blob/main/docs/simemp.md) | [simemp.html](https://cdqn5249.github.io/cdqn/simemp.html) |
+| BOC Policy & Adjudication | [docs/boc.md](https://github.com/cdqn5249/cdqn/blob/main/docs/boc.md) | [boc.html](https://cdqn5249.github.io/cdqn/boc.html) |
 | Abstraction Layers | [docs/abstractionLayers.md](https://github.com/cdqn5249/cdqn/blob/main/docs/abstractionLayers.md) | [abstractionLayers.html](https://cdqn5249.github.io/cdqn/abstractionLayers.html) |
 | Qn Primitive Envelope | [docs/qnPrimitive.md](https://github.com/cdqn5249/cdqn/blob/main/docs/qnPrimitive.md) | [qnPrimitive.html](https://cdqn5249.github.io/cdqn/qnPrimitive.html) |
 | Q(0) Origin & Q(1) Calibration | [docs/q0_q1.md](https://github.com/cdqn5249/cdqn/blob/main/docs/q0_q1.md) | [q0_q1.html](https://cdqn5249.github.io/cdqn/q0_q1.html) |
@@ -38,6 +39,24 @@ Each specification exists as a source `.md` (this repository) and a rendered `.h
 | Qchem — Quang Chemistry | [docs/qchem.md](https://github.com/cdqn5249/cdqn/blob/main/docs/qchem.md) | [qchem.html](https://cdqn5249.github.io/cdqn/qchem.html) |
 | Qbio — Quang Biology | [docs/qbio.md](https://github.com/cdqn5249/cdqn/blob/main/docs/qbio.md) | [qbio.html](https://cdqn5249.github.io/cdqn/qbio.html) |
 | Chronosa Vision | [docs/chronosa.md](https://github.com/cdqn5249/cdqn/blob/main/docs/chronosa.md) | [chronosa.html](https://cdqn5249.github.io/cdqn/chronosa.html) |
+| Local Qn Node / cdqn Conduit (design paper) | [docs/cdqn.md](https://github.com/cdqn5249/cdqn/blob/main/docs/cdqn.md) | [cdqn.html](https://cdqn5249.github.io/cdqn/cdqn.html) |
+| Qcc — Quang Cryptographic Chains (design paper) | [docs/qcc.md](https://github.com/cdqn5249/cdqn/blob/main/docs/qcc.md) | [qcc.html](https://cdqn5249.github.io/cdqn/qcc.html) |
+| Qs History Library | [docs/qs_history.md](https://github.com/cdqn5249/cdqn/blob/main/docs/qs_history.md) | [qs_history.html](https://cdqn5249.github.io/cdqn/qs_history.html) |
+| Qn Structures Proposal | [docs/qstructures.md](https://github.com/cdqn5249/cdqn/blob/main/docs/qstructures.md) | [qstructures.html](https://cdqn5249.github.io/cdqn/qstructures.html) |
+| History Library | [docs/history_library.md](https://github.com/cdqn5249/cdqn/blob/main/docs/history_library.md) | [history_library.html](https://cdqn5249.github.io/cdqn/history_library.html) |
+| QnLang — Rung-0 Candidate Specification | [docs/qnlang.md](https://github.com/cdqn5249/cdqn/blob/main/docs/qnlang.md) | [qnlang.html](https://cdqn5249.github.io/cdqn/qnlang.html) |
+| QnLang Custody | [docs/qnlang_custody.md](https://github.com/cdqn5249/cdqn/blob/main/docs/qnlang_custody.md) | [qnlang_custody.html](https://cdqn5249.github.io/cdqn/qnlang_custody.html) |
+| DCC Profile Registry | [docs/dcc_profile.md](https://github.com/cdqn5249/cdqn/blob/main/docs/dcc_profile.md) | [dcc_profile.html](https://cdqn5249.github.io/cdqn/dcc_profile.html) |
+| QnIR — Program of Record | [docs/qnir.md](https://github.com/cdqn5249/cdqn/blob/main/docs/qnir.md) | [qnir.html](https://cdqn5249.github.io/cdqn/qnir.html) |
+| QnIR — Semantics | [docs/qnir_semantics.md](https://github.com/cdqn5249/cdqn/blob/main/docs/qnir_semantics.md) | [qnir_semantics.html](https://cdqn5249.github.io/cdqn/qnir_semantics.html) |
+| QnIR — Work Accounting | [docs/qnir_accounting.md](https://github.com/cdqn5249/cdqn/blob/main/docs/qnir_accounting.md) | [qnir_accounting.html](https://cdqn5249.github.io/cdqn/qnir_accounting.html) |
+| QnIR — Conformance Oracle | [docs/qnir_conformance.md](https://github.com/cdqn5249/cdqn/blob/main/docs/qnir_conformance.md) | [qnir_conformance.html](https://cdqn5249.github.io/cdqn/qnir_conformance.html) |
+| QnIR — Commitments | [docs/qnir_commitments.md](https://github.com/cdqn5249/cdqn/blob/main/docs/qnir_commitments.md) | [qnir_commitments.html](https://cdqn5249.github.io/cdqn/qnir_commitments.html) |
+| QnIR — Containers | [docs/qnir_containers.md](https://github.com/cdqn5249/cdqn/blob/main/docs/qnir_containers.md) | [qnir_containers.html](https://cdqn5249.github.io/cdqn/qnir_containers.html) |
+| QnIR — Calls | [docs/qnir_calls.md](https://github.com/cdqn5249/cdqn/blob/main/docs/qnir_calls.md) | [qnir_calls.html](https://cdqn5249.github.io/cdqn/qnir_calls.html) |
+| QnIR — Bootstrap | [docs/qnir_bootstrap.md](https://github.com/cdqn5249/cdqn/blob/main/docs/qnir_bootstrap.md) | [qnir_bootstrap.html](https://cdqn5249.github.io/cdqn/qnir_bootstrap.html) |
+| QnIR — Golden Corpus | [docs/qnir_goldens.md](https://github.com/cdqn5249/cdqn/blob/main/docs/qnir_goldens.md) | [qnir_goldens.html](https://cdqn5249.github.io/cdqn/qnir_goldens.html) |
+| QnLang Toolchain | [docs/qnlang_toolchain.md](https://github.com/cdqn5249/cdqn/blob/main/docs/qnlang_toolchain.md) | [qnlang_toolchain.html](https://cdqn5249.github.io/cdqn/qnlang_toolchain.html) |
 | Reflection — H10 & Finite Computation | [docs/reflections/h10_finite_computation.md](https://github.com/cdqn5249/cdqn/blob/main/docs/reflections/h10_finite_computation.md) | [h10_finite_computation.html](https://cdqn5249.github.io/cdqn/reflections/h10_finite_computation.html) |
 | Unified Glossary | [docs/glossary.md](https://github.com/cdqn5249/cdqn/blob/main/docs/glossary.md) | [glossary.html](https://cdqn5249.github.io/cdqn/glossary.html) |
 
@@ -47,23 +66,28 @@ Each specification exists as a source `.md` (this repository) and a rendered `.h
 
 ```
 cdqn/
-├── docs/       # Architectural specifications, documentation portal, and essays
-├── src/        # QnIR conformance artifacts (Rust reference interpreter, Python second implementation)
-├── LICENSE.md  # Scaling Source License (SSL) 1.0 terms
-└── README.md   # Project inquiry and entry points
+├── docs/                  # Portal sources, specifications, design papers, and receipts (docs/logs/)
+├── src/
+│   ├── qnir/              # QnIR assembler / validator / reference interpreter (Rust)
+│   ├── qnir-py/           # QnIR second implementation (Python)
+│   ├── qnlangc/           # Stage-0 QnLang compiler (Checker -> Exposer -> Compiler)
+│   └── qnlangc-stage1/    # Stage-1 lexer -> parser -> emit seed (QnLang sources)
+├── LICENSE.md             # Scaling Source License (SSL) 1.0 terms
+└── README.md              # Project inquiry and entry points
 ```
 
 ---
 
 ## Implementation Progress (Milestone 2 substrate)
 
-The following is **implementation evidence only**; it does not promote either specification to canon. `QnIR` and `QnLang` both remain `[PENDING]`.
+The following is **implementation evidence only**; it does not promote either specification to canon. `QnIR` and `QnLang` both remain `[PENDING]` in the portal milestone diagram. No roadmap claim is made here, and `ImplicitDeps = 0` remains a gating discipline of `docs/simemp.md` §1 rather than a measured result of this README.
 
-- **QnIR v0.3 Step 6.1** — Containers, `qir-enc-3` / `qir-prof-ext-containers-1`, fixture `C`: implemented and differentially verified in Rust and Python.
-- **QnIR v0.3 Step 6.2** — Calls, `qir-enc-4` / `qir-prof-ext-calls-1`, fixture `K`: implemented and differentially verified in Rust and Python.
-- **QnIR v0.3 Step 6.3a** — Bootstrap primitives (`BAND`, `BOR`, `BXOR`, `BSHL`, `BSHR`, `Q_HASH`), Tarjan SCC-additive `bhat`, and `qir-enc-5` / `qir-prof-ext-bootstrap-1`, fixture `B`: implemented and differentially verified across Rust (`23/23` tests) and the Python reference implementation.
-- **QnIR v0.3 Step 6.3b** — `OP_SATURATE` / fixed-width saturating arithmetic are retained provisionally as a Layer-3 `Q(rsi)` compile-time transform under `docs/boc.md` §2.3 / Axiom 13; `qir-enc-5` remains the safe fallback, with `P_gap = UNRESOLVED` until multi-host evidence exists.
-- **QnLang Rung-0 Milestone 2** — Stage 0 completed: `src/qnlangc/` Rust seed with the explicit three-part `Checker` → `Exposer` → `Compiler` pipeline, 14 semantic gates, `R12'` dual-channel diagnostics, `--target qir-enc-4|qir-enc-5`, and `qir-enc-5` lowering over `.qnl` source files. `27/27` compiler tests pass; all nine emitted programs are byte-identical across both QnIR artifacts under `--eval-cbor`.
+- **QnIR conformance substrate (`src/qnir/`)** — `55/55` Rust tests pass at the verified baseline, including T115 `BR`/`JMP` block-entry edge-argument binding and T118 multi-block key-9 callee decoding. The Rust reference and `src/qnir-py/qnir_ref.py` both replay the full **84/84** committed golden corpus with unchanged evidence digest `E = 5a438424…15da` and run trace root `369ada2b…5866`; fixtures `K` (`e83189cb00a56497`), `C` (`2c96b152f38a7d44`), `B` (`b6e8626488aa936a`), `F27`, and `F6` reproduce in both artifacts.
+- **QnIR v0.3 Step 6.1–6.3a** — Containers (`qir-enc-3`), calls (`qir-enc-4`), and bootstrap primitives (`qir-enc-5`: `BAND`/`BOR`/`BXOR`/`BSHL`/`BSHR`/`Q_HASH`, SCC-additive `B_hat`) are implemented and differentially verified in Rust and Python.
+- **QnIR v0.3 Step 6.3b** — `OP_SATURATE` / fixed-width saturating arithmetic remain provisional as a Layer-3 `Q(rsi)` compile-time transform under `docs/boc.md` §2.3 / Axiom 13; `qir-enc-5` remains the safe fallback, with `P_gap = UNRESOLVED` until multi-host evidence exists.
+- **QnLang Rung-0 Stage 0 (`src/qnlangc/`)** — `118/118` compiler tests pass at the verified baseline. The Rust seed implements the three-part `Checker` → `Exposer` → `Compiler` pipeline, 14 semantic gates, `R12'` dual-channel diagnostics, `--target qir-enc-4|qir-enc-5`, contract-bound propagation, target-aware Gate 14, and T117 multi-block CFG lowering with lazy `Q(match)` `BR`/`JMP` dispatch; emitted programs are checked across both QnIR artifacts under `--eval-cbor`.
+- **QnLang Stage 1 (`src/qnlangc-stage1/`)** — the `lexer -> parser -> emit` QnLang source seed is present with digest-pinned `types.qnl`, `cbor.qnl`, `driver_test.qnl`, `lexer.qnl`, `parser.qnl`, and `emit.qnl`.
+- **Open Alpha gaps** — `Q(loop)`/`Q(fold)` multi-block `BR`/`JMP` lowering; Stage-1 generalization (multi-digit, negation, arithmetic envelopes); `OP_CALL` containers; formal soundness of the SCC-additive surrogate and irreducible multi-entry SCC gating; full frame-live-value `f_max` enforcement. The `cdqn` node contract (`Q4`) remains `QUEUED`; `Chronosa` and `QnKernel` are deferred post-Alpha.
 
 ### Attribution
 
