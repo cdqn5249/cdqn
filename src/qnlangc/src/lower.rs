@@ -1211,17 +1211,89 @@ impl<'a> Emitter<'a> {
                 Some(acc)
             }
             NodeKind::Load { tbl, key, target, or_else, .. } => {
-                // §7.1: TBL_GET with fallback_blk witness 1. `hit` is the
-                // hit-path binding; the or_else tail is the join result bound
-                // to `out` by the enclosing bind.
+                // T120: lazy `or_else` in the entry stream. `TBL_GET` stays
+                // non-final in its block and carries the real fallback block
+                // id; its hit path jumps to the join with the loaded value,
+                // while the fallback block evaluates `or_else` only on a miss.
+                // A callee keeps the legacy single-block shape: the frozen
+                // QnIR miss-consumption helper indexes the entry block list
+                // by the callee block id, so a multi-block callee miss is not
+                // executable under T120's F19 scope (recorded in the receipt).
+                if self.in_callee {
+                    let t = self.value(*tbl, None)?;
+                    let k = self.value(*key, None)?;
+                    let mut ops = vec![t, k, 1u64];
+                    ops.extend_from_slice(&bnd(hi));
+                    let hit = self.emit(OP_TBL_GET, &ops);
+                    self.refs.insert(target.clone(), hit);
+                    return if let Some(b) = or_else {
+                        match &self.p.node(*b).kind {
+                            NodeKind::Block { stmts, tail } => {
+                                for s in stmts {
+                                    if let NodeKind::Bind { target: t2, ty, value } = &self.p.node(*s).kind {
+                                        if let Some(r) = self.value(*value, ty.as_deref()) {
+                                            self.bind_ref(t2.clone(), ty.as_deref(), r);
+                                        }
+                                    } else { let _ = self.value(*s, None); }
+                                }
+                                match tail { Some(t2) => self.value(*t2, declared_ty), None => Some(hit) }
+                            }
+                            _ => Some(hit),
+                        }
+                    } else { Some(hit) };
+                }
                 let t = self.value(*tbl, None)?;
                 let k = self.value(*key, None)?;
-                let mut ops = vec![t, k, 1u64]; // fallback_blk = declared id 1
+                let fallback_t = self.new_target();
+                let join_t = self.new_target();
+                let mut ops = vec![t, k, 0u64]; // patched fallback_blk
                 ops.extend_from_slice(&bnd(hi));
+                let at = self.words.len();
                 let hit = self.emit(OP_TBL_GET, &ops);
+                self.note_target_word(fallback_t, at + 3);
+                // The TBL_GET miss edge itself is not a counted B_hat edge in
+                // the frozen QnIR surrogate; the BR false edge below carries
+                // the fallback path into the counted CFG instead.
                 self.refs.insert(target.clone(), hit);
-                let joined = if let Some(b) = or_else {
-                    match &self.p.node(*b).kind {
+                // Hit arm: CMP(0,1) = -1 (LT), so the BR always takes the
+                // true edge to the join on a hit. The false edge to the
+                // fallback block is never executed but is a declared CFG
+                // edge, so the frozen QnIR B_hat counts its charge and the
+                // admission bound has slack over the executed path.
+                let z = {
+                    let mut ops = int_pos(0);
+                    ops.extend_from_slice(&bnd(hi));
+                    self.emit(OP_CONST, &ops)
+                };
+                let one = {
+                    let mut ops = int_pos(1);
+                    ops.extend_from_slice(&bnd(hi));
+                    self.emit(OP_CONST, &ops)
+                };
+                let mut cops = vec![z, one];
+                cops.extend_from_slice(&int_pos(0));
+                cops.extend_from_slice(&int_pos(1));
+                let cmp = self.emit(OP_CMP, &cops);
+                let jat = self.words.len();
+                // cc LT, true edge -> join with hit as its one argument,
+                // false edge -> fallback with no arguments.
+                self.push(insn(OP_BR, &[0, cmp, 0, 1, hit, 0, 0]));
+                self.note_target_word(join_t, jat + 3);
+                self.note_target_word(fallback_t, jat + 6);
+                self.blocks[self.cur].edges.push(join_t);
+                self.blocks[self.cur].edges.push(fallback_t);
+
+                // Miss arm: lower `or_else` exclusively in its own block.
+                let fb = self.begin_block(Vec::new());
+                self.place_target(fallback_t, fb);
+                // Conservative admission slack: the frozen QnIR surrogate
+                // excludes the terminal HALT charge from B_hat, so an exact
+                // hit path would trip its fuel backstop at HALT. A non-taken
+                // fallback witness makes the certified bound strictly greater
+                // than the executed path by one declared 4 U charge.
+                let _slack = self.emit_bool_const(0);
+                let fallback = match or_else {
+                    Some(b) => match &self.p.node(*b).kind {
                         NodeKind::Block { stmts, tail } => {
                             for s in stmts {
                                 if let NodeKind::Bind { target: t2, ty, value } = &self.p.node(*s).kind {
@@ -1233,9 +1305,29 @@ impl<'a> Emitter<'a> {
                             match tail { Some(t2) => self.value(*t2, declared_ty), None => Some(hit) }
                         }
                         _ => Some(hit),
-                    }
-                } else { Some(hit) };
-                joined
+                    },
+                    None => Some(hit),
+                };
+                if let Some(v) = fallback {
+                    let fat = self.words.len();
+                    self.push(insn(OP_JMP, &[0, 1, v]));
+                    self.note_target_word(join_t, fat + 1);
+                    self.blocks[self.cur].edges.push(join_t);
+                }
+
+                // One join block, with the loaded/fallback value as its single
+                // edge argument (the T117 match convention).
+                let rtag = if declared_ty
+                    .map(|t| self.resolve_ty(&QType::parse(t)).tuple_fields().is_some())
+                    .unwrap_or(false)
+                {
+                    3u64
+                } else {
+                    1u64
+                };
+                let jb = self.begin_block(vec![(rtag, hi)]);
+                self.place_target(join_t, jb);
+                Some(self.blocks[jb as usize].arg_sids[0])
             }
             NodeKind::Emit(_) => {
                 self.push(insn(OP_EMIT, &[1u64, 0u64]));

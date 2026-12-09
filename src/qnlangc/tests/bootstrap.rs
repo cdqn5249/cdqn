@@ -473,6 +473,33 @@ fn qmatch_lazy_arms_heterogeneous_variant_rust_python_parity() {
     }
 }
 
+// T120: `Q(load)`'s `or_else` must be lazy. A table is stored with key 1 ->
+// value 7, so a hit must return 7 (not the fallback 99) while a missing key
+// must return 99. Under the old eager/inline lowering the hit case also
+// executed the fallback and returned 99, so this is falsifiable. The test is
+// an entry-stream program: callee `Q(load)` stays single-block under T120's
+// F19 scope (see the receipt for the frozen-QnIR limitation).
+#[test]
+fn qload_or_else_is_lazy_rust_python_parity() {
+    let ground = "Q(dcc) d;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\nQ(type) T : Qm[-255..255];\nQ(anchor) z : Q(0) : T;\nQ(metric) m : eta(1,1,1);\n";
+    let mk = |tbl: &str, tbl1: &str, key: u64, out: &str| format!(
+        "Q(tbl_new)<T, T, cap(2)> -> {tbl} : Q(table)<T, T, cap(2)>;\nQ(store)({tbl}, (Q(1), Q(7))) -> {tbl1} : Q(table)<T, T, cap(2)>;\nQ(load)({tbl1}, Q({key})) @[trip(1)] -> {out}_hit or_else {{ -> Q(99) }} -> {out} : T;\nQ(drop)({tbl1});\n"
+    );
+    let src = format!(
+        "{ground}{}{}hitval + missval -> total : T;\nemit receipt;\n",
+        mk("tblA", "tblA1", 1, "hitval"),
+        mk("tblB", "tblB1", 2, "missval")
+    );
+    for target in ["qir-enc-4", "qir-enc-5"] {
+        let r = lower_src(&src, target);
+        assert!(r.ok, "lazy Q(load) lowering: {:?}", r.diagnostics.iter().map(|d| &d.code).collect::<Vec<_>>());
+        assert!(r.blocks > 1, "entry Q(load) must be multi-block: blocks={}", r.blocks);
+        // 7 (hit) + 99 (miss) = 106; eager or_else would yield 99 + 99.
+        let (_p1, got) = eval_scalar(&src, target, "qload_lazy");
+        assert_eq!(got, 106, "hit must not execute or_else ({target})");
+    }
+}
+
 #[test]
 fn qmatch_nested_and_inside_callee_rust_python_parity() {
     let targets = ["qir-enc-4", "qir-enc-5"];
