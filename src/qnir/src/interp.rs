@@ -1330,10 +1330,19 @@ impl<'a> Machine<'a> {
 
     /// Consumes the pending CLOAD-miss token when its fallback block
     /// completes (§2.5); the consuming transition's events carry the trace.
-    fn consume_pending_miss(&mut self, blk: usize, idx: usize, events: &mut Vec<(u64, [u64; 5])>) {
+    fn consume_pending_miss(&mut self, prog: usize, blk: usize, idx: usize, events: &mut Vec<(u64, [u64; 5])>) {
         let pm = self.pending_miss.clone();
         if let Some((tok, fb)) = pm {
-            if fb as usize == blk && idx == self.blocks[blk].insns.len() - 1 {
+            // T121: resolve the fallback block's length from the active
+            // frame, matching the Python run loop (`blocks` selected at
+            // qnir_ref.py:1391–1394). The entry block list has a different
+            // length inside a callee and must not be indexed by a callee id.
+            let len = if prog == 0 {
+                self.blocks[blk].insns.len()
+            } else {
+                self.callee_blocks[prog - 1][blk].insns.len()
+            };
+            if fb as usize == blk && idx == len - 1 {
                 let id = full_id(&tok);
                 if let Some(pt) = self.pool.iter_mut().find(|p| full_id(p) == id) {
                     pt.state = STATE_CONSUMED;
@@ -1457,7 +1466,7 @@ impl<'a> Machine<'a> {
             self.clock += 1; // one tick per transition (§2.2)
             if matches!(transfer, Transfer::Halt) {
                 // fallback-block completion consumption precedes terminalization
-                self.consume_pending_miss(blk, idx, &mut events);
+                self.consume_pending_miss(prog, blk, idx, &mut events);
                 let outcome = self.terminalize(&mut events);
                 self.halt = (1, outcome);
                 let refund = self.outstanding_escrow();
@@ -1497,7 +1506,7 @@ impl<'a> Machine<'a> {
                 return Ok(self.pack(outcome));
             }
             // successful completion of the fallback block (its terminator fired)
-            self.consume_pending_miss(blk, idx, &mut events);
+            self.consume_pending_miss(prog, blk, idx, &mut events);
             let post = self.state_root(pc);
             let rids = std::mem::take(&mut self.step_receipt_ids);
             self.records.push(Rec {

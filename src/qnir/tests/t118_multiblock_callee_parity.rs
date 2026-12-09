@@ -65,6 +65,25 @@ fn val(n: i128) -> Vec<u64> {
     if n == 0 { return vec![1, 0]; }
     if n > 0 { vec![1, 1, n as u64] } else { vec![2, 1, (-n) as u64] }
 }
+fn bnd(n: u64) -> Vec<u64> {
+    let mut out = vec![1];
+    out.extend(val(n as i128));
+    out
+}
+fn tbl_new(cap: u64, elem: u64) -> Vec<u64> {
+    let mut out = vec![23];
+    out.extend(bnd(cap));
+    out.extend(bnd(elem));
+    out
+}
+fn tbl_set(tbl: u64, key: u64, val: u64) -> Vec<u64> {
+    vec![27, tbl, key, val]
+}
+fn tbl_get(tbl: u64, key: u64, fallback: u64) -> Vec<u64> {
+    let mut out = vec![25, tbl, key, fallback];
+    out.extend(bnd(255));
+    out
+}
 fn blk(id: u64, arg_bnds: &[(u64, u64)], insns: &[Vec<u64>]) -> Vec<u64> {
     let mut out = vec![id, arg_bnds.len() as u64];
     for (rtag, bound) in arg_bnds {
@@ -229,6 +248,63 @@ fn multiblock_callee_executes_with_edge_arguments() {
     // Both branches really ran through different callee blocks.
     let p1 = |s: &str| s.lines().find(|l| l.starts_with("final P1")).unwrap_or("").to_string();
     assert_ne!(p1(&r5), p1(&r0));
+}
+
+/// A callee whose block count (3) and block-0 length (7) both differ from
+/// the entry stream's (1 block), with a TBL_GET miss into fallback block 1.
+fn callee_tbl_get(key: u64) -> Vec<u8> {
+    let callee = vec![
+        blk(
+            0,
+            &[(1, 255)],
+            &[
+                tbl_new(2, 255),       // sid 1
+                konst(1),              // sid 2 (stored key)
+                konst(7),              // sid 3 (stored value)
+                tbl_set(1, 2, 3),      // sid 4 (table root)
+                konst(key),            // sid 5 (lookup key)
+                tbl_get(4, 5, 1),      // sid 6, fallback block 1
+                konst(0),              // sid 7
+                cmp(7, 2),             // sid 8 = CMP(0, 1) = -1 (LT)
+                // hit path -> join with loaded value; false edge -> an
+                // unreachable slack block counted by B_hat
+                br(0, 8, 2, &[6], 3, &[]),
+            ],
+        ),
+        blk(1, &[], &[
+            konst(99),                 // sid 9
+            jmp(2, &[9]),              // fallback -> join block 2
+        ]),
+        blk(2, &[(1, 255)], &[ret(&[10])]), // join block argument sid 10
+        blk(3, &[], &[
+            konst(55),                 // sid 11 (unreachable slack)
+            jmp(2, &[11]),
+        ]),
+    ];
+    let entry = vec![blk(
+        0,
+        &[],
+        &[konst(0), call(0, &[1]), add(2, 2), vec![16]],
+    )];
+    envelope(&entry, &[callee])
+}
+
+#[test]
+fn multiblock_callee_tbl_get_miss_consumes_in_active_frame() {
+    // The old Rust helper indexed self.blocks[1] (entry has only one block)
+    // and could not consume a callee miss token.
+    let (r, _p) = both("callee_tbl_miss", &callee_tbl_get(2));
+    assert!(r.contains("outcome: SUCCESS"), "{r}");
+    assert_eq!(last_scalar(&r), Some(198), "fallback 99 doubled by caller");
+    assert!(r.contains("events=[(2,"), "miss token must be consumed at fallback completion: {r}");
+}
+
+#[test]
+fn multiblock_callee_tbl_get_hit_does_not_emit_consume() {
+    let (r, _p) = both("callee_tbl_hit", &callee_tbl_get(1));
+    assert!(r.contains("outcome: SUCCESS"), "{r}");
+    assert_eq!(last_scalar(&r), Some(14), "hit value 7 doubled by caller");
+    assert!(!r.contains("events=[(2,"), "a hit must not consume a miss token: {r}");
 }
 
 #[test]
