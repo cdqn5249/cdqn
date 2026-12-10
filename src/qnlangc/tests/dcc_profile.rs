@@ -680,3 +680,134 @@ fn dcc_work_budget_is_optional_and_attenuates_by_min() {
     assert_eq!(dcc::attenuate(&b, &a).work_budget, Some(5000));
     assert_eq!(dcc::attenuate(&a, &c).work_budget, Some(1024));
 }
+
+// T138: `dcc_loop_1` / `qir-prof-loop-1` (trip_ceiling = 8, draft.4).
+#[test]
+fn loop_profile_emits_loop1_and_executes_parity() {
+    let src = format!("{}Q(1) -> a : T;\na + Q(1) -> c : T;\n", ground("dcc_loop_1"));
+    for target in ["qir-enc-5", "qir-enc-4"] {
+        let r = lower_ok(&src, target);
+        let text = String::from_utf8_lossy(r.cbor.as_ref().unwrap());
+        assert!(text.contains("qir-prof-loop-1"), "key 3 must be qir-prof-loop-1 under {target}");
+        assert_exec_parity(&src, target, "loop1_ok");
+    }
+    // The profile record itself: baseline ceilings, trip 8.
+    let p = dcc::for_ident("dcc_loop_1").expect("dcc_loop_1 registered");
+    assert_eq!(p.trip_ceiling, 8);
+    assert_eq!(p.enc_max, 5);
+    assert!(p.may_emit);
+    assert_eq!(p.s_max, 4096);
+    assert_eq!(p.c_max, 8);
+    assert_eq!(p.f_max, 64);
+}
+
+#[test]
+fn canonical_ident_discriminates_trip_ceiling() {
+    let mut t8 = dcc::DccProfile::baseline();
+    t8.trip_ceiling = 8;
+    assert_eq!(dcc::canonical_ident(&t8), Some("dcc_loop_1"), "trip=8 at baseline ceilings is loop-1, never d");
+    assert_eq!(dcc::canonical_ident(&dcc::DccProfile::baseline()), Some("d"));
+    assert_eq!(dcc::canonical_ident(&dcc::DccProfile::loop_1()), Some("dcc_loop_1"));
+    assert_eq!(dcc::qnir_name(&t8, true), Some("qir-prof-loop-1"));
+    assert_eq!(dcc::qnir_name(&t8, false), Some("qir-prof-loop-1"));
+    // A tight tuple with trip=8 has no registered member: fail closed.
+    let mut tight8 = dcc::DccProfile::pure();
+    tight8.trip_ceiling = 8;
+    assert_eq!(dcc::canonical_ident(&tight8), None);
+    assert_eq!(dcc::qnir_name(&tight8, true), None);
+}
+
+#[test]
+fn loop_meet_closure_table() {
+    let (b, l, p, s, ps) = (
+        dcc::DccProfile::baseline(),
+        dcc::DccProfile::loop_1(),
+        dcc::DccProfile::pure(),
+        dcc::DccProfile::strict(),
+        dcc::DccProfile::pure_strict(),
+    );
+    let cases: [(&str, &dcc::DccProfile, &dcc::DccProfile, &str, u32); 6] = [
+        ("loop+baseline", &l, &b, "d", 1),
+        ("baseline+loop", &b, &l, "d", 1),
+        ("loop+loop", &l, &l, "dcc_loop_1", 8),
+        ("loop+pure", &l, &p, "dcc_pure_1", 1),
+        ("loop+strict", &l, &s, "dcc_strict_1", 1),
+        ("loop+pure-strict", &l, &ps, "dcc_pure_strict_1", 1),
+    ];
+    for (label, x, y, want, want_trip) in &cases {
+        let m = dcc::meet(x, y);
+        assert_eq!(dcc::canonical_ident(&m), Some(*want), "{label} meet ident");
+        assert_eq!(m.trip_ceiling, *want_trip, "{label} meet trip");
+    }
+}
+
+#[test]
+fn loop_attenuation_closure_table() {
+    let (b, l, p, s, ps) = (
+        dcc::DccProfile::baseline(),
+        dcc::DccProfile::loop_1(),
+        dcc::DccProfile::pure(),
+        dcc::DccProfile::strict(),
+        dcc::DccProfile::pure_strict(),
+    );
+    // (root, library, expected canonical ident) — draft.4 §4.
+    let cases: [(&str, &dcc::DccProfile, &dcc::DccProfile, Option<&str>); 9] = [
+        ("loop+pure-lib", &l, &p, None),
+        ("loop+strict-lib", &l, &s, Some("dcc_strict_1")),
+        ("loop+ps-lib", &l, &ps, Some("dcc_strict_1")),
+        ("loop+base-lib", &l, &b, Some("d")),
+        ("loop+loop-lib", &l, &l, Some("dcc_loop_1")),
+        ("base+loop-lib", &b, &l, Some("d")),
+        ("pure+loop-lib", &p, &l, Some("dcc_pure_1")),
+        ("strict+loop-lib", &s, &l, Some("dcc_strict_1")),
+        ("ps+loop-lib", &ps, &l, Some("dcc_pure_strict_1")),
+    ];
+    for (label, root, lib, want) in &cases {
+        let eff = dcc::attenuate(root, lib);
+        assert_eq!(dcc::canonical_ident(&eff), *want, "{label} attenuation ident");
+    }
+}
+
+#[test]
+fn loop_root_importing_pure_lib_fails_closed_no_envelope() {
+    let base = std::env::temp_dir().join(format!("qnlangc-t138-loopfail-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).unwrap();
+
+    // Modules-level: loop-1 root importing a pure-1 library is unclosed.
+    let dir = base.join("mod");
+    match use_case(&dir, "dcc_loop_1", "dcc_pure_1", LEAF, "lib::leaf(Q(1)) -> r : u64;\n") {
+        Ok(_) => panic!("dcc_loop_1 ◁ dcc_pure_1 must fail closed"),
+        Err(e) => assert_eq!(e.code, "E_GROUNDING_VIOLATION", "unclosed attenuation: {:?}", e),
+    }
+
+    // CLI-level: --emit-qir rejects and writes no envelope.
+    let dir = base.join("cli");
+    std::fs::create_dir_all(&dir).unwrap();
+    let lib_src = format!(
+        "Q(dcc) dcc_pure_1;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\n{}\n",
+        LEAF
+    );
+    let (root, _src) = write_root(&dir, &lib_src, &mini_headers("dcc_loop_1"), "lib::leaf(Q(1)) -> r : u64;\n");
+    let exe = PathBuf::from(env!("CARGO_BIN_EXE_qnlangc"));
+    let cbor = dir.join("p.cbor");
+    let out = Command::new(&exe)
+        .arg("--emit-qir")
+        .arg(&root)
+        .arg("--target")
+        .arg("qir-enc-5")
+        .arg("-o")
+        .arg(&cbor)
+        .output()
+        .unwrap();
+    assert!(!out.status.success(), "CLI must reject loop-1 ◁ pure-1");
+    assert!(!cbor.exists(), "no envelope may be written for an unclosed attenuation");
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(text.contains("E_GROUNDING_VIOLATION"), "CLI output: {text}");
+
+    let _ = std::fs::remove_dir_all(&base);
+}

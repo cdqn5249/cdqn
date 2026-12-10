@@ -2,10 +2,10 @@
 //!
 //! Two operations are deliberately kept distinct (candidate spec
 //! `docs/dcc_profile.md` §3-§4):
-//! - the **symmetric lattice meet** `⊓` over the closed four-state registry
-//!   `{baseline, pure-1, strict-1, pure-strict-1}` (`pure ⊓ strict =
-//!   pure-strict`), whose `may_emit` combines as `∧`; this is the closure
-//!   `canonical_ident` describes; and
+//! - the **symmetric lattice meet** `⊓` over the closed five-state registry
+//!   `{baseline, loop-1 (T138), pure-1, strict-1, pure-strict-1}`
+//!   (`pure ⊓ strict = pure-strict`), whose `may_emit` combines as `∧`;
+//!   this is the closure `canonical_ident` describes; and
 //! - the **asymmetric import attenuation** `P_eff = P_root ◁ P_lib`
 //!   implemented by [`attenuate`], where `may_emit` is inherited from the
 //!   importing root (an import never disables the root's emission) while
@@ -25,6 +25,9 @@ pub const BASE_S_MAX: u64 = 4096;
 pub const BASE_TRIP_CEILING: u32 = 1;
 pub const BASE_C_MAX: u64 = 8;
 pub const BASE_F_MAX: u64 = 64;
+/// T138: the draft.4 additive loop profile's trip ceiling
+/// (`docs/dcc_profile.md` §3, `qir-prof-loop-1`).
+pub const LOOP_TRIP_CEILING: u32 = 8;
 
 /// One resolved DCC profile record (the subset of `docs/dcc_profile.md` §2
 /// relevant to QnLang lowering).
@@ -100,6 +103,21 @@ impl DccProfile {
         }
     }
 
+    /// T138: `qir-prof-loop-1` (draft.4): the baseline tuple with
+    /// `trip_ceiling = 8`, enabling bounded multi-iteration loops.
+    pub fn loop_1() -> Self {
+        DccProfile {
+            ident: "dcc_loop_1".to_string(),
+            enc_max: 5,
+            may_emit: true,
+            s_max: BASE_S_MAX,
+            trip_ceiling: LOOP_TRIP_CEILING,
+            c_max: BASE_C_MAX,
+            f_max: BASE_F_MAX,
+            work_budget: None,
+        }
+    }
+
     /// `qir-prof-pure-strict-1`: the meet of `pure-1` and `strict-1`.
     pub fn pure_strict() -> Self {
         DccProfile {
@@ -136,6 +154,7 @@ pub fn for_ident(id: &str) -> Option<DccProfile> {
         "dcc_pure_1" => Some(DccProfile::pure()),
         "dcc_strict_1" => Some(DccProfile::strict()),
         "dcc_pure_strict_1" => Some(DccProfile::pure_strict()),
+        "dcc_loop_1" => Some(DccProfile::loop_1()),
         _ => None,
     }
 }
@@ -166,6 +185,30 @@ pub fn set_profile(p: &mut Program, ident: &str) -> bool {
     false
 }
 
+/// T138: the symmetric same-scope meet `⊓` (§4 fieldwise rules):
+/// `may_emit` combines as `∧` (unlike [`attenuate`]), every ceiling and
+/// `enc_max` take the minimum, `gateway` is not part of the QnLang-side
+/// record (both operands carry the declared 20 U). The five-state set
+/// `{baseline, loop-1, pure-1, strict-1, pure-strict-1}` is closed under it
+/// (`loop-1 ⊓ baseline = baseline` via `trip_ceiling = min(8, 1) = 1`).
+pub fn meet(a: &DccProfile, b: &DccProfile) -> DccProfile {
+    DccProfile {
+        ident: a.ident.clone(),
+        enc_max: a.enc_max.min(b.enc_max),
+        may_emit: a.may_emit && b.may_emit,
+        s_max: a.s_max.min(b.s_max),
+        trip_ceiling: a.trip_ceiling.min(b.trip_ceiling),
+        c_max: a.c_max.min(b.c_max),
+        f_max: a.f_max.min(b.f_max),
+        work_budget: match (a.work_budget, b.work_budget) {
+            (Some(x), Some(y)) => Some(x.min(y)),
+            (Some(x), None) => Some(x),
+            (None, Some(y)) => Some(y),
+            (None, None) => None,
+        },
+    }
+}
+
 /// Asymmetric module-import attenuation `P_eff = P_root ◁ P_lib` (T107).
 ///
 /// This is **not** the symmetric lattice meet `⊓`: `may_emit` is inherited
@@ -194,19 +237,32 @@ pub fn attenuate(inner: &DccProfile, ctx: &DccProfile) -> DccProfile {
     }
 }
 
-/// The canonical `Q(dcc)` identifier of an effective profile, over the four
-/// closed lattice states (T96). `None` means the meet produced a combination
-/// outside the closed set: the caller MUST fail closed (Gate 10
-/// `E_GROUNDING_VIOLATION`), never escalate to the baseline `d`.
+/// The canonical `Q(dcc)` identifier of an effective profile, over the
+/// closed lattice states (T96; T138 adds `loop-1`). `None` means the meet
+/// produced a combination outside the closed set: the caller MUST fail
+/// closed (Gate 10 `E_GROUNDING_VIOLATION`), never escalate to the
+/// baseline `d`. T138: `trip_ceiling` discriminates ahead of the baseline
+/// branch — a `trip_ceiling = 8` baseline tuple resolves to `dcc_loop_1`,
+/// never `d`, and tight/baseline branches require `trip_ceiling == 1`.
 pub fn canonical_ident(p: &DccProfile) -> Option<&'static str> {
     let tight = p.s_max <= 1024 && p.c_max <= 4 && p.f_max <= 32;
-    if tight && !p.may_emit && p.enc_max == 4 {
+    let trip1 = p.trip_ceiling == BASE_TRIP_CEILING;
+    if p.trip_ceiling == LOOP_TRIP_CEILING
+        && p.may_emit
+        && p.enc_max >= 5
+        && p.s_max == BASE_S_MAX
+        && p.c_max == BASE_C_MAX
+        && p.f_max == BASE_F_MAX
+    {
+        Some("dcc_loop_1")
+    } else if tight && trip1 && !p.may_emit && p.enc_max == 4 {
         Some("dcc_pure_strict_1")
-    } else if tight && !p.may_emit && p.enc_max >= 5 {
+    } else if tight && trip1 && !p.may_emit && p.enc_max >= 5 {
         Some("dcc_pure_1")
-    } else if tight && p.may_emit && p.enc_max == 4 {
+    } else if tight && trip1 && p.may_emit && p.enc_max == 4 {
         Some("dcc_strict_1")
-    } else if p.may_emit
+    } else if trip1
+        && p.may_emit
         && p.enc_max >= 5
         && p.s_max == BASE_S_MAX
         && p.c_max == BASE_C_MAX
@@ -225,6 +281,9 @@ pub fn qnir_name(p: &DccProfile, bootstrap: bool) -> Option<&'static str> {
         "dcc_pure_strict_1" => Some("qir-prof-pure-strict-1"),
         "dcc_pure_1" => Some("qir-prof-pure-1"),
         "dcc_strict_1" => Some("qir-prof-strict-1"),
+        // T138: the loop profile emits its own name under either target
+        // (enc_max=5 admits both; the envelope profile is not target-shaped).
+        "dcc_loop_1" => Some("qir-prof-loop-1"),
         _ => Some(if bootstrap {
             "qir-prof-ext-bootstrap-1"
         } else {
