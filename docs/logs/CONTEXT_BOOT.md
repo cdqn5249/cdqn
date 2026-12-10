@@ -3,7 +3,7 @@
 Truth-source-first. Verify `git rev-parse HEAD`, `git status -s`, recompute `sha-256`, re-read source & logs before claiming. Receipt log per task. F19.
 
 ## Current
-Verified baseline `c96661456bea0b65d5944cbecfb4642fa29f8fc8` (`main == origin/main`, clean) = T131 sealed; T132 (affine `consumed` scope isolation) applied but uncommitted. Seals: T109 `d8f7d76`; T110 `2dfefbf`; T111 `d5d1b88`; T112 `eed3a1f`; T113 `808fd9c`; T115 `a224537`; T116 `c12b1a8`; T117 `ad1e971`; T118 `426cbdf`; T119 `59d2b9d`; T120 `0a0f97b`; T121 `de81930`; T122 `143be30`; T123 `0157749`; T124 `d7801f0`; T125 `dc54733`; T126 `a504b27`; T127 `33b70d2`; T128 `832f4e3`; T129 `60c91f6`; T130 `4dacd61`; T131 `c966614`. `src/qnir` **72/72** (T127); `src/qnir-py/qnir_ref.py` **84/84** goldens + K/C/B/F27/F6 (`E=5a438424...15da`, trace `369ada2b...5866`, K `e83189cb00a56497`, C `2c96b152f38a7d44`, B `b6e8626488aa936a`); `src/qnlangc` **124/124** (T132 full suite, ~474 s; Stage-1 parser/emit cover multi-digit `0..99`). QnIR `[PENDING]`, QnLang `[PENDING]`. Stage-1 `src/qnlangc-stage1/`. T99 `-Q(k)` reverted twice on `ARR_LEN` tag-18 liveness `EXPRESSION_TOO_COMPLEX` at `pc=(0,404)`.
+Verified baseline `9aa74f19f526e780004d59de36e2a7c2dc5616c4` (`main == origin/main`, clean) = T132 sealed; T133 (`stage1_emit` harness parallelization) applied but uncommitted. Seals: T109 `d8f7d76`; T110 `2dfefbf`; T111 `d5d1b88`; T112 `eed3a1f`; T113 `808fd9c`; T115 `a224537`; T116 `c12b1a8`; T117 `ad1e971`; T118 `426cbdf`; T119 `59d2b9d`; T120 `0a0f97b`; T121 `de81930`; T122 `143be30`; T123 `0157749`; T124 `d7801f0`; T125 `dc54733`; T126 `a504b27`; T127 `33b70d2`; T128 `832f4e3`; T129 `60c91f6`; T130 `4dacd61`; T131 `c966614`; T132 `9aa74f1`. `src/qnir` **72/72** (T127); `src/qnir-py/qnir_ref.py` **84/84** goldens + K/C/B/F27/F6 (`E=5a438424...15da`, trace `369ada2b...5866`, K `e83189cb00a56497`, C `2c96b152f38a7d44`, B `b6e8626488aa936a`); `src/qnlangc` **129/129** (T133 full suite, ~289 s; Stage-1 parser/emit cover multi-digit `0..99`). QnIR `[PENDING]`, QnLang `[PENDING]`. Stage-1 `src/qnlangc-stage1/`. T99 `-Q(k)` reverted twice on `ARR_LEN` tag-18 liveness `EXPRESSION_TOO_COMPLEX` at `pc=(0,404)`.
 - Chronosa guardrails: read `docs/chronosa.md` (v0.3.1) before any implementation task touching dispatch, bootstrap seeds, calibration, projections, or non-promotion.
 
 ## Session-Boot Protocol
@@ -23,14 +23,14 @@ Verified baseline `c96661456bea0b65d5944cbecfb4642fa29f8fc8` (`main == origin/ma
 |---|---:|---|
 | `src/qnir` | 72/72 | `CARGO_INCREMENTAL=0 cargo test --offline -q`; 84/84 corpus; K/C/B/F27/F6 PASS; T127 exact simultaneous-liveness `F_max`, T126 `F_max` peak-liveness adjudication (docs-only), T124 irreducible/multi-entry SCC gate, T123 full frame-live `f_max` parity (surrogate superseded by T127), T121 callee-frame miss parity, T118 multi-block callee decoding parity, T115 edge-arg binding parity, T111 doc alignment, T95 pure-strict, T93 registry, T90 i128, T91 typed fatal |
 | `src/qnir-py` | 84/84 | `qnir_ref.py` golden replay EXIT=0; Rust==Python parity; K/C/B/F27/F6 digests unchanged |
-| `src/qnlangc` | 124/124 | T132 gates affine `consumed` scope isolation, T129 gates scope-keyed `Facts.types`, T128 Stage-1 bounded multi-digit `0..99` (parser `09b546f1`), T120 lazy entry-stream `Q(load)` `or_else`, T117 multi-block + lazy `Q(match)` `BR`/`JMP`, T112 contract delegation + SCC-additive Gate 14, T108 zoom/metric_dot/match fold, T107 cross-module P_eff Gate 13, T106 cbor mask, T98 DCC fail-closed, T97 structural QType, T96 lattice, T94 registry, T89 Q(match) |
+| `src/qnlangc` | 129/129 | T133 stage1_emit harness parallelization, T132 gates affine `consumed` scope isolation, T129 gates scope-keyed `Facts.types`, T128 Stage-1 bounded multi-digit `0..99` (parser `09b546f1`), T120 lazy entry-stream `Q(load)` `or_else`, T117 multi-block + lazy `Q(match)` `BR`/`JMP`, T112 contract delegation + SCC-additive Gate 14, T108 zoom/metric_dot/match fold, T107 cross-module P_eff Gate 13, T106 cbor mask, T98 DCC fail-closed, T97 structural QType, T96 lattice, T94 registry, T89 Q(match) |
 
 ## Stage-1 `lexer->parser->emit` baseline (`src/qnlangc-stage1/`)
 `types.qnl` 54L `be1e5d89`, `cbor.qnl` 45L `67e02e42`, `driver_test.qnl` 17L `81838018`, `lexer.qnl` 107L `172b2f86`, `parser.qnl` 98L `09b546f1`, `emit.qnl` 252L `73c21972` (sha256[:8]).
 
 ## Latest logs
 - QnIR: `docs/logs/qnir/index.md` - `t85`, `t90`, `t91`, `t93`, `t95`, `t111`, `t115`, `t118`, `t121`, `t123`, `t124`, `t126`, `t127`, `step6-3a`.
-- QnLang: `docs/logs/qnlang/index.md` - `t86`..`t98`, `t106`, `t107`, `t108`, `t112`, `t117`, `t120`, `t125` (blocked), `t128`, `t129`, `t132`; T99 revert recorded in `docs/qnlang.md` §7.2.
+- QnLang: `docs/logs/qnlang/index.md` - `t86`..`t98`, `t106`, `t107`, `t108`, `t112`, `t117`, `t120`, `t125` (blocked), `t128`, `t129`, `t132`, `t133`; T99 revert recorded in `docs/qnlang.md` §7.2.
 - Reviews: `docs/AiReviews/AiReviewQnIRv0.6_DeepReview.md`, `AiReviewQnIRv0.7_DeepReview.md` (T105).
 
 ## Open Alpha gaps

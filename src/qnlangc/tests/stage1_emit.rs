@@ -1,7 +1,7 @@
 //! T71: Stage-1 `emit.qnl` envelope bytes, end-to-end lexer/parser/emit
 //! parity, and executable CBOR round-trip in Rust and Python.
 
-use qnlangc::{gates, lower, modules};
+use qnlangc::{ast::Program, gates, lower, modules, parser};
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -218,32 +218,22 @@ fn cbor_additional_info_mask_preserves_8_to_15() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
-/// Ask the real `qnlangc --emit-qir` for the canonical envelope bytes.
-fn reference_cbor(dir: &PathBuf, digit: &str, expected_len: usize) -> Vec<u8> {
+/// T133: canonical reference envelope bytes via in-process library lowering
+/// (no external debug `qnlangc` subprocess; identical bytes by construction
+/// of `lower_with_target`, the same entry point the CLI dispatches to).
+fn reference_cbor(digit: &str, expected_len: usize) -> Vec<u8> {
     let src = format!(
         "Q(dcc) d;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\nQ(type) T : u64;\nQ(anchor) z : Q(0) : T;\nQ({})->x:T; emit receipt;\n",
         digit
     );
-    let src_path = dir.join(format!("ref_{}.qnl", digit));
-    let cbor_path = dir.join(format!("ref_{}.cbor", digit));
-    std::fs::write(&src_path, &src).unwrap();
-    let exe = PathBuf::from(ROOT).join("target/debug/qnlangc.exe");
-    let exe = if exe.exists() {
-        exe
-    } else {
-        PathBuf::from(ROOT).join("target/debug/qnlangc")
-    };
-    let o = Command::new(&exe)
-        .arg("--emit-qir")
-        .arg(&src_path)
-        .arg("--target")
-        .arg("qir-enc-5")
-        .arg("-o")
-        .arg(&cbor_path)
-        .output()
-        .expect("run qnlangc --emit-qir");
-    assert!(o.status.success(), "qnlangc: {}", String::from_utf8_lossy(&o.stdout));
-    let bytes = std::fs::read(&cbor_path).unwrap();
+    let p = parser::parse_source(&src).unwrap();
+    let ok = lower::lower_with_target(&p, &src, "qir-enc-5");
+    assert!(
+        ok.ok,
+        "reference lowering: {:?}",
+        ok.diagnostics.iter().map(|x| &x.code).collect::<Vec<_>>()
+    );
+    let bytes = ok.cbor.as_ref().unwrap().clone();
     assert_eq!(bytes.len(), expected_len, "reference envelope length");
     bytes
 }
@@ -287,73 +277,105 @@ const VARIANTS: [Variant; 5] = [
     Variant { fixture: "stage1_emit_42.qnl", digit: "42", len: 291 },
 ];
 
-#[test]
-fn lexer_parser_emit_round_trip_in_rust_and_python() {
+/// T133: stage one driver in its own uniquely-named temp directory (safe
+/// under parallel test execution; no cross-test collisions).
+fn setup_driver(tag: &str, fixture_name: &str) -> (PathBuf, Program, String) {
+    let d = std::env::temp_dir().join(format!("qnlangc-stage1-emit-{}-{}", std::process::id(), tag));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    for f in ["types.qnl", "cbor.qnl", "lexer.qnl", "parser.qnl", "emit.qnl"] {
+        std::fs::copy(stage1(f), d.join(f)).unwrap();
+    }
+    let text = std::fs::read_to_string(fixture(fixture_name)).unwrap();
+    let driver = d.join("driver.qnl");
+    std::fs::write(&driver, &text).unwrap();
+    let p = modules::load_program(&driver).unwrap();
+    (d, p, text)
+}
+
+fn run_variant(v: &Variant) {
     assert!(qnir_cmd().exists(), "qnir binary required");
-    let base = std::env::temp_dir().join(format!(
-        "qnlangc-stage1-emit-{}-roundtrip",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&base);
-    std::fs::create_dir_all(&base).unwrap();
+    let tag = format!("rt-{}", v.fixture.trim_end_matches(".qnl"));
+    let (d, p, text) = setup_driver(&tag, v.fixture);
 
-    for (vi, v) in VARIANTS.iter().enumerate() {
-        let d = base.join(format!("v{}", vi));
-        std::fs::create_dir_all(&d).unwrap();
-        for f in ["types.qnl", "cbor.qnl", "lexer.qnl", "parser.qnl", "emit.qnl"] {
-            std::fs::copy(stage1(f), d.join(f)).unwrap();
-        }
-        let text = std::fs::read_to_string(fixture(v.fixture)).unwrap();
-        let driver = d.join("driver.qnl");
-        std::fs::write(&driver, &text).unwrap();
+    assert!(gates::check(&p, &text).is_empty(), "driver gates");
+    let ok5 = lower::lower_with_target(&p, &text, "qir-enc-5");
+    assert!(ok5.ok, "qir-enc-5: {:?}", ok5.diagnostics.iter().map(|x| &x.code).collect::<Vec<_>>());
+    assert!(ok5.b_hat.unwrap() <= 25000, "B_hat budget");
 
-        let p = modules::load_program(&driver).unwrap();
-        assert!(gates::check(&p, &text).is_empty(), "driver gates");
-        let ok5 = lower::lower_with_target(&p, &text, "qir-enc-5");
-        assert!(ok5.ok, "qir-enc-5: {:?}", ok5.diagnostics.iter().map(|x| &x.code).collect::<Vec<_>>());
-        assert!(ok5.b_hat.unwrap() <= 25000, "B_hat budget");
-        let bad4 = lower::lower_with_target(&p, &text, "qir-enc-4");
-        assert!(!bad4.ok, "bitwise rows require qir-enc-5");
-        assert!(bad4.diagnostics.iter().any(|x| x.code == "E_TARGET_MISMATCH"));
+    let cbor = d.join("driver.cbor");
+    std::fs::write(&cbor, ok5.cbor.as_ref().unwrap()).unwrap();
 
-        let cbor = d.join("driver.cbor");
-        std::fs::write(&cbor, ok5.cbor.as_ref().unwrap()).unwrap();
+    let rust = qnir_out(&cbor, 200000);
+    assert!(rust.contains("outcome: SUCCESS"), "rust: {rust}");
+    assert_eq!(key_lines(&rust).len(), 5, "rust summary lines");
 
-        let rust = qnir_out(&cbor, 200000);
-        assert!(rust.contains("outcome: SUCCESS"), "rust: {rust}");
-        assert_eq!(key_lines(&rust).len(), 5, "rust summary lines");
-
-        if let Some(py) = python_out(&cbor, 200000) {
-            assert!(py.contains("outcome: SUCCESS"), "python: {py}");
-            assert_eq!(key_lines(&rust), key_lines(&py), "Rust/Python summary parity");
-            assert_eq!(trace_lines(&rust), trace_lines(&py), "Rust/Python trace parity");
-        }
-
-        // Reference envelope bytes from the real compiler.
-        let reference = reference_cbor(&d, v.digit, v.len);
-
-        // Extract the Stage-1-emitted chunks from the cap(40) ARR_SET records,
-        // slice to the envelope length, and assert byte-for-byte identity against
-        // the real compiler's reference CBOR.
-        let chunks = extract_chunks(&rust);
-        assert_eq!(chunks.len(), 37, "stage-1 chunk count");
-        let emitted = chunks_to_bytes(&chunks, v.len);
-        assert_eq!(emitted, reference, "Stage-1 bytes equal qnlangc reference");
-
-        // Execute those exact emitted bytes in both artifacts.
-        let emitted_cbor = d.join("emitted.cbor");
-        std::fs::write(&emitted_cbor, &emitted).unwrap();
-        let rr = qnir_out(&emitted_cbor, 100000);
-        assert!(rr.contains("outcome: SUCCESS"), "rust emitted: {rr}");
-        assert!(rr.contains("Work(E) = 36 U"), "rust emitted work: {rr}");
-        assert!(rr.contains("n = 4"), "rust emitted n: {rr}");
-        if let Some(pr) = python_out(&emitted_cbor, 100000) {
-            assert!(pr.contains("outcome: SUCCESS"), "python emitted: {pr}");
-            assert!(pr.contains("Work(E) = 36 U"), "python emitted work: {pr}");
-            assert!(pr.contains("n = 4"), "python emitted n: {pr}");
-            assert_eq!(key_lines(&rr), key_lines(&pr), "emitted envelope parity");
-        }
+    if let Some(py) = python_out(&cbor, 200000) {
+        assert!(py.contains("outcome: SUCCESS"), "python: {py}");
+        assert_eq!(key_lines(&rust), key_lines(&py), "Rust/Python summary parity");
+        assert_eq!(trace_lines(&rust), trace_lines(&py), "Rust/Python trace parity");
     }
 
-    let _ = std::fs::remove_dir_all(&base);
+    // Reference envelope bytes from in-process library lowering (T133).
+    let reference = reference_cbor(v.digit, v.len);
+
+    // Extract the Stage-1-emitted chunks from the cap(40) ARR_SET records,
+    // slice to the envelope length, and assert byte-for-byte identity against
+    // the real compiler's reference CBOR.
+    let chunks = extract_chunks(&rust);
+    assert_eq!(chunks.len(), 37, "stage-1 chunk count");
+    let emitted = chunks_to_bytes(&chunks, v.len);
+    assert_eq!(emitted, reference, "Stage-1 bytes equal qnlangc reference");
+
+    // Execute those exact emitted bytes in both artifacts.
+    let emitted_cbor = d.join("emitted.cbor");
+    std::fs::write(&emitted_cbor, &emitted).unwrap();
+    let rr = qnir_out(&emitted_cbor, 100000);
+    assert!(rr.contains("outcome: SUCCESS"), "rust emitted: {rr}");
+    assert!(rr.contains("Work(E) = 36 U"), "rust emitted work: {rr}");
+    assert!(rr.contains("n = 4"), "rust emitted n: {rr}");
+    if let Some(pr) = python_out(&emitted_cbor, 100000) {
+        assert!(pr.contains("outcome: SUCCESS"), "python emitted: {pr}");
+        assert!(pr.contains("Work(E) = 36 U"), "python emitted work: {pr}");
+        assert!(pr.contains("n = 4"), "python emitted n: {pr}");
+        assert_eq!(key_lines(&rr), key_lines(&pr), "emitted envelope parity");
+    }
+
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn round_trip_zero() {
+    run_variant(&VARIANTS[0]);
+}
+
+#[test]
+fn round_trip_one() {
+    run_variant(&VARIANTS[1]);
+}
+
+#[test]
+fn round_trip_seven() {
+    run_variant(&VARIANTS[2]);
+}
+
+#[test]
+fn round_trip_nine() {
+    run_variant(&VARIANTS[3]);
+}
+
+#[test]
+fn round_trip_forty_two() {
+    run_variant(&VARIANTS[4]);
+}
+
+/// T133: the enc-4 target-mismatch check is variant-independent (bitwise
+/// rows require qir-enc-5); run it once instead of per variant.
+#[test]
+fn enc4_target_mismatch_rejected_once() {
+    let (d, p, text) = setup_driver("enc4", VARIANTS[0].fixture);
+    let bad4 = lower::lower_with_target(&p, &text, "qir-enc-4");
+    assert!(!bad4.ok, "bitwise rows require qir-enc-5");
+    assert!(bad4.diagnostics.iter().any(|x| x.code == "E_TARGET_MISMATCH"));
+    let _ = std::fs::remove_dir_all(&d);
 }
