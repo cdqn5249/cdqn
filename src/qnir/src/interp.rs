@@ -295,6 +295,133 @@ fn make_sids(
     (out, arg_out)
 }
 
+/// T127: instruction operand uses (static value ids read by the instruction)
+/// for exact backward liveness (docs/qnir_calls.md draft.36.3). Edge-argument
+/// refs of `BR`/`JMP` are uses at the terminator; `CLOAD`/`TBL_GET` fallback
+/// edges carry no edge arguments.
+fn exec_uses(op: &Exec) -> Vec<u64> {
+    match op {
+        Exec::Tuple { refs, .. } | Exec::Emit { refs, .. } | Exec::Ret { refs } => refs.clone(),
+        Exec::Field { a, .. } => vec![*a],
+        Exec::Arith { a, b, .. } | Exec::Cmp { a, b } => vec![*a, *b],
+        Exec::Br { cond, t_args, f_args, .. } => {
+            let mut v = vec![*cond];
+            v.extend_from_slice(t_args);
+            v.extend_from_slice(f_args);
+            v
+        }
+        Exec::Jmp { args, .. } => args.clone(),
+        Exec::ArrLen { a, .. }
+        | Exec::ArrRoot { a }
+        | Exec::TblLen { a, .. }
+        | Exec::TblRoot { a } => vec![*a],
+        Exec::ArrGet { a, idx, .. } => vec![*a, *idx],
+        Exec::TblAt { a, rank, .. } => vec![*a, *rank],
+        Exec::ArrSet { a, idx, val } | Exec::TblSet { a, key: idx, val } => vec![*a, *idx, *val],
+        Exec::ArrBatch { a, batch, .. } | Exec::TblBatch { a, batch, .. } => vec![*a, *batch],
+        Exec::TblGet { a, key, .. } => vec![*a, *key],
+        Exec::Call { args, .. } => args.clone(),
+        Exec::Bitwise { a, b, .. } => vec![*a, *b],
+        Exec::Hash { a, .. } => vec![*a],
+        _ => Vec::new(),
+    }
+}
+
+/// T127: exact backward-dataflow peak simultaneously live static ids over a
+/// callee's CFG (docs/qnir_calls.md draft.36.3). Nodes are block entries
+/// (defs = declared arg ids) and instructions (defs = `sids`, uses =
+/// `exec_uses`); `live_in = uses ∪ (live_out − defs)`,
+/// `live_out = ∪ live_in(successors)`; the peak is the max `|live_in|` /
+/// `|live_out|` over all nodes. Dead definitions are live at no point.
+/// Mirrors Python's `frame_live_values` node model exactly.
+pub(crate) fn peak_live_values(
+    blocks: &[ExecBlock],
+    sids: &[Vec<Option<u64>>],
+    arg_sids: &[Vec<u64>],
+) -> u64 {
+    use std::collections::HashSet;
+    let mut entry_node = vec![0usize; blocks.len()];
+    let mut total = 0usize;
+    for (bi, b) in blocks.iter().enumerate() {
+        entry_node[bi] = total;
+        total += 1 + b.insns.len();
+    }
+    if total == 0 {
+        return 0;
+    }
+    let mut uses: Vec<Vec<u64>> = vec![Vec::new(); total];
+    let mut defs: Vec<Vec<u64>> = vec![Vec::new(); total];
+    let mut succ: Vec<Vec<usize>> = vec![Vec::new(); total];
+    for (bi, b) in blocks.iter().enumerate() {
+        let en = entry_node[bi];
+        defs[en] = arg_sids.get(bi).cloned().unwrap_or_default();
+        if !b.insns.is_empty() {
+            succ[en] = vec![en + 1];
+        }
+        for (ii, ins) in b.insns.iter().enumerate() {
+            let nd = en + 1 + ii;
+            uses[nd] = exec_uses(&ins.op);
+            if let Some(Some(sid)) = sids.get(bi).and_then(|r| r.get(ii)) {
+                defs[nd] = vec![*sid];
+            }
+            let next = if ii + 1 < b.insns.len() { Some(nd + 1) } else { None };
+            let entry_of = |t: u64| -> Option<usize> {
+                let t = t as usize;
+                if t < blocks.len() { Some(entry_node[t]) } else { None }
+            };
+            succ[nd] = match &ins.op {
+                Exec::Br { t, f, .. } => [entry_of(*t), entry_of(*f)].into_iter().flatten().collect(),
+                Exec::Jmp { target, .. } => entry_of(*target).into_iter().collect(),
+                Exec::Halt | Exec::Ret { .. } => Vec::new(),
+                Exec::Cload { fallback, .. } | Exec::TblGet { fallback, .. } => {
+                    let mut v: Vec<usize> = next.into_iter().collect();
+                    v.extend(entry_of(*fallback));
+                    v
+                }
+                _ => next.into_iter().collect(),
+            };
+        }
+    }
+    let mut live_in: Vec<HashSet<u64>> = vec![HashSet::new(); total];
+    let mut live_out: Vec<HashSet<u64>> = vec![HashSet::new(); total];
+    loop {
+        let mut changed = false;
+        for nd in (0..total).rev() {
+            let mut out: HashSet<u64> = HashSet::new();
+            for &s in &succ[nd] {
+                out.extend(live_in[s].iter().copied());
+            }
+            let mut inn: HashSet<u64> = uses[nd].iter().copied().collect();
+            for v in &out {
+                if !defs[nd].contains(v) {
+                    inn.insert(*v);
+                }
+            }
+            if inn != live_in[nd] || out != live_out[nd] {
+                live_in[nd] = inn;
+                live_out[nd] = out;
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    (0..total)
+        .map(|nd| live_in[nd].len().max(live_out[nd].len()))
+        .max()
+        .unwrap_or(0) as u64
+}
+
+/// T127: peak simultaneously live static ids of one encoded callee stream
+/// (`argc` = declared block-0 argument count). Used by the `--eval-cbor`
+/// static gateway (`main.rs` via `calls::frame_peak_live`).
+pub(crate) fn stream_peak_live(stream: &[u8], argc: u64, max_tag: u64) -> Result<u64, String> {
+    let cb = decode_exec_stream(stream, max_tag)?;
+    let (sids, args) = make_sids(&cb, argc as usize, argc as usize);
+    Ok(peak_live_values(&cb, &sids, &args))
+}
+
 /// T115: static edge well-formedness over execution blocks (the runtime
 /// half of the `insn::validate_block_edges` rule, with target range known).
 fn validate_exec_edges(blocks: &[ExecBlock], n_blocks: usize) -> Result<(), String> {
@@ -914,9 +1041,9 @@ struct Machine<'a> {
     callee_sids: Vec<Vec<Vec<Option<u64>>>>,
     /// T115: block-argument static ids per callee block.
     callee_arg_sids: Vec<Vec<Vec<u64>>>,
-    /// T123: declared frame live values per callee (block-0 args + later
-    /// block-arg ids + defining instruction ids), checked against the
-    /// resolved profile's `f_max` at `OP_CALL` (§8.3 / K6c).
+    /// T127: peak simultaneously live static ids per callee (exact backward
+    /// liveness, draft.36.3), checked against the resolved profile's
+    /// `f_max` at `OP_CALL` (§8.3 / K6c).
     callee_live: Vec<u64>,
     /// T115: block-argument static ids per entry-stream block.
     arg_sids: Vec<Vec<u64>>,
@@ -984,11 +1111,10 @@ impl<'a> Machine<'a> {
                     let arity_words = match &f[1] { Cbor::Bytes(x) => x.len() / 8, _ => 0 };
                     let arity = arity_words / 4; // one bnd = 4 words (rtag + INT_POS)
                     let (csids, cargs) = make_sids(&cb, arity as usize, arity as usize);
-                    // T123: every static id minted in this callee's instance
-                    // context is a frame live value; argc alone is a lower
-                    // bound. Mirrors `calls::frame_live_values`.
-                    let live = cargs.iter().flatten().count() as u64
-                        + csids.iter().flatten().filter(|s| s.is_some()).count() as u64;
+                    // T127: peak simultaneously live static ids (exact
+                    // backward liveness, draft.36.3). Mirrors Python's
+                    // `frame_live_values` / `callee_live.append`.
+                    let live = peak_live_values(&cb, &csids, &cargs);
                     callee_sids.push(csids);
                     callee_arg_sids.push(cargs);
                     callee_live.push(live);
@@ -2011,8 +2137,8 @@ impl<'a> Machine<'a> {
                     return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: Cow::Borrowed("EXPRESSION_TOO_COMPLEX") });
                 }
                 let cid = *callee as usize;
-                // T123: enforce the resolved profile's declared `f_max` over
-                // the callee's full frame live-value count, not just argc.
+                // T127: enforce the resolved profile's declared `f_max` over
+                // the callee's peak simultaneously live count (and `argc`).
                 // The static `--eval-cbor` gate applies the same ceiling; this
                 // is the runtime backstop for direct interpreter entry.
                 if *argc > self.profile.f_max

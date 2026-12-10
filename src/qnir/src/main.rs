@@ -2154,9 +2154,15 @@ fn eval_cbor(path: &str, budget: u64) {
     }
     // Declared call ceilings: exact call-chain depth from the encoded streams
     // (callee ids are discarded by the operand summary, so calls::call_targets
-    // peeks the tag word) and the largest declared callee frame live-value
-    // count (T123: block-0 args + later block-arg ids + defining instruction
-    // ids, not argc alone — §8.3 / §8.6 K6c).
+    // peeks the tag word) and the largest callee metric max(peak
+    // simultaneously live, argc) under T127 exact backward liveness
+    // (draft.36.3 — §8.3 / §8.6 K6c).
+    let max_tag = match intent.enc.as_str() {
+        "qir-enc-5" => 37,
+        "qir-enc-4" => 31,
+        "qir-enc-3" => 29,
+        _ => 16,
+    };
     let mut callee_targets: Vec<Vec<u64>> = Vec::new();
     let mut max_frame_live = 0u64;
     for rec in &intent.callees {
@@ -2168,7 +2174,7 @@ fn eval_cbor(path: &str, budget: u64) {
                     _ => 0,
                 };
                 max_frame_live = max_frame_live.max(
-                    calls::frame_live_values(b, argc, true).unwrap_or(argc)
+                    calls::frame_peak_live(b, argc, max_tag).unwrap_or(argc).max(argc)
                 );
             } else {
                 callee_targets.push(Vec::new());

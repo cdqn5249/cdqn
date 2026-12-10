@@ -1248,7 +1248,7 @@ class Machine:
         self.containers = {}        # (static id, instance id) -> Container
         self.callees = []           # [(blocks, sids, interior_bh)]
         self.callee_arg_sids = []
-        self.callee_live = []       # T123: declared frame live values per callee
+        self.callee_live = []       # T127: peak simultaneously live ids per callee
         for rec in env.get("callees", []):
             cb = decode_stream(rec[3], None, True)
             validate_edges(cb)
@@ -1276,9 +1276,9 @@ class Machine:
                     if ii < len(sids[bi]):
                         ins["sid"] = sids[bi][ii]
             self.callee_arg_sids.append(arg_sids)
-            # T123: `n` is the final dense-id counter after block-arg and
-            # defining-id reservation: the callee frame's declared live values.
-            self.callee_live.append(n)
+            # T127: peak simultaneously live static ids (exact backward
+            # liveness, draft.36.3). Mirrors Rust `peak_live_values`.
+            self.callee_live.append(frame_live_values(cb, arity))
             self.callees.append((cb, sids, bh_fn(cb, profile["gateway"],
                                                 lambda i: ins_charge(i, profile),
                                                 profile["trip_ceiling"], profile["s_max"]) or 0,
@@ -3703,18 +3703,113 @@ def profile_for_name(name):
             "may_emit": may_emit, "c_max": c_max, "f_max": f_max}
 
 
+def _live_uses(ins):
+    """T127: static value ids read by one decoded instruction (mirror of
+    Rust `exec_uses` in src/qnir/src/interp.rs)."""
+    op = ins["op"]
+    if op in ARITH or op == "CMP":
+        return {ins["a"], ins["b"]}
+    if op == "BR":
+        return {ins["cond"], *ins.get("true_refs", []), *ins.get("false_refs", [])}
+    if op == "JMP":
+        return set(ins.get("refs", []))
+    if op == "TUPLE":
+        return set(ins.get("refs", []))
+    if op == "FIELD":
+        return {ins["a"]}
+    if op == "EMIT":
+        return set(ins.get("refs", []))
+    if op in ("ARR_LEN", "TBL_LEN", "ARR_ROOT", "TBL_ROOT"):
+        return {ins["a"]}
+    if op in ("ARR_GET", "TBL_AT"):
+        return {ins["a"], ins["idx"]}
+    if op == "TBL_GET":
+        return {ins["a"], ins["key"]}
+    if op in ("ARR_SET", "TBL_SET"):
+        return {ins["a"], ins["idx"], ins["val"]}
+    if op in ("ARR_BATCH", "TBL_BATCH"):
+        return {ins["a"], ins["batch"]}
+    if op == "OP_CALL":
+        return set(ins.get("args", []))
+    if op == "OP_RET":
+        return set(ins.get("refs", []))
+    if op in ("BAND", "BOR", "BXOR", "BSHL", "BSHR"):
+        return {ins["a"], ins["b"]}
+    if op == "Q_HASH":
+        return {ins["a"]}
+    return set()
+
+
 def frame_live_values(blocks, argc):
-    """T123 mirror of Rust calls::frame_live_values: the callee frame's
-    declared live values = block-0 args (argc) + later block argument ids +
-    one static id per value-defining instruction (P10 dense ids, §8.3)."""
-    live = argc
+    """T127 mirror of Rust `peak_live_values` (src/qnir/src/interp.rs):
+    peak simultaneously live static ids over the callee CFG by exact
+    backward dataflow liveness (draft.36.3). Sid assignment replicates
+    Machine's callee numbering (block-0 args 0..argc-1, later blocks reserve
+    first, then one id per defining instruction). Dead definitions are live
+    at no program point. `argc <= f_max` is enforced by callers separately
+    via max(peak, argc)."""
+    n = argc
+    block_args = []
+    defs = []
     for bi, blk in enumerate(blocks):
-        if bi > 0:
-            live += blk["arity"]
+        if bi == 0:
+            args = list(range(argc))
+        else:
+            args = list(range(n, n + blk["arity"]))
+            n += blk["arity"]
+        block_args.append(args)
+        row = []
         for ins in blk["instrs"]:
             if ins["op"] in DEFINING:
-                live += 1
-    return live
+                row.append(n)
+                n += 1
+            else:
+                row.append(None)
+        defs.append(row)
+    nodes = []
+    succ = {}
+    use = {}
+    dfn = {}
+    for bi, blk in enumerate(blocks):
+        en = ("entry", bi)
+        nodes.append(en)
+        dfn[en] = set(block_args[bi])
+        use[en] = set()
+        succ[en] = {("ins", bi, 0)} if blk["instrs"] else set()
+        for ii, ins in enumerate(blk["instrs"]):
+            nd = ("ins", bi, ii)
+            nodes.append(nd)
+            use[nd] = _live_uses(ins)
+            d = defs[bi][ii]
+            dfn[nd] = {d} if d is not None else set()
+            op = ins["op"]
+            if op == "BR":
+                s = {("entry", ins["true_blk"]), ("entry", ins["false_blk"])}
+            elif op == "JMP":
+                s = {("entry", ins["target"])}
+            elif op in ("HALT", "OP_RET"):
+                s = set()
+            else:
+                s = set()
+                if ii + 1 < len(blk["instrs"]):
+                    s.add(("ins", bi, ii + 1))
+                if op in ("CLOAD", "TBL_GET"):
+                    s.add(("entry", ins["fallback"]))
+            succ[nd] = s
+    live_in = {nd: set() for nd in nodes}
+    live_out = {nd: set() for nd in nodes}
+    changed = True
+    while changed:
+        changed = False
+        for nd in reversed(nodes):
+            out = set()
+            for s in succ[nd]:
+                out |= live_in[s]
+            inn = use[nd] | (out - dfn[nd])
+            if inn != live_in[nd] or out != live_out[nd]:
+                live_in[nd], live_out[nd] = inn, out
+                changed = True
+    return max((max(len(live_in[nd]), len(live_out[nd])) for nd in nodes), default=0)
 
 
 def calls_ok_with_limits(depth, max_frame_live, c_max, f_max):
@@ -3826,7 +3921,7 @@ def eval_cbor(path, budget=1000):
             cb = []
         callee_blocks.append(cb)
         argc = len(rec[1]) // 32
-        max_frame_live = max(max_frame_live, frame_live_values(cb, argc) if cb else argc)
+        max_frame_live = max(max_frame_live, max(frame_live_values(cb, argc), argc) if cb else argc)
     callee_targets = [call_targets(cb) for cb in callee_blocks]
     depth = declared_depth(call_targets(env["blocks"]), callee_targets)
     if calls_ok_with_limits(depth, max_frame_live, profile["c_max"], profile["f_max"]):

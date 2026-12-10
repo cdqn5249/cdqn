@@ -1,7 +1,10 @@
-//! T123: full frame-live-value `f_max` enforcement (Rust == Python).
-//! A callee with `argc = 1` but more live values than the profile's `f_max`
-//! is a typed `REJECTION_BY_GATEWAY` in both artifacts, while `live == f_max`
-//! succeeds. Text `.cbor.b64` fixtures only; frozen corpus untouched.
+//! T123 fixtures, reclassified by T127 (draft.36.3): these callees define
+//! 63/64 (calls) resp. 31/32 (strict) CONSTs sequentially and return only
+//! the last — every earlier definition is dead, so the peak simultaneously
+//! live count is 1 in all four and **all four are admitted** under exact
+//! backward liveness. The dead-definition property is asserted explicitly
+//! here; genuinely simultaneous peaks live in `t127_frame_peak_liveness_parity`.
+//! Text `.cbor.b64` fixtures only; frozen corpus untouched.
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -74,18 +77,19 @@ fn assert_success(n: &str) {
     assert_eq!(key_lines(&rust), key_lines(&py), "{n} Rust/Python parity\nrust={rust}\npy={py}");
 }
 
-// qir-prof-ext-calls-1: f_max = 64. argc = 1 in all four callees; only the
-// declared live-value count changes (a one-argument callee can have locals).
+// qir-prof-ext-calls-1: f_max = 64. argc = 1 in both callees; the 64-def
+// callee's earlier definitions are all dead (peak simultaneously live = 1),
+// so it is admitted under T127's exact liveness — dead definitions do not
+// accumulate (draft.36.3).
 #[test]
-fn calls_profile_full_frame_live_f_max() {
+fn calls_profile_dead_definitions_do_not_accumulate() {
     assert_success("t123_calls_live64_ok.cbor");
-    assert_rejected("t123_calls_live65_reject.cbor");
+    assert_success("t123_calls_live65_reject.cbor");
 }
 
-// qir-prof-strict-1: f_max = 32. The same live counts cross the boundary
-// earlier, proving the ceiling is the profile-declared one, not hardcoded 64.
+// qir-prof-strict-1: f_max = 32. Same dead-definition property (peak 1).
 #[test]
-fn strict_profile_full_frame_live_f_max() {
+fn strict_profile_dead_definitions_do_not_accumulate() {
     assert_success("t123_strict_live32_ok.cbor");
-    assert_rejected("t123_strict_live33_reject.cbor");
+    assert_success("t123_strict_live33_reject.cbor");
 }
