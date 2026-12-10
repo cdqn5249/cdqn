@@ -12,6 +12,7 @@ Q(pattern) parse_step(st : u64, tok : u64) -> u64 ![may_emit(receipt)] {
   Q(band)(Q(bshr)(ss, Q(3)), Q(255)) -> lv : u64;
   Q(band)(Q(bshr)(ss, Q(11)), Q(255)) -> lt : u64;
   Q(band)(Q(bshr)(ss, Q(19)), Q(255)) -> tg : u64;
+  Q(band)(Q(bshr)(ss, Q(27)), Q(1)) -> ssign : u64;
   Q(bshr)(tok, Q(32)) -> tk : u64;
   Q(band)(tok, Q(4294967295)) -> tp : u64;
 
@@ -23,6 +24,7 @@ Q(pattern) parse_step(st : u64, tok : u64) -> u64 ![may_emit(receipt)] {
   Q(band)(Q(bshr)(Q(8), tk), Q(1)) -> isarrow : u64;
   Q(band)(Q(bshr)(Q(16), tk), Q(1)) -> issemi : u64;
   Q(band)(Q(bshr)(Q(32), tk), Q(1)) -> iscolon : u64;
+  Q(band)(Q(bshr)(Q(4), tk), Q(1)) -> isminus : u64;
 
   Q(band)(Q(bshr)(Q(1), ph), Q(1)) -> p0 : u64;
   Q(band)(Q(bshr)(Q(2), ph), Q(1)) -> p1 : u64;
@@ -50,6 +52,7 @@ Q(pattern) parse_step(st : u64, tok : u64) -> u64 ![may_emit(receipt)] {
   Q(48) + acc0 -> acc1 : u64;
   Q(band)(acc1, Q(255)) -> accv : u64;
   accv * t1n -> accon : u64;
+  isminus * p0 -> t0m : u64;
 
   t0n + t0i -> g1 : u64;
   (t1a * Q(2)) -> g2 : u64;
@@ -82,16 +85,27 @@ Q(pattern) parse_step(st : u64, tok : u64) -> u64 ![may_emit(receipt)] {
   Q(bshl)(lt, Q(8)) -> es : u64;
   es + lv -> ew : u64;
   Q(bshl)(ew, Q(16)) -> ewsh : u64;
-  ewsh + tg -> bind : u64;
+  ssign * Q(256) -> bindsign : u64;
+  ewsh + tg -> bind0 : u64;
+  bind0 + bindsign -> bind : u64;
   t3s + t5s -> emitflag : u64;
   emitflag * bind -> emitted : u64;
+  Q(1) - emitflag -> nemit : u64;
+  Q(1) - t0m -> nt0m : u64;
+  Q(1) - isminus -> nism : u64;
+  ssign * nemit -> sigh0 : u64;
+  sigh0 * nt0m -> sigh1 : u64;
+  sigh1 * nism -> sighold : u64;
+  t0m + sighold -> sign_next : u64;
+  sign_next * Q(134217728) -> signterm : u64;
 
   nlv * Q(8) -> f1 : u64;
   nlt * Q(2048) -> f2 : u64;
   ntg * Q(524288) -> f3 : u64;
   f1 + f2 -> f12 : u64;
   f12 + f3 -> fields : u64;
-  nph + fields -> nstate : u64;
+  nph + fields -> nstate0 : u64;
+  nstate0 + signterm -> nstate : u64;
   Q(bshl)(nstate, Q(32)) -> nsh : u64;
   nsh + emitted -> out : u64;
   -> out

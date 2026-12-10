@@ -97,7 +97,11 @@ Q(pattern) lex2(q : u64) -> u64 ![may_emit(receipt)] {
   t16 + t17 -> t18 : u64;
   at * Q(11) -> t19 : u64;
   t18 + t19 -> t20 : u64;
-  t20 + isdig -> tag : u64;
+  Q(1) - gt -> ngt : u64;
+  dash * ngt -> minus : u64;
+  minus * Q(2) -> t21 : u64;
+  t20 + t21 -> t22 : u64;
+  t22 + isdig -> tag : u64;
 
   isdig + islet -> pc : u64;
   pc * p -> payload : u64;

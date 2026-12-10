@@ -7,8 +7,8 @@ use std::process::Command;
 
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 const PIN_TYPES: &str = "be1e5d8919845ffdd5d3ab80576edb6a33df05855a1b8c5218ec7c6253865b0e";
-const PIN_LEXER: &str = "172b2f86e8bd846ec3814a0d8978c5a505fd6975ff3d8d057426f51ca5aadcc7";
-const PIN_PARSER: &str = "09b546f1669a6cba40c127f9d003c99e48a4ed45a3609a825cfc8d3b43eed2ca";
+const PIN_LEXER: &str = "a7cecb85406874ae79a4c0ce8d020b1c02862223c375318046a7d7ce5adfe6cc";
+const PIN_PARSER: &str = "53f340298c78369de12ed5ea814ae489204fc2ceed0295061a5d3d9a720eab70";
 const PIN_EMIT: &str = "73c219722ed6ac867983628c131967834df52252d038d4917fb10b005d2cedbd";
 const PIN_CBOR: &str = "67e02e4228d062926c353bbfb44af4798b42f27417cb46cfa72669770a34e766";
 
@@ -223,7 +223,7 @@ fn cbor_additional_info_mask_preserves_8_to_15() {
 /// of `lower_with_target`, the same entry point the CLI dispatches to).
 fn reference_cbor(digit: &str, expected_len: usize) -> Vec<u8> {
     let src = format!(
-        "Q(dcc) d;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\nQ(type) T : u64;\nQ(anchor) z : Q(0) : T;\nQ({})->x:T; emit receipt;\n",
+        "Q(dcc) d;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\nQ(type) T : u64;\nQ(anchor) z : Q(0) : T;\n{}->x:T; emit receipt;\n",
         digit
     );
     let p = parser::parse_source(&src).unwrap();
@@ -255,6 +255,9 @@ fn emit_is_a_pure_library_with_exact_digest_pin() {
         "stage1_emit_one.qnl",
         "stage1_emit_seven.qnl",
         "stage1_emit_42.qnl",
+        "stage1_emit_neg0.qnl",
+        "stage1_emit_neg1.qnl",
+        "stage1_emit_neg42.qnl",
     ] {
         let text = std::fs::read_to_string(fixture(name)).unwrap();
         for pin in [PIN_LEXER, PIN_PARSER, PIN_EMIT] {
@@ -265,16 +268,21 @@ fn emit_is_a_pure_library_with_exact_digest_pin() {
 
 struct Variant {
     fixture: &'static str,
+    /// Full literal form (`Q(42)`, `-Q(1)`), substituted into the reference
+    /// template's expression position (T134).
     digit: &'static str,
     len: usize,
 }
 
-const VARIANTS: [Variant; 5] = [
-    Variant { fixture: "stage1_emit_zero.qnl", digit: "0", len: 283 },
-    Variant { fixture: "stage1_emit_one.qnl", digit: "1", len: 291 },
-    Variant { fixture: "stage1_emit_seven.qnl", digit: "7", len: 291 },
-    Variant { fixture: "stage1_emit.qnl", digit: "9", len: 291 },
-    Variant { fixture: "stage1_emit_42.qnl", digit: "42", len: 291 },
+const VARIANTS: [Variant; 8] = [
+    Variant { fixture: "stage1_emit_zero.qnl", digit: "Q(0)", len: 283 },
+    Variant { fixture: "stage1_emit_one.qnl", digit: "Q(1)", len: 291 },
+    Variant { fixture: "stage1_emit_seven.qnl", digit: "Q(7)", len: 291 },
+    Variant { fixture: "stage1_emit.qnl", digit: "Q(9)", len: 291 },
+    Variant { fixture: "stage1_emit_42.qnl", digit: "Q(42)", len: 291 },
+    Variant { fixture: "stage1_emit_neg0.qnl", digit: "-Q(0)", len: 283 },
+    Variant { fixture: "stage1_emit_neg1.qnl", digit: "-Q(1)", len: 291 },
+    Variant { fixture: "stage1_emit_neg42.qnl", digit: "-Q(42)", len: 291 },
 ];
 
 /// T133: stage one driver in its own uniquely-named temp directory (safe
@@ -367,6 +375,21 @@ fn round_trip_nine() {
 #[test]
 fn round_trip_forty_two() {
     run_variant(&VARIANTS[4]);
+}
+
+#[test]
+fn round_trip_neg_zero() {
+    run_variant(&VARIANTS[5]);
+}
+
+#[test]
+fn round_trip_neg_one() {
+    run_variant(&VARIANTS[6]);
+}
+
+#[test]
+fn round_trip_neg_forty_two() {
+    run_variant(&VARIANTS[7]);
 }
 
 /// T133: the enc-4 target-mismatch check is variant-independent (bitwise
