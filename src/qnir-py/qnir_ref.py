@@ -159,6 +159,12 @@ class Malformed(Exception):
         self.surface = surface
 
 
+class GatewayReject(Exception):
+    """T149: a static boundary-signature illegality (§8.2.1) detected at
+    machine construction (callee block-0 arg_bnds mismatch); `eval_cbor`
+    surfaces it exactly as the Rust `EVAL_FAIL <msg>` line."""
+
+
 S_DUP_KEY = "malformed — duplicate envelope key"
 S_EXT_TRAIL = ("malformed — trailing bytes after the record's "
                "value payload")
@@ -326,6 +332,56 @@ S_PARTIAL = "malformed — trailing partial instruction"
 S_DANGLE = "statically illegal — dangling side-table reference"
 
 
+def dec_bound_sig(ws, i, end, allow_container):
+    """T149 (§8.2.1): decode one boundary `bnd` signature. Returns
+    ("scalar", rtag, bound) or ("container", subtype, cap, bounds).
+    `allow_container` is true only at the §8.2.1 positions; elsewhere
+    rtag 2 rejects like any undeclared tag. Mirrors Rust `dec_bound_sig`."""
+    if i >= end:
+        raise Malformed(S_PARTIAL)
+    rt = ws[i]
+    i += 1
+    if rt == 2:
+        if not allow_container:
+            raise Malformed("unknown result type tag")
+        if i >= end:
+            raise Malformed(S_PARTIAL)
+        subtype = ws[i]
+        i += 1
+        if subtype not in (ARRAY_RRB16, TABLE_MBTREE16):
+            raise Malformed("unknown container subtype")
+
+        def pos(i):
+            v, i = decode_value(ws, i, end)
+            if not isinstance(v, int) or isinstance(v, bool) or v < 0:
+                raise Malformed("bound must be a non-negative integer")
+            return v, i
+
+        cap, i = pos(i)
+        if cap > MAX_CAP:
+            raise Malformed("cap_bnd exceeds max_cap")
+        bounds = []
+        for _ in range(1 if subtype == ARRAY_RRB16 else 2):
+            bv, i = pos(i)
+            bounds.append(bv)
+        return ("container", subtype, cap, tuple(bounds)), i
+    if rt not in (1, 3, 4, 5):
+        raise Malformed("unknown result type tag")
+    bv, i = decode_value(ws, i, end)
+    return ("scalar", rt, bv), i
+
+
+def dec_bound_sigs(raw):
+    """T149: decode a whole key-9 signature byte string."""
+    ws = words_of(raw)
+    i = 0
+    out = []
+    while i < len(ws):
+        sig, i = dec_bound_sig(ws, i, len(ws), True)
+        out.append(sig)
+    return out
+
+
 def decode_instruction(ws, i, end, allow_ext=False):
     """Decode one §2.6 instruction: opcode tag word, declared operand fields
     in declared order, one uniform trailing ext word."""
@@ -354,6 +410,8 @@ def decode_instruction(ws, i, end, allow_ext=False):
     if name == "CONST":
         ins["imm"] = value()
         ins["rtag"] = word()
+        if ins["rtag"] not in (1, 3, 4):
+            raise Malformed("unknown result type tag")
         ins["rbnd"] = value()
     elif name == "CLOAD":
         ins["addr"] = word()
@@ -439,8 +497,8 @@ def decode_instruction(ws, i, end, allow_ext=False):
         retc = word()
         ins["rets"] = []
         for _ in range(retc):
-            word()  # result type tag
-            ins["rets"].append(value())
+            sig, i = dec_bound_sig(ws, i, end, True)
+            ins["rets"].append(sig)
     elif name == "OP_RET":
         retc = word()
         ins["refs"] = [word() for _ in range(retc)]
@@ -460,7 +518,7 @@ def decode_instruction(ws, i, end, allow_ext=False):
     return ins, i
 
 
-def decode_stream(stream, n_blocks, allow_ext=False):
+def decode_stream(stream, n_blocks, allow_ext=False, callee=False):
     """Decode the committed instruction stream: per block its id, argument
     signature, instruction count, and instructions in declared operand order.
     Static value ids are dense over the Intent's value-defining instructions
@@ -482,15 +540,21 @@ def decode_stream(stream, n_blocks, allow_ext=False):
         arity = ws[i + 1]
         i += 2
         arg_bnds = []
+        # T149: container signatures admitted only at a callee's block 0.
+        allow_container = callee and not blocks
         for _ in range(arity):
-            if i + 1 > end:
-                raise Malformed(S_PARTIAL)
-            rtag = ws[i]
-            i += 1
-            if rtag not in (1, 3):
-                raise ValueError("argument result type tag")
-            bv, i = decode_value(ws, i, end)
-            arg_bnds.append((rtag, bv))
+            if allow_container:
+                sig, i = dec_bound_sig(ws, i, end, True)
+            else:
+                if i + 1 > end:
+                    raise Malformed(S_PARTIAL)
+                rtag = ws[i]
+                i += 1
+                if rtag not in (1, 3):
+                    raise ValueError("argument result type tag")
+                bv, i = decode_value(ws, i, end)
+                sig = ("scalar", rtag, bv)
+            arg_bnds.append(sig)
         if i + 1 > end:
             raise Malformed(S_PARTIAL)
         cnt = ws[i]
@@ -1249,10 +1313,20 @@ class Machine:
         self.callees = []           # [(blocks, sids, interior_bh)]
         self.callee_arg_sids = []
         self.callee_live = []       # T127: peak simultaneously live ids per callee
+        self.callee_arg_sigs = []   # T149: declared boundary signatures (§8.2.1)
+        self.callee_ret_sigs = []
         for rec in env.get("callees", []):
-            cb = decode_stream(rec[3], None, True)
+            cb = decode_stream(rec[3], None, True, callee=True)
             validate_edges(cb)
-            arity = len(rec[1]) // 32  # one bnd = 4 words = 32 bytes
+            # T149: arity is the parsed signature count (container sigs are
+            # variable-length, never byte-length/4).
+            arg_sigs = dec_bound_sigs(rec[1]) if len(rec) > 1 and isinstance(rec[1], (bytes, bytearray)) else []
+            ret_sigs = dec_bound_sigs(rec[2]) if len(rec) > 2 and isinstance(rec[2], (bytes, bytearray)) else []
+            if cb and any(s[0] == "container" for s in arg_sigs) and cb[0]["arg_bnds"] != arg_sigs:
+                raise GatewayReject("callee block-0 arg_bnds mismatch (K6a)")
+            self.callee_arg_sigs.append(arg_sigs)
+            self.callee_ret_sigs.append(ret_sigs)
+            arity = len(arg_sigs)
             sids = []
             arg_sids = []
             n = arity
@@ -1392,7 +1466,10 @@ class Machine:
         tsids = self._cur_arg_sids[target]
         if len(values) != len(bnds) or len(tsids) != len(values):
             raise Rejection("EXPRESSION_TOO_COMPLEX")
-        for v, (rtag, b) in zip(values, bnds):
+        for v, sig in zip(values, bnds):
+            if sig[0] == "container":
+                raise Rejection("EXPRESSION_TOO_COMPLEX")
+            _, rtag, b = sig
             if rtag == 1:
                 if (not isinstance(v, int) or isinstance(v, bool)
                         or v < 0 or v > b):
@@ -1552,6 +1629,20 @@ class Machine:
                 prog = transfer[1] + 1
                 pc = (0, 0)
             # track current program frame for ret_prog save/restore
+            elif transfer[0] == "retcont":
+                f = self.frames.pop()
+                used = self.acc["charged"] - f["charged_at_call"]
+                residue = max(0, f["reserve"] - used - 6)
+                self.stack_root = f["parent"]
+                self.current = f["saved_current"]
+                self.active_args = f.get("saved_active_args", [])
+                from_sid, iid = transfer[1]
+                if (from_sid, iid) in self.containers:
+                    self.containers[(f["ret_sid"], iid)] = self.containers.pop((from_sid, iid))
+                self.store[(f["ret_sid"], iid)] = 0
+                self.current[f["ret_sid"]] = iid
+                prog = f.get("ret_prog", 0)
+                pc = (f["ret_pc"][0], f["ret_pc"][1] + 1)
             elif transfer[0] == "ret":
                 f = self.frames.pop()
                 used = self.acc["charged"] - f["charged_at_call"]
@@ -1820,6 +1911,17 @@ class Machine:
 
     do_TBL_ROOT = do_ARR_ROOT
 
+    def _check_container_sig(self, c, sig):
+        # T149 (§8.2.1): subtype equal, instance bounds within declared.
+        _, subtype, cap, bounds = sig
+        if c.subtype != subtype or c.cap_bnd > cap:
+            raise Rejection("EXPRESSION_TOO_COMPLEX")
+        if subtype == ARRAY_RRB16:
+            if c.elem_bnd > bounds[0]:
+                raise Rejection("EXPRESSION_TOO_COMPLEX")
+        elif c.elem_bnd > bounds[1] or any(k > bounds[0] for k, _ in c.pairs):
+            raise Rejection("EXPRESSION_TOO_COMPLEX")
+
     def do_OP_CALL(self, ins, pc, events, io_ids):
         if len(self.frames) >= 8 or ins["callee_id"] >= len(self.callees):
             raise Rejection("EXPRESSION_TOO_COMPLEX")
@@ -1839,16 +1941,46 @@ class Machine:
         self.stack_root = hashlib.sha256(pre).digest()
         # Read arguments from the caller's instance context first; callee ids
         # 0..argc-1 may collide with live caller sids (docs/qnir_calls.md §8.2).
-        arg_values = [self._int_at(a) for a in ins["args"]]
+        # T149: container arguments move (§8.2.1) — resolve the live
+        # instance, check its signature, invalidate the caller sid in the
+        # suspended context (duplicate pass rejects).
+        arg_sigs = self.callee_arg_sigs[cid]
+        scalar_vals = []
+        moves = []
+        for i, a in enumerate(ins["args"]):
+            sig = arg_sigs[i] if i < len(arg_sigs) else ("scalar", 1, 0)
+            if sig[0] == "container":
+                if any(cs == a for cs, _, _ in moves):
+                    raise Rejection("EXPRESSION_TOO_COMPLEX")
+                iid = self.current.get(a)
+                if iid is None:
+                    raise Rejection("EXPRESSION_TOO_COMPLEX", f"undefined sid {a}")
+                c = self.containers.get((a, iid))
+                if c is None:
+                    raise Rejection("EXPRESSION_TOO_COMPLEX")
+                self._check_container_sig(c, sig)
+                moves.append((a, iid, i))
+                scalar_vals.append(None)
+            else:
+                scalar_vals.append(self._int_at(a))
         saved_current = self.current
+        for csid, _, _ in moves:
+            saved_current.pop(csid, None)
         saved_active = self.active_args
         self.active_args = []
         self.current = {}
-        for i, v in enumerate(arg_values):
-            self.mint(i, v)  # callee block-argument ids are 0..argc-1
+        for i, v in enumerate(scalar_vals):
+            if v is not None:
+                self.mint(i, v)  # callee block-argument ids are 0..argc-1
+        for csid, iid, callee_sid in moves:
+            if (csid, iid) in self.containers:
+                self.containers[(callee_sid, iid)] = self.containers.pop((csid, iid))
+            self.store[(callee_sid, iid)] = 0
+            self.current[callee_sid] = iid
+        ret_bound = ins["rets"][0][2] if ins["rets"] and ins["rets"][0][0] == "scalar" else 0
         self.frames.append({"callee": cid, "ret_pc": pc, "reserve": reserve,
                             "charged_at_call": self.acc["charged"], "parent": parent,
-                            "ret_sid": self._sid(pc), "ret_bound": ins["rets"][0] if ins["rets"] else 0,
+                            "ret_sid": self._sid(pc), "ret_bound": ret_bound,
                             "ret_prog": self._current_prog, "saved_current": saved_current,
                             "saved_active_args": saved_active})
         self._next_prog = cid + 1
@@ -1857,6 +1989,21 @@ class Machine:
 
     def do_OP_RET(self, ins, pc, events, io_ids):
         if not self.frames:
+            raise Rejection("EXPRESSION_TOO_COMPLEX")
+        # T149 (§8.2.1): a sole container return moves back after a
+        # signature check; a container signature elsewhere rejects here.
+        ret_sigs = self.callee_ret_sigs[self.frames[-1]["callee"]]
+        if len(ret_sigs) == 1 and len(ins["refs"]) == 1 and ret_sigs[0][0] == "container":
+            r0 = ins["refs"][0]
+            iid = self.current.get(r0)
+            if iid is None:
+                raise Rejection("EXPRESSION_TOO_COMPLEX", f"undefined sid {r0}")
+            c = self.containers.get((r0, iid))
+            if c is None:
+                raise Rejection("EXPRESSION_TOO_COMPLEX")
+            self._check_container_sig(c, ret_sigs[0])
+            return ("retcont", (r0, iid))
+        if any(s[0] == "container" for s in ret_sigs):
             raise Rejection("EXPRESSION_TOO_COMPLEX")
         return ("ret", None)
 
@@ -3948,6 +4095,11 @@ def eval_cbor(path, budget=1000):
     try:
         res = Machine(raw, {}, budget, profile).run()
         print(f"B_hat = {res['B_hat'] if res['B_hat'] is not None else 'null'}")
+    except GatewayReject as exc:
+        # T149: static boundary-signature illegality (callee block-0
+        # arg_bnds mismatch) surfaces exactly as the Rust EVAL_FAIL line.
+        print(f"EVAL_FAIL {exc}")
+        return 1
     except Exception as exc:
         print(f"EVAL_FAIL {type(exc).__name__}: {exc}")
         return 1

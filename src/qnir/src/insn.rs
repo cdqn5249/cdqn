@@ -163,8 +163,24 @@ fn err(verdict: &str) -> String {
 }
 
 /// `bnd` = a result type-tag word followed by one INT_POS bound value.
+/// T149: `rtag = 2` is the §8.2.1 container signature
+/// (`2, subtype, cap_bnd, elem_bnd` / `key_bnd, val_bnd`); skipping is
+/// subtype-determined. Position strictness is enforced by the exec
+/// decoder (interp.rs `dec_bound_sig`).
 fn skip_bnd(r: &mut WordReader) -> Result<(), String> {
     let rtag = r.next("instruction")?;
+    if rtag == 2 {
+        let subtype = r.next("instruction")?;
+        let n = match subtype {
+            1 => 2,
+            2 => 3,
+            _ => return Err(err("unknown container subtype")),
+        };
+        for _ in 0..n {
+            dec_value(r)?;
+        }
+        return Ok(());
+    }
     if rtag != 1 && rtag != 3 && rtag != 4 && rtag != 5 {
         return Err(err("unknown result type tag"));
     }
@@ -342,11 +358,7 @@ pub fn dec_insn_gated(r: &mut WordReader, allow_ext: bool) -> Result<Insn, Strin
             for _ in 0..argc { refs.push(r.next("instruction")?); }
             let retc = r.take_count("call return count")?;
             for _ in 0..retc {
-                let rtag = r.next("instruction")?;
-                if rtag != 1 && rtag != 3 && rtag != 4 && rtag != 5 {
-                    return Err(err("unknown result type tag"));
-                }
-                dec_value(r)?;
+                skip_bnd(r)?;
             }
         }
         OP_RET if allow_ext => {
@@ -398,7 +410,8 @@ pub fn decode_stream_gated(stream: &[u8], n_blocks: u64, allow_ext: bool) -> Res
     let mut r = WordReader::new(&words);
     let mut blocks = Vec::new();
     for _ in 0..n_blocks {
-        blocks.push(dec_one_block(&mut r, allow_ext)?);
+        let first = blocks.is_empty();
+        blocks.push(dec_one_block(&mut r, allow_ext, first)?);
     }
     if r.i != words.len() {
         return Err(err("trailing partial instruction"));
@@ -414,20 +427,35 @@ pub fn decode_stream_to_end(stream: &[u8], allow_ext: bool) -> Result<Vec<Block>
     let mut r = WordReader::new(&words);
     let mut blocks = Vec::new();
     while r.i < words.len() {
-        blocks.push(dec_one_block(&mut r, allow_ext)?);
+        let first = blocks.is_empty();
+        blocks.push(dec_one_block(&mut r, allow_ext, first)?);
     }
     Ok(blocks)
 }
 
-fn dec_one_block(r: &mut WordReader, allow_ext: bool) -> Result<Block, String> {
+fn dec_one_block(r: &mut WordReader, allow_ext: bool, first_block: bool) -> Result<Block, String> {
     let id = r.next("instruction")?;
     let arity = r.take_count("block argument signature")?;
     for _ in 0..arity {
         let t = r.next("instruction")?;
-        if t != 1 && t != 3 {
+        if t == 2 && allow_ext && first_block {
+            // T149 (§8.2.1): container signature at a callee block 0;
+            // skip subtype-determined INT_POS bound values. Position
+            // strictness beyond this walk is enforced by the exec decoder.
+            let subtype = r.next("instruction")?;
+            let n = match subtype {
+                1 => 2,
+                2 => 3,
+                _ => return Err(err("unknown container subtype")),
+            };
+            for _ in 0..n {
+                skip_value(r)?;
+            }
+        } else if t != 1 && t != 3 {
             return Err(err("unknown result type tag"));
+        } else {
+            skip_value(r)?;
         }
-        skip_value(r)?;
     }
     let cnt = r.take_count("instruction count")?;
     let mut insns = Vec::with_capacity(cnt);

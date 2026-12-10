@@ -135,10 +135,23 @@ fn call_targets_inner(stream: &[u8], n_blocks: Option<u64>, allow_ext: bool) -> 
         let argc = r.take_count("block argument signature")?;
         for _ in 0..argc {
             let rtag = r.next("instruction")?;
-            if rtag != 1 && rtag != 3 {
+            if rtag == 2 {
+                // T149 (§8.2.1): container signature — subtype word then
+                // subtype-determined INT_POS bound values.
+                let subtype = r.next("instruction")?;
+                let n = match subtype {
+                    1 => 2,
+                    2 => 3,
+                    _ => return Err("unknown container subtype".to_string()),
+                };
+                for _ in 0..n {
+                    crate::value::skip_value(&mut r)?;
+                }
+            } else if rtag != 1 && rtag != 3 {
                 return Err("unknown result type tag".to_string());
+            } else {
+                crate::value::skip_value(&mut r)?;
             }
-            crate::value::skip_value(&mut r)?;
         }
         let cnt = r.take_count("instruction count")?;
         for _ in 0..cnt {

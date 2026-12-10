@@ -2170,7 +2170,9 @@ fn eval_cbor(path: &str, budget: u64) {
             if let Some(Cbor::Bytes(b)) = f.get(3) {
                 callee_targets.push(calls::call_targets_all(b, true).unwrap_or_default());
                 let argc = match f.get(1) {
-                    Some(Cbor::Bytes(x)) => (x.len() / 8 / 4) as u64,
+                    // T149: parsed signature count (container sigs are
+                    // variable-length; never byte-length/4).
+                    Some(Cbor::Bytes(x)) => interp::dec_bound_sigs(x).map(|s| s.len() as u64).unwrap_or(0),
                     _ => 0,
                 };
                 max_frame_live = max_frame_live.max(

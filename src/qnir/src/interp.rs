@@ -126,7 +126,7 @@ enum Exec {
     TblBatch { a: u64, batch: u64, cnt: u64 },
     TblRoot { a: u64 },
     // qir-enc-4 call surface (§8.2–§8.4).
-    Call { callee: u64, argc: u64, args: Vec<u64>, retc: u64, rets: Vec<i128> },
+    Call { callee: u64, argc: u64, args: Vec<u64>, retc: u64, rets: Vec<BoundSig> },
     Ret { refs: Vec<u64> },
     // qir-enc-5 bootstrap surface (§9.2–§9.3).
     Bitwise { tag: u64, a: u64, b: u64, w: u64 },
@@ -144,8 +144,10 @@ struct ExecInsn {
 struct ExecBlock {
     id: u64,
     insns: Vec<ExecInsn>,
-    /// T115: the declared block-argument signature `(type tag, bound)`.
-    arg_bnds: Vec<(u64, i128)>,
+    /// T115: the declared block-argument signature `(type tag, bound)`;
+    /// T149: boundary signatures may be `BoundSig::Container` at callee
+    /// block 0 (`rtag = 2`, §8.2.1).
+    arg_bnds: Vec<BoundSig>,
 }
 
 fn words_to_bytes(ws: &[u64]) -> Vec<u8> {
@@ -232,6 +234,78 @@ fn dec_bnd(r: &mut WordReader) -> Result<i128, String> {
     }
     let b = dec_value(r)?;
     value_as_i128(&b, "bound")
+}
+
+/// T149 (§8.2.1): a declared boundary bound signature. `Scalar` keeps the
+/// pre-T149 `(rtag, bound)` pair; `Container` is the `rtag = 2` linear
+/// container signature (subtype word, capacity, element/key/val bounds).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum BoundSig {
+    Scalar { rtag: u64, bound: i128 },
+    Container { subtype: u64, cap: u64, bounds: Vec<u64> },
+}
+
+fn dec_pos_u64(r: &mut WordReader) -> Result<u64, String> {
+    match dec_value(r)? {
+        Value::Int { neg: false, mag } => {
+            let mut m: u128 = 0;
+            for w in mag {
+                if m > (u64::MAX as u128) >> 64 {
+                    return Err("bound out of range".to_string());
+                }
+                m = (m << 64) | w as u128;
+            }
+            if m > u64::MAX as u128 {
+                Err("bound out of range".to_string())
+            } else {
+                Ok(m as u64)
+            }
+        }
+        _ => Err("bound must be a non-negative integer".to_string()),
+    }
+}
+
+/// T149: decode one boundary `bnd` signature. `allow_container` is true
+/// only at the §8.2.1 positions (key-9 arg/ret bnds, callee block-0
+/// arg_bnds, `OP_CALL` ret_bnds); elsewhere rtag 2 rejects like any
+/// undeclared tag. Scalar decoding is identical to `dec_bnd`.
+pub(crate) fn dec_bound_sig(r: &mut WordReader, allow_container: bool) -> Result<BoundSig, String> {
+    let rt = r.next("instruction")?;
+    if rt == 2 {
+        if !allow_container {
+            return Err("unknown result type tag".to_string());
+        }
+        let subtype = r.next("instruction")?;
+        if subtype != crate::containers::ARRAY_RRB16 && subtype != crate::containers::TABLE_MBTREE16 {
+            return Err("unknown container subtype".to_string());
+        }
+        let cap = dec_pos_u64(r)?;
+        if cap > crate::containers::MAX_CAP {
+            return Err("cap_bnd exceeds max_cap".to_string());
+        }
+        let n = if subtype == crate::containers::ARRAY_RRB16 { 1 } else { 2 };
+        let mut bounds = Vec::with_capacity(n);
+        for _ in 0..n {
+            bounds.push(dec_pos_u64(r)?);
+        }
+        return Ok(BoundSig::Container { subtype, cap, bounds });
+    }
+    if rt != 1 && rt != 3 && rt != 4 && rt != 5 {
+        return Err("unknown result type tag".to_string());
+    }
+    let b = dec_value(r)?;
+    Ok(BoundSig::Scalar { rtag: rt, bound: value_as_i128(&b, "bound")? })
+}
+
+/// T149: decode a whole key-9 signature byte string into boundary sigs.
+pub(crate) fn dec_bound_sigs(bytes: &[u8]) -> Result<Vec<BoundSig>, String> {
+    let words = words_of(bytes)?;
+    let mut r = WordReader::new(&words);
+    let mut out = Vec::new();
+    while r.i < words.len() {
+        out.push(dec_bound_sig(&mut r, true)?);
+    }
+    Ok(out)
 }
 
 fn dec_edge_exec(r: &mut WordReader) -> Result<(u64, Vec<u64>), String> {
@@ -417,7 +491,7 @@ pub(crate) fn peak_live_values(
 /// (`argc` = declared block-0 argument count). Used by the `--eval-cbor`
 /// static gateway (`main.rs` via `calls::frame_peak_live`).
 pub(crate) fn stream_peak_live(stream: &[u8], argc: u64, max_tag: u64) -> Result<u64, String> {
-    let cb = decode_exec_stream(stream, max_tag)?;
+    let cb = decode_exec_stream(stream, max_tag, true)?;
     let (sids, args) = make_sids(&cb, argc as usize, argc as usize);
     Ok(peak_live_values(&cb, &sids, &args))
 }
@@ -459,21 +533,28 @@ fn validate_exec_edges(blocks: &[ExecBlock], n_blocks: usize) -> Result<(), Stri
 /// Execution decode of the committed instruction stream: per block its id,
 /// argument signature, instruction count, and instructions with every
 /// operand kept (the transition relation consumes them all).
-fn decode_exec_stream(stream: &[u8], max_tag: u64) -> Result<Vec<ExecBlock>, String> {
+fn decode_exec_stream(stream: &[u8], max_tag: u64, callee: bool) -> Result<Vec<ExecBlock>, String> {
     let words = words_of(stream)?;
     let mut r = WordReader::new(&words);
     let mut blocks = Vec::new();
     while r.i < words.len() {
         let id = r.next("instruction")?;
         let arity = r.take_count("block argument signature")?;
-        let mut arg_bnds: Vec<(u64, i128)> = Vec::with_capacity(arity as usize);
+        // T149: container signatures (`rtag = 2`) are admitted only at a
+        // callee's block-0 argument signature (§8.2.1).
+        let allow_container = callee && blocks.is_empty();
+        let mut arg_bnds: Vec<BoundSig> = Vec::with_capacity(arity as usize);
         for _ in 0..arity {
-            let t = r.next("instruction")?;
-            if t != 1 && t != 3 {
-                return Err("unknown result type tag".to_string());
+            if allow_container {
+                arg_bnds.push(dec_bound_sig(&mut r, true)?);
+            } else {
+                let t = r.next("instruction")?;
+                if t != 1 && t != 3 {
+                    return Err("unknown result type tag".to_string());
+                }
+                let b = dec_value(&mut r)?;
+                arg_bnds.push(BoundSig::Scalar { rtag: t, bound: value_as_i128(&b, "block argument bound")? });
             }
-            let b = dec_value(&mut r)?;
-            arg_bnds.push((t, value_as_i128(&b, "block argument bound")?));
         }
         let cnt = r.take_count("instruction count")?;
         let mut insns = Vec::with_capacity(cnt);
@@ -651,7 +732,7 @@ fn decode_exec_stream(stream: &[u8], max_tag: u64) -> Result<Vec<ExecBlock>, Str
                     for _ in 0..argc { args.push(r.next("instruction")?); }
                     let retc = r.take_count("call return count")?;
                     let mut rets = Vec::with_capacity(retc as usize);
-                    for _ in 0..retc { rets.push(dec_bnd(&mut r)?); }
+                    for _ in 0..retc { rets.push(dec_bound_sig(&mut r, true)?); }
                     Exec::Call { callee, argc: argc as u64, args, retc: retc as u64, rets }
                 }
                 31 => {
@@ -959,6 +1040,9 @@ enum Transfer {
     Miss(Token, u64),
     Call { callee: usize, args: Vec<u64>, ret_sid: u64, ret_bound: i128 },
     Ret { val: i128 },
+    /// T149 (§8.2.1): a container return moves its live instance back to
+    /// the caller's `OP_CALL` destination sid.
+    RetContainer { from_sid: u64, iid: u64 },
     Halt,
 }
 
@@ -967,8 +1051,14 @@ fn etc_err() -> FatalErr {
 }
 
 /// T115: validate one transferred block-argument value against the target
-/// block's declared `(type tag, bound)`.
-fn check_arg_value(v: &Value, rtag: u64, bound: i128) -> Result<(), FatalErr> {
+/// block's declared `(type tag, bound)`. T149: a container signature here
+/// is unreachable (edge-arg positions never decode `rtag = 2`) and fails
+/// closed.
+fn check_arg_value(v: &Value, sig: &BoundSig) -> Result<(), FatalErr> {
+    let (rtag, bound) = match sig {
+        BoundSig::Scalar { rtag, bound } => (*rtag, *bound),
+        BoundSig::Container { .. } => return Err(etc_err()),
+    };
     match (rtag, v) {
         (1, Value::Int { neg, mag }) => {
             let mut m: u128 = 0;
@@ -1049,6 +1139,10 @@ struct Machine<'a> {
     arg_sids: Vec<Vec<u64>>,
     callee_bh: Vec<u64>,
     callee_words: Vec<Vec<u64>>,
+    /// T149: key-9 declared boundary signatures per callee (§8.2.1),
+    /// aligned with `callee_blocks` order.
+    callee_arg_sigs: Vec<Vec<BoundSig>>,
+    callee_ret_sigs: Vec<Vec<BoundSig>>,
     n_callees: usize,
     /// §8.3 hash-chained frame stack and active frame state.
     stack_root: Vec<u8>,
@@ -1091,7 +1185,7 @@ impl<'a> Machine<'a> {
             "qir-enc-3" => 29,
             _ => 16,
         };
-        let blocks = decode_exec_stream(&words_to_bytes(&stream_words), max_tag)?;
+        let blocks = decode_exec_stream(&words_to_bytes(&stream_words), max_tag, false)?;
         validate_exec_edges(&blocks, blocks.len())?;
         let mut callee_blocks: Vec<Vec<ExecBlock>> = Vec::new();
         let mut callee_sids: Vec<Vec<Vec<Option<u64>>>> = Vec::new();
@@ -1099,18 +1193,34 @@ impl<'a> Machine<'a> {
         let mut callee_live: Vec<u64> = Vec::new();
         let mut callee_bh: Vec<u64> = Vec::new();
         let mut callee_words: Vec<Vec<u64>> = Vec::new();
+        let mut callee_arg_sigs: Vec<Vec<BoundSig>> = Vec::new();
+        let mut callee_ret_sigs: Vec<Vec<BoundSig>> = Vec::new();
         for rec in &intent.callees {
             if let Cbor::Array(f) = rec {
                 if let Cbor::Bytes(b) = &f[3] {
                     if b.is_empty() {
                         continue;
                     }
-                    let cb = decode_exec_stream(b, max_tag)?;
+                    let cb = decode_exec_stream(b, max_tag, true)?;
                     validate_exec_edges(&cb, cb.len())?;
                     callee_words.push(words_of(b)?);
-                    let arity_words = match &f[1] { Cbor::Bytes(x) => x.len() / 8, _ => 0 };
-                    let arity = arity_words / 4; // one bnd = 4 words (rtag + INT_POS)
-                    let (csids, cargs) = make_sids(&cb, arity as usize, arity as usize);
+                    // T149: parse declared boundary signatures (§8.2.1);
+                    // arity is the parsed signature count (container
+                    // signatures are variable-length, never bytes/4).
+                    let arg_sigs = match &f[1] { Cbor::Bytes(x) => dec_bound_sigs(x)?, _ => Vec::new() };
+                    let ret_sigs = match &f[2] { Cbor::Bytes(x) => dec_bound_sigs(x)?, _ => Vec::new() };
+                    // Signature agreement (§8.2/T149): container-bearing
+                    // signature sets must match block-0 exactly (count and
+                    // per-position signature). Pure-scalar legacy callees
+                    // keep the pre-T149 tolerance (shipped fixtures declare
+                    // block-0 arity independently of key-9 argc).
+                    if arg_sigs.iter().any(|s| matches!(s, BoundSig::Container { .. }))
+                        && cb[0].arg_bnds != arg_sigs
+                    {
+                        return Err("callee block-0 arg_bnds mismatch (K6a)".to_string());
+                    }
+                    let arity = arg_sigs.len();
+                    let (csids, cargs) = make_sids(&cb, arity, arity);
                     // T127: peak simultaneously live static ids (exact
                     // backward liveness, draft.36.3). Mirrors Python's
                     // `frame_live_values` / `callee_live.append`.
@@ -1127,6 +1237,8 @@ impl<'a> Machine<'a> {
                         bhat::b_hat(&ib, profile)
                     };
                     callee_bh.push(cbh.unwrap_or(0));
+                    callee_arg_sigs.push(arg_sigs);
+                    callee_ret_sigs.push(ret_sigs);
                     callee_blocks.push(cb);
                 }
             }
@@ -1136,20 +1248,11 @@ impl<'a> Machine<'a> {
         }
         // T36(c): static K6a & call-graph validation (docs/qnir_calls.md §8.2).
         // Collect per-callee declared arity (block-0 argc) and ret count.
+        // T149: counts come from the parsed §8.2.1 signatures (aligned with
+        // `callee_blocks`), never from signature byte lengths.
         let n_cal = callee_blocks.len();
-        let mut callee_arity: Vec<usize> = Vec::with_capacity(n_cal);
-        let mut callee_retc: Vec<usize> = Vec::with_capacity(n_cal);
-        for rec in &intent.callees {
-            if let Cbor::Array(f) = rec {
-                let a = match &f[1] { Cbor::Bytes(x) => x.len() / 8 / 4, _ => 0 };
-                let r = match &f[2] { Cbor::Bytes(x) => x.len() / 8 / 4, _ => 0 };
-                callee_arity.push(a);
-                callee_retc.push(r);
-            } else {
-                callee_arity.push(0);
-                callee_retc.push(0);
-            }
-        }
+        let callee_arity: Vec<usize> = callee_arg_sigs.iter().map(|s| s.len()).collect();
+        let callee_retc: Vec<usize> = callee_ret_sigs.iter().map(|s| s.len()).collect();
         // Static validation across caller + every callee.
         let mut check_calls = |blocks: &[ExecBlock], caller_callee: Option<usize>| -> Result<(), String> {
             for eb in blocks {
@@ -1158,6 +1261,18 @@ impl<'a> Machine<'a> {
                         let cid = *callee as usize;
                         if cid >= n_cal {
                             return Err(format!("unknown callee_id {} (K6a)", callee));
+                        }
+                        // T149: strict argc/retc-vs-signature agreement only
+                        // when signatures are declared (legacy hand-built
+                        // envelopes declare empty signature bytes and keep
+                        // the pre-T149 integer-only behavior).
+                        if (callee_arity[cid] != 0 && *argc as usize != callee_arity[cid])
+                            || (callee_retc[cid] != 0 && *retc as usize != callee_retc[cid])
+                        {
+                            return Err(format!(
+                                "K6a: callee_id {} arity mismatch (argc/retc vs declared signatures)",
+                                callee
+                            ));
                         }
                         if let Some(i) = caller_callee {
                             // K6a: inside callee i, OP_CALL may only target callee_id > i.
@@ -1292,6 +1407,8 @@ impl<'a> Machine<'a> {
             callee_live,
             callee_bh,
             callee_words,
+            callee_arg_sigs,
+            callee_ret_sigs,
             n_callees: intent.callees.len(),
             stack_root: crate::sha256::sha256(&[0x02]).to_vec(),
             frames: Vec::new(),
@@ -1417,7 +1534,7 @@ impl<'a> Machine<'a> {
             .iter()
             .map(|r| self.read_value(*r))
             .collect::<Result<Vec<_>, _>>()?;
-        let (tbnds, tsids): (Vec<(u64, i128)>, Vec<u64>) = if prog == 0 {
+        let (tbnds, tsids): (Vec<BoundSig>, Vec<u64>) = if prog == 0 {
             let tb = &self.blocks[target as usize];
             (tb.arg_bnds.clone(), self.arg_sids[target as usize].clone())
         } else {
@@ -1427,8 +1544,8 @@ impl<'a> Machine<'a> {
         if values.len() != tbnds.len() || tsids.len() != values.len() {
             return Err(etc_err());
         }
-        for (v, (rtag, bound)) in values.iter().zip(tbnds.iter()) {
-            check_arg_value(v, *rtag, *bound)?;
+        for (v, sig) in values.iter().zip(tbnds.iter()) {
+            check_arg_value(v, sig)?;
         }
         self.active_args.clear();
         for (i, v) in values.into_iter().enumerate() {
@@ -1703,6 +1820,25 @@ impl<'a> Machine<'a> {
                         pc = (f.ret_pc.0, f.ret_pc.1 + 1);
                     }
                 }
+                Transfer::RetContainer { from_sid, iid } => {
+                    if let Some(f) = self.frames.pop() {
+                        let used = self.acc.charged.saturating_sub(f.charged_at_call);
+                        let residue = f.reserve.saturating_sub(used + 6);
+                        let _ = residue;
+                        self.stack_root = f.parent_root.clone();
+                        self.current = f.saved_current;
+                        self.active_args = f.saved_active_args;
+                        // T149: move the returned instance back under the
+                        // caller's destination sid (ownership transfers).
+                        if let Some(c) = self.containers.remove(&(from_sid, iid)) {
+                            self.containers.insert((f.ret_sid, iid), c);
+                        }
+                        self.store.insert((f.ret_sid, iid), Value::int(0));
+                        self.current.insert(f.ret_sid, iid);
+                        prog = f.ret_prog;
+                        pc = (f.ret_pc.0, f.ret_pc.1 + 1);
+                    }
+                }
                 Transfer::To { target, .. } => pc = (target, 0),
                 Transfer::Fall => pc = (blk as u64, idx as u64 + 1),
                 Transfer::Halt => unreachable!(),
@@ -1713,6 +1849,27 @@ impl<'a> Machine<'a> {
     fn sid_for(op: &Exec, pc: (u64, u64), sids: &[Vec<Option<u64>>]) -> u64 {
         let _ = op;
         sids[pc.0 as usize][pc.1 as usize].unwrap_or(0)
+    }
+
+    /// T149 (§8.2.1): a moved container instance must satisfy its declared
+    /// boundary signature: subtype equal, instance capacity within the
+    /// declared cap, element bound within the declared element bound
+    /// (table: value bound, plus every key within the declared key bound).
+    fn check_container_sig(c: &containers::Container, sig: &BoundSig) -> Result<(), FatalErr> {
+        let BoundSig::Container { subtype, cap, bounds } = sig else {
+            return Err(etc_err());
+        };
+        if c.subtype != *subtype || c.cap_bnd > *cap {
+            return Err(etc_err());
+        }
+        if *subtype == containers::ARRAY_RRB16 {
+            if c.elem_bnd > bounds[0] {
+                return Err(etc_err());
+            }
+        } else if c.elem_bnd > bounds[1] || c.pairs().iter().any(|(k, _)| *k > bounds[0]) {
+            return Err(etc_err());
+        }
+        Ok(())
     }
 
     fn container_at(&self, sid: u64) -> Result<&containers::Container, FatalErr> {
@@ -2157,14 +2314,55 @@ impl<'a> Machine<'a> {
                 // outer escrow; only its residue is refunded at OP_RET.
                 // Read every argument from the caller's instance context
                 // before replacing it; callee ids 0..argc-1 may collide with
-                // live caller sids (docs/qnir_calls.md §8.2).
-                let arg_values: Vec<i128> = args.iter().map(|a| self.ref_int(*a)).collect::<Result<Vec<_>, _>>()?;
-                let saved_current = std::mem::take(&mut self.current);
-                for (i, v) in arg_values.into_iter().enumerate() {
-                    self.mint(i as u64, Value::int(v)); // callee block-argument ids 0..argc-1
+                // live caller sids (docs/qnir_calls.md §8.2). T149: container
+                // arguments move (§8.2.1) — resolve the caller's live
+                // instance, check it against the declared signature, then
+                // invalidate the caller sid in the suspended context so
+                // post-call access (or a duplicate pass) fails.
+                let arg_sigs = self.callee_arg_sigs[cid].clone();
+                let mut scalar_vals: Vec<Option<i128>> = Vec::with_capacity(args.len());
+                let mut moves: Vec<(u64, u64, u64)> = Vec::new(); // (caller sid, iid, callee sid)
+                for (i, a) in args.iter().enumerate() {
+                    match arg_sigs.get(i) {
+                        Some(sig @ BoundSig::Container { .. }) => {
+                            if moves.iter().any(|(cs, _, _)| cs == a) {
+                                return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: Cow::Borrowed("EXPRESSION_TOO_COMPLEX") });
+                            }
+                            let iid = self.current.get(a).copied().ok_or_else(|| FatalErr {
+                                ttype: TT_EXPRESSION_TOO_COMPLEX,
+                                reason: Cow::Owned(format!("undefined sid {a}")),
+                            })?;
+                            let c = self.containers.get(&(*a, iid)).ok_or_else(|| FatalErr {
+                                ttype: TT_EXPRESSION_TOO_COMPLEX, reason: Cow::Borrowed("EXPRESSION_TOO_COMPLEX"),
+                            })?;
+                            Self::check_container_sig(c, sig)?;
+                            moves.push((*a, iid, i as u64));
+                            scalar_vals.push(None);
+                        }
+                        _ => scalar_vals.push(Some(self.ref_int(*a)?)),
+                    }
+                }
+                let mut saved_current = std::mem::take(&mut self.current);
+                for (csid, _, _) in &moves {
+                    saved_current.remove(csid);
+                }
+                for (i, v) in scalar_vals.into_iter().enumerate() {
+                    if let Some(v) = v {
+                        self.mint(i as u64, Value::int(v)); // callee block-argument ids 0..argc-1
+                    }
+                }
+                for (csid, iid, callee_sid) in moves {
+                    if let Some(c) = self.containers.remove(&(csid, iid)) {
+                        self.containers.insert((callee_sid, iid), c);
+                    }
+                    self.store.insert((callee_sid, iid), Value::int(0));
+                    self.current.insert(callee_sid, iid);
                 }
                 let ret_sid = Self::sid_for(op, pc, sids);
-                let ret_bound = rets.first().copied().unwrap_or(0);
+                let ret_bound = match rets.first() {
+                    Some(BoundSig::Scalar { bound, .. }) => *bound,
+                    _ => 0,
+                };
                 self.frames.push(Frame {
                     callee: cid,
                     ret_pc: pc,
@@ -2186,6 +2384,28 @@ impl<'a> Machine<'a> {
             }
             Exec::Ret { refs } => {
                 if self.frames.is_empty() {
+                    return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: Cow::Borrowed("EXPRESSION_TOO_COMPLEX") });
+                }
+                // T149 (§8.2.1): a sole container return moves back after a
+                // signature check; a container signature in any other
+                // position (multi-return member) is not yet movable here.
+                let frame_callee = self.frames.last().map(|f| f.callee).unwrap_or(usize::MAX);
+                let ret_sigs = self.callee_ret_sigs.get(frame_callee).cloned().unwrap_or_default();
+                if ret_sigs.len() == 1 && refs.len() == 1 {
+                    if let Some(sig @ BoundSig::Container { .. }) = ret_sigs.first() {
+                        let r0 = refs[0];
+                        let iid = self.current.get(&r0).copied().ok_or_else(|| FatalErr {
+                            ttype: TT_EXPRESSION_TOO_COMPLEX,
+                            reason: Cow::Owned(format!("undefined sid {r0}")),
+                        })?;
+                        let c = self.containers.get(&(r0, iid)).ok_or_else(|| FatalErr {
+                            ttype: TT_EXPRESSION_TOO_COMPLEX, reason: Cow::Borrowed("EXPRESSION_TOO_COMPLEX"),
+                        })?;
+                        Self::check_container_sig(c, sig)?;
+                        return Ok(Some(Transfer::RetContainer { from_sid: r0, iid }));
+                    }
+                }
+                if ret_sigs.iter().any(|s| matches!(s, BoundSig::Container { .. })) {
                     return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: Cow::Borrowed("EXPRESSION_TOO_COMPLEX") });
                 }
                 let val = refs.first().map(|r| self.ref_int(*r)).transpose()?.unwrap_or(0);
