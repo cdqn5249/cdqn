@@ -31,6 +31,14 @@ const PAIRS: [(&str, &str, &str, bool, bool, bool); 8] = [
     ("neg_vs_pos", "-Q(5) -> lhs : TT;\n", "Q(2) -> rhs : TT;\n", true, false, false),
 ];
 
+fn qnir_cmd() -> PathBuf {
+    let rel = repo_path("src/qnir/target/release/qnir.exe");
+    if rel.exists() { return rel; }
+    let dbg = repo_path("src/qnir/target/debug/qnir.exe");
+    if dbg.exists() { return dbg; }
+    repo_path("src/qnir/target/release/qnir")
+}
+
 fn repo_path(rel: &str) -> PathBuf {
     PathBuf::from(ROOT).join("../..").join(rel)
 }
@@ -71,7 +79,7 @@ fn expected(op: &str, pair: &(&str, &str, &str, bool, bool, bool)) -> bool {
 
 #[test]
 fn every_comparison_operator_returns_exact_boolean_value() {
-    let qnir = repo_path("src/qnir/target/debug/qnir.exe");
+    let qnir = qnir_cmd();
     assert!(qnir.exists(), "qnir binary required for value assertions");
     let script = repo_path("src/qnir-py/qnir_ref.py");
     let py = python_cmd();
@@ -137,7 +145,7 @@ fn every_comparison_operator_returns_exact_boolean_value() {
 // operand rejects EXPRESSION_TOO_COMPLEX in both artifacts (T85 parity).
 #[test]
 fn q3_cmp_returns_exact_trivalent_rust_python_parity() {
-    let qnir = repo_path("src/qnir/target/debug/qnir.exe");
+    let qnir = qnir_cmd();
     assert!(qnir.exists(), "qnir binary required for value assertions");
     let script = repo_path("src/qnir-py/qnir_ref.py");
     let py = python_cmd();
@@ -248,7 +256,7 @@ fn q3_cmp_returns_exact_trivalent_rust_python_parity() {
 // src/qnir* change.
 #[test]
 fn q4_zoom_cmp_returns_exact_trivalent_rust_python_parity() {
-    let qnir = repo_path("src/qnir/target/debug/qnir.exe");
+    let qnir = qnir_cmd();
     assert!(qnir.exists(), "qnir binary required for value assertions");
     let script = repo_path("src/qnir-py/qnir_ref.py");
     let py = python_cmd();

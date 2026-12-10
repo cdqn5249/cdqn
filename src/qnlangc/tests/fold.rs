@@ -17,6 +17,14 @@ fn src(body: &str) -> String {
     format!("{}{}", GROUND, body)
 }
 
+fn qnir_cmd() -> PathBuf {
+    let rel = repo_path("src/qnir/target/release/qnir.exe");
+    if rel.exists() { return rel; }
+    let dbg = repo_path("src/qnir/target/debug/qnir.exe");
+    if dbg.exists() { return dbg; }
+    repo_path("src/qnir/target/release/qnir")
+}
+
 fn repo_path(rel: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..").join(rel)
 }
@@ -72,7 +80,7 @@ fn last_scalar(out: &str) -> Option<i128> {
 #[test]
 fn qmetric_dot_tuple_contracts_elementwise_and_executes() {
     let ground = "Q(dcc) d;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\nQ(type) T : Qm[-255..255];\nQ(type) Pair : Q(tuple)<T, T>;\nQ(anchor) z : Q(0) : T;\nQ(metric) m : eta(1,1,1);\n";
-    let qnir = repo_path("src/qnir/target/debug/qnir.exe");
+    let qnir = qnir_cmd();
     for (tag, pa, pb, want) in [
         ("dot23", "(Q(2), Q(3))", "(Q(4), Q(5))", 23i128),
         ("dot0", "(Q(0), Q(1))", "(Q(1), Q(0))", 0i128),
@@ -120,7 +128,7 @@ fn fold_byte_array_uses_elem_bnd_and_rust_python_agree() {
     let path = tmp_file("bytes");
     std::fs::write(&path, r.cbor.as_ref().unwrap()).unwrap();
 
-    let qnir = repo_path("src/qnir/target/debug/qnir.exe");
+    let qnir = qnir_cmd();
     let rust_out = if qnir.exists() {
         let o = Command::new(&qnir).arg("--eval-cbor").arg(&path).output().expect("run qnir");
         let out = String::from_utf8_lossy(&o.stdout).to_string();

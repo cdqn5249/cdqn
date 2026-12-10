@@ -14,6 +14,14 @@ const TABLE_PARAM: &str = "Q(pattern) p(t : Q(table)<u64,u64,cap(2)>) -> u64 ![m
 
 const CALLEE_FOLD: &str = "Q(pattern) fold1(b0 : u64) -> u64 ![may_emit(receipt)] {\n  Q(arr_new)<u8, cap(2)> -> arr : Q(array)<u8, cap(2)>;\n  Q(store)(arr, b0) -> a0 : Q(array)<u8, cap(2)>;\n  Q(store)(a0, Q(0)) -> a1 : Q(array)<u8, cap(2)>;\n  Q(fold) a1 over [Q(1)..<Q(2)] init(Q(arr_new)<u64, cap(1)>) as (zzacc, jj) {\n    -> Q(arr_set)(zzacc, jj - Q(1), Q(arr_get)(a1, jj - Q(1)))\n  } -> toks : Q(array)<u64, cap(1)>;\n  Q(arr_get)(toks, Q(0)) -> vv : u64;\n  Q(drop)(a1);\n  Q(drop)(toks);\n  -> vv\n}\nfold1(Q(65)) -> out : u64;\nemit receipt;\n";
 
+fn qnir_cmd() -> PathBuf {
+    let rel = repo_path("src/qnir/target/release/qnir.exe");
+    if rel.exists() { return rel; }
+    let dbg = repo_path("src/qnir/target/debug/qnir.exe");
+    if dbg.exists() { return dbg; }
+    repo_path("src/qnir/target/release/qnir")
+}
+
 fn repo_path(rel: &str) -> PathBuf {
     PathBuf::from(ROOT).join("../..").join(rel)
 }
@@ -88,7 +96,7 @@ fn callee_local_array_fold_still_succeeds_in_rust_and_python() {
         "callee"
     ));
     std::fs::write(&path, r.cbor.as_ref().unwrap()).unwrap();
-    let qnir = repo_path("src/qnir/target/debug/qnir.exe");
+    let qnir = qnir_cmd();
     let rust_out = if qnir.exists() {
         let o = Command::new(&qnir)
             .arg("--eval-cbor")

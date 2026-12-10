@@ -18,6 +18,14 @@ const CALLEE_FOLD: &str = "Q(pattern) fold1(b0 : u64) -> u64 ![may_emit(receipt)
 
 const NESTED: &str = "Q(pattern) inner(x : u64) -> u64 ![may_emit(receipt)] {\n  x + Q(1) -> rr : u64;\n  -> rr\n}\nQ(pattern) outer(p : u64) -> u64 ![may_emit(receipt)] {\n  p + Q(1) -> qq : u64;\n  inner(qq) -> bb : u64;\n  p + bb -> ss : u64;\n  -> ss\n}\nQ(arr_new)<u64, cap(1)> -> aa : Q(array)<u64, cap(1)>;\nQ(store)(aa, Q(7)) -> aa1 : Q(array)<u64, cap(1)>;\nouter(Q(5)) -> out : u64;\nQ(12) -> want : u64;\n(out != want) -> diff : u64;\nQ(arr_get)(aa1, diff) -> rv : u64;\nQ(drop)(aa1);\nemit receipt;\n";
 
+fn qnir_cmd() -> PathBuf {
+    let rel = repo_path("src/qnir/target/release/qnir.exe");
+    if rel.exists() { return rel; }
+    let dbg = repo_path("src/qnir/target/debug/qnir.exe");
+    if dbg.exists() { return dbg; }
+    repo_path("src/qnir/target/release/qnir")
+}
+
 fn repo_path(rel: &str) -> PathBuf {
     PathBuf::from(ROOT).join("../..").join(rel)
 }
@@ -64,7 +72,7 @@ fn check_success_pair(label: &str, body: &str, expect_b_hat: u64, expect_p1: &st
     ));
     std::fs::write(&path, r.cbor.as_ref().unwrap()).unwrap();
 
-    let qnir = repo_path("src/qnir/target/debug/qnir.exe");
+    let qnir = qnir_cmd();
     let rust_out = if qnir.exists() {
         let o = Command::new(&qnir)
             .arg("--eval-cbor")

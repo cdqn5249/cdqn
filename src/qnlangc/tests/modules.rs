@@ -25,6 +25,15 @@ fn sha256_hex(data: &[u8]) -> String {
 
 static TMP_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+fn qnir_cmd() -> PathBuf {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let rel = root.join("../qnir/target/release/qnir.exe");
+    if rel.exists() { return rel; }
+    let dbg = root.join("../qnir/target/debug/qnir.exe");
+    if dbg.exists() { return dbg; }
+    root.join("../qnir/target/release/qnir")
+}
+
 fn tmp_dir(tag: &str) -> PathBuf {
     // strictly isolated per test invocation: unique tag + atomic monotonic
     // counter, so concurrent tests never share a directory.
@@ -123,7 +132,7 @@ fn diamond_shared_library_merges_once_and_runs_with_distinct_aliases() {
 
         let cbor = sub.join("main.cbor");
         std::fs::write(&cbor, r.cbor.as_ref().unwrap()).unwrap();
-        let qnir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../qnir/target/debug/qnir.exe");
+        let qnir = qnir_cmd();
         let out = Command::new(&qnir).arg("--eval-cbor").arg(&cbor).arg("--budget").arg("8192").output().expect("run qnir");
         let rust = String::from_utf8_lossy(&out.stdout).to_string();
         assert!(rust.contains("outcome: SUCCESS"), "{tag} rust: {rust}");

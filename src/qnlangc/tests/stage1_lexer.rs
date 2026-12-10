@@ -15,6 +15,14 @@ fn sha256_file(path: &PathBuf) -> String {
     qnlangc::sha256::hex(&qnlangc::sha256::sha256(&std::fs::read(path).unwrap()))
 }
 
+fn qnir_cmd() -> PathBuf {
+    let rel = repo_path("src/qnir/target/release/qnir.exe");
+    if rel.exists() { return rel; }
+    let dbg = repo_path("src/qnir/target/debug/qnir.exe");
+    if dbg.exists() { return dbg; }
+    repo_path("src/qnir/target/release/qnir")
+}
+
 fn repo_path(rel: &str) -> PathBuf {
     PathBuf::from(ROOT).join("../..").join(rel)
 }
@@ -91,7 +99,7 @@ fn scalar_token_classification_succeeds_in_rust_and_python() {
     let cbor_path = d.join("driver.cbor");
     std::fs::write(&cbor_path, r.cbor.as_ref().unwrap()).unwrap();
 
-    let qnir = repo_path("src/qnir/target/debug/qnir.exe");
+    let qnir = qnir_cmd();
     let rust_out = if qnir.exists() {
         let o = Command::new(&qnir)
             .arg("--eval-cbor")
@@ -148,7 +156,7 @@ fn array_lexer_driver_succeeds_in_rust_and_python() {
 
     let cbor_path = d.join("driver.cbor");
     std::fs::write(&cbor_path, ok5.cbor.as_ref().unwrap()).unwrap();
-    let qnir = repo_path("src/qnir/target/debug/qnir.exe");
+    let qnir = qnir_cmd();
     let rust_out = if qnir.exists() {
         let o = Command::new(&qnir)
             .arg("--eval-cbor")
@@ -226,7 +234,7 @@ fn lex2_returns_exact_packed_tokens_for_all_classes() {
     let d = temp_dir("values");
     std::fs::copy(stage1("lexer.qnl"), d.join("lexer.qnl")).unwrap();
     std::fs::copy(stage1("types.qnl"), d.join("types.qnl")).unwrap();
-    let qnir = repo_path("src/qnir/target/debug/qnir.exe");
+    let qnir = qnir_cmd();
     assert!(qnir.exists(), "qnir binary required for value assertions");
     let script = repo_path("src/qnir-py/qnir_ref.py");
     let py = python_cmd();

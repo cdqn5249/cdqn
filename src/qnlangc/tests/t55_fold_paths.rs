@@ -18,6 +18,14 @@ const PARAM_FOLD: &str = "Q(pattern) sum3(arr : Q(array)<u8, cap(4)>) -> u64 ![m
 
 const PURE_LIB: &str = "Q(dcc) d;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\nQ(pattern) one() -> u64 ![may_emit(receipt)] {\n  Q(1) -> v : u64;\n  -> v\n}\n";
 
+fn qnir_cmd() -> PathBuf {
+    let rel = repo_path("src/qnir/target/release/qnir.exe");
+    if rel.exists() { return rel; }
+    let dbg = repo_path("src/qnir/target/debug/qnir.exe");
+    if dbg.exists() { return dbg; }
+    repo_path("src/qnir/target/release/qnir")
+}
+
 fn repo_path(rel: &str) -> PathBuf {
     PathBuf::from(ROOT).join("../..").join(rel)
 }
@@ -62,7 +70,7 @@ fn check_success_pair(label: &str, src: &str, expect_b_hat: u64, expect_p1: &str
 
     let path = std::env::temp_dir().join(format!("qnlangc-t55-{label}-{}.cbor", std::process::id()));
     std::fs::write(&path, r.cbor.as_ref().unwrap()).unwrap();
-    let qnir = repo_path("src/qnir/target/debug/qnir.exe");
+    let qnir = qnir_cmd();
     let rust_out = if qnir.exists() {
         let o = Command::new(&qnir).arg("--eval-cbor").arg(&path).arg("--budget").arg("8192").output().expect("run qnir");
         let out = String::from_utf8_lossy(&o.stdout).to_string();

@@ -18,6 +18,14 @@ fn sha256_file(path: &PathBuf) -> String {
     qnlangc::sha256::hex(&qnlangc::sha256::sha256(&std::fs::read(path).unwrap()))
 }
 
+fn qnir_cmd() -> PathBuf {
+    let rel = repo_path("src/qnir/target/release/qnir.exe");
+    if rel.exists() { return rel; }
+    let dbg = repo_path("src/qnir/target/debug/qnir.exe");
+    if dbg.exists() { return dbg; }
+    repo_path("src/qnir/target/release/qnir")
+}
+
 fn repo_path(rel: &str) -> PathBuf {
     PathBuf::from(ROOT).join("../..").join(rel)
 }
@@ -85,7 +93,7 @@ fn malformed_token_sequence_emits_no_bind() {
     assert!(r.ok, "malformed lowering: {:?}", r.diagnostics.iter().map(|x| &x.code).collect::<Vec<_>>());
     let cbor = d.join("driver.cbor");
     std::fs::write(&cbor, r.cbor.as_ref().unwrap()).unwrap();
-    let qnir = repo_path("src/qnir/target/debug/qnir.exe");
+    let qnir = qnir_cmd();
     let o = Command::new(&qnir).arg("--eval-cbor").arg(&cbor).arg("--budget").arg("100000").output().expect("run qnir");
     let rust = String::from_utf8_lossy(&o.stdout).to_string();
     assert!(rust.contains("outcome: SUCCESS"), "malformed rust: {rust}");
@@ -126,7 +134,7 @@ fn plus_guards_emit_no_bind_on_signed_or_double_plus() {
     std::fs::create_dir_all(&d).unwrap();
     std::fs::copy(stage1("parser.qnl"), d.join("parser.qnl")).unwrap();
     std::fs::copy(stage1("types.qnl"), d.join("types.qnl")).unwrap();
-    let qnir = repo_path("src/qnir/target/debug/qnir.exe");
+    let qnir = qnir_cmd();
     assert!(qnir.exists(), "qnir binary required for guard assertions");
 
     let minus: u64 = 2 << 32;
@@ -193,7 +201,7 @@ fn array_lexer_parser_driver_succeeds_in_rust_and_python() {
 
     let cbor_path = d.join("driver.cbor");
     std::fs::write(&cbor_path, ok5.cbor.as_ref().unwrap()).unwrap();
-    let qnir = repo_path("src/qnir/target/debug/qnir.exe");
+    let qnir = qnir_cmd();
     let rust_out = if qnir.exists() {
         let o = Command::new(&qnir)
             .arg("--eval-cbor")

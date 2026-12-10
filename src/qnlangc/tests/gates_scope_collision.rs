@@ -9,7 +9,12 @@
 use qnlangc::{gates, modules};
 
 fn check_program(name: &str, src: &str) -> Vec<String> {
-    let d = std::env::temp_dir().join(format!("qnlangc-gates-scope-{}-{}", std::process::id(), name));
+    // T147: process-local unique counter — two tests previously shared the
+    // literal name "helper-first", so parallel threads raced on one temp
+    // dir (remove/write interleaving panicked the T145 full gate).
+    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let d = std::env::temp_dir().join(format!("qnlangc-gates-scope-{}-{}-{}", std::process::id(), name, n));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     let root = d.join("driver.qnl");
@@ -68,7 +73,7 @@ fn illegal_arr_program(helper_first: bool) -> String {
 
 #[test]
 fn illegal_arr_on_scalar_rejected_regardless_of_sibling_array_bind() {
-    for (name, first) in [("bad-first", false), ("helper-first", true)] {
+    for (name, first) in [("bad-first", false), ("helper-first-arr", true)] {
         let ds = check_program(name, &illegal_arr_program(first));
         assert!(
             ds.iter().any(|x| {

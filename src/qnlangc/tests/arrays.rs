@@ -41,6 +41,14 @@ fn codes(body: &str) -> Vec<String> {
     gates::check(&p, &s).into_iter().map(|d| d.code).collect()
 }
 
+fn qnir_cmd() -> PathBuf {
+    let rel = repo_path("src/qnir/target/release/qnir.exe");
+    if rel.exists() { return rel; }
+    let dbg = repo_path("src/qnir/target/debug/qnir.exe");
+    if dbg.exists() { return dbg; }
+    repo_path("src/qnir/target/release/qnir")
+}
+
 fn repo_path(rel: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..").join(rel)
 }
@@ -171,7 +179,7 @@ fn success_program_matches_rust_and_python_eval_cbor() {
     let path = tmp_file("full");
     std::fs::write(&path, cbor).unwrap();
 
-    let qnir = repo_path("src/qnir/target/debug/qnir.exe");
+    let qnir = qnir_cmd();
     let rust_out = if qnir.exists() {
         let o = Command::new(&qnir)
             .arg("--eval-cbor")
@@ -217,7 +225,7 @@ fn dynamic_oob_is_expression_too_complex_in_rust_and_python() {
     let path = tmp_file("oob");
     std::fs::write(&path, r.cbor.as_ref().unwrap()).unwrap();
 
-    let qnir = repo_path("src/qnir/target/debug/qnir.exe");
+    let qnir = qnir_cmd();
     let rust_out = if qnir.exists() {
         let o = Command::new(&qnir)
             .arg("--eval-cbor")
