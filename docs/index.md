@@ -2,8 +2,8 @@
 layout: default
 title: CDQN Documentation Portal
 description: Root documentation portal and provisional architectural thesis for the CDQN project and SIMEMP constraints.
-version: 1.14.2
-updated: 2026-11-19
+version: 1.14.3
+updated: 2026-12-10
 author: Christophe Duy Quang Nguyen
 license: Scaling Source License (SSL) 1.0
 license_file: LICENSE.md
@@ -84,8 +84,8 @@ Copyright (c) 2026 Christophe Duy Quang Nguyen. All rights reserved.
 | Field | Specification |
 |---|---|
 | **Portal Title** | CDQN Documentation Portal |
-| **Version** | 1.14.2 |
-| **Last Updated** | 2026-11-19 (Bao Loc, Vietnam) |
+| **Version** | 1.14.3 |
+| **Last Updated** | 2026-12-10 (Bao Loc, Vietnam) |
 | **Author** | Christophe Duy Quang Nguyen |
 | **License** | [Scaling Source License (SSL) 1.0](https://github.com/cdqn5249/cdqn/blob/main/LICENSE.md) |
 | **Status** | Canonical Architectural Portal — Milestone 2 [LAUNCHING] (QnIR [PENDING]; QnLang [PENDING]) |
@@ -118,7 +118,20 @@ Copyright (c) 2026 Christophe Duy Quang Nguyen. All rights reserved.
 
 ## Editorial Correction Record (v1.14.1)
 
-**Source:** the cross-file dependency registered by the committed `docs/simemp.md` v1.2.0 record ("`docs/index.md` — the SSL scaling-threshold table there quotes 3 of 5 thresholds (a touch-up may ride along a later index update)"). **Decision:** under **Axiom 13** this file is a new versioned artifact; the registered touch-up rides this update as an editorial correction applied directly and recorded here — the §5 scaling-threshold enumeration is completed from 3 of the 5 thresholds of `LICENSE.md` §1.5 to all 5 (annual gross revenue >$1,000,000 USD and capital raised/enterprise valuation/AUM >$5,000,000 USD added ahead of the three operational thresholds, which stand unchanged); no heading is renumbered, no other body line is mutated, no withdrawn wording exists, `terms_used` unchanged (53 == 53), and QnIR remains [PENDING].
+**Source:** the cross-file dependency registered by the committed `docs/simemp.md` v1.2.0 record ("`docs/index.md` — the SSL scaling-threshold table there quotes 3 of 5 thresholds (a touch-up may ride along a later index update)"). **Decision:** under **Axiom 13** this file is a new versioned artifact; the registered touch-up rides this update as an editorial correction applied directly and recorded here — the §5 scaling-threshold enumeration is completed from 3 of the 5 thresholds of `LICENSE.md` §1.5 to all 5 (annual gross revenue >1,000,000 USD and capital raised/enterprise valuation/AUM >5,000,000 USD added ahead of the three operational thresholds, which stand unchanged); no heading is renumbered, no other body line is mutated, no withdrawn wording exists, `terms_used` unchanged (53 == 53), and QnIR remains [PENDING].
+
+---
+
+## Revision Record (v1.14.3)
+
+**Source:** the T141 read-only portal preflight at `c3e24679` (complete inventory of `docs/`, the `_config.yml` exclude list, navigation coverage against on-disk specs, the term-include bijection, and a math-delimiter audit), discharged as this consolidated portal sync. **Decision:** purely additive update per **Axiom 13** — all prior records, the milestone diagram, and all math content are preserved verbatim; the only in-place corrections are the §2 implementation-evidence refresh and the dead-link / currency-delimiter fixes enumerated below, each recorded here. This portal is rendered by `docs/_layouts/default.html`, whose MathJax 3 pipeline processes dollar-delimited inline math and double-dollar display math; bare currency amounts are therefore written without a dollar sign (fix 3) so the pipeline cannot misparse them as math delimiters. `terms_used` unchanged: distinct `term.html` include ids == `terms_used` entries (**53 == 53**), zero new glossary slugs, QnIR and QnLang remain **[PENDING]**.
+
+| Change | Sections | Provenance | Status |
+|---|---|---|---|
+| 1. §2 implementation evidence refreshed to verified state (`src/qnlangc` 145/145 incl. T139/T140 multi-block `Q(loop)`/`Q(fold)` `BR`/`JMP` lowering and `dcc_loop_1` wiring; `src/qnir` 76/76, `src/qnir-py` 84/84; Stage-1 bounded `0..99` + signed literals) with `[PENDING]` retained | §2 progress paragraph; front matter + Document Metadata bumped to v1.14.3 / 2026-12-10 | T137–T140 seals; T141 preflight | CANDIDATE |
+| 2. Dead links into `_config.yml`-excluded paths (the `/logs/qnir/*.html` links in the Q5 discharge) repointed to authoritative GitHub blob URLs; candidate/design specs (`dcc_profile`, `qnir_bootstrap`) linked from §2 | Q5 discharge paragraph; §2 progress paragraph | `_config.yml` exclude list (`logs/`, `qnir_goldens.md`, `AiReviews/`) | CANDIDATE |
+| 3. Bare currency dollar signs removed from the v1.14.1 record's threshold sentence (amounts now plain `1,000,000 USD` / `5,000,000 USD`) so the MathJax 3 pipeline cannot pair them as inline math | Editorial Correction Record (v1.14.1), Source paragraph only | T141 math-delimiter audit | CANDIDATE |
+| 4. Companion `docs/_data/navigation.yml` sync (same wave): excluded-path entries repointed to GitHub URLs; six on-disk specs (`cdqn`, `dcc_profile`, `qcc`, `qnir_bootstrap`, `qnlang_custody`, `qnlang_toolchain`) admitted at their verified Jekyll paths | `docs/_data/navigation.yml` | T141 preflight inventory | CANDIDATE |
 
 ---
 
@@ -194,7 +207,7 @@ Development proceeds through consecutive emergence milestones toward an operatio
 
 **CD vs. Layer Note:** The `CD k` labels in the status rows above mirror the Complexity Degree stratification defined in [`docs/abstractionLayers.md`]({{ '/abstractionLayers.html' | relative_url }}) (§5): they index structural composition depth, not layer numbers. The five domain specifications (Qs, Qlog, Qphy, Qchem, Qbio) are orthogonal vertical projections across the execution core (Layers 1 to 3) whose artifacts carry open-ended CD $n$ labels (rendered as plain `CD n` inside the ASCII diagram); they are not additional layers above the Layer 3 execution ceiling.
 
-**Milestone 2 implementation progress (additive, `[PENDING]` retained).** Execution/language evidence has advanced without promoting either specification: QnIR v0.3 Step 6.1 (Containers, `qir-enc-3`), Step 6.2 (Calls, `qir-enc-4`), and Step 6.3a (Bootstrap Primitives — fixed-width bitwise, governed `Q_HASH`, and SCC-additive `bhat`, `qir-enc-5`) are implemented and differentially verified across the Rust artifact (`23/23` tests) and the Python reference implementation. Step 6.3b (`OP_SATURATE` / `SAT_*`) is retained provisionally as a Layer-3 `Q(rsi)` compile-time transform with `qir-enc-5` as the safe fallback and `P_gap = UNRESOLVED` pending multi-host calibration (`docs/boc.md` §2.3, Axiom 13). QnLang Rung-0 Milestone 2 has achieved Stage 0 completion: `src/qnlangc/` is a Rust seed with the explicit three-part `Checker` → `Exposer` → `Compiler` pipeline, 14 gates, `R12'` dual-channel diagnostics, and `qir-enc-5` lowering over `.qnl` source files (`27/27` tests; nine-program Rust/Python `--eval-cbor` byte-identity). **QnIR and QnLang remain `[PENDING]`** — no promotion is claimed.
+**Milestone 2 implementation progress (additive, `[PENDING]` retained; evidence refreshed v1.14.3).** Execution/language evidence has advanced without promoting either specification: QnIR v0.3 Step 6.1 (Containers, `qir-enc-3`), Step 6.2 (Calls, `qir-enc-4`), and Step 6.3a (Bootstrap Primitives — fixed-width bitwise, governed `Q_HASH`, and SCC-additive `bhat`, `qir-enc-5`; see [`docs/qnir_bootstrap.md`]({{ '/qnir_bootstrap.html' | relative_url }})) are implemented and differentially verified across the Rust artifact (`76/76` tests) and the Python reference implementation (`84/84` golden corpus; `E = 5a438424…15da`, K/C/B/F27/F6 digests unchanged). The `dcc_loop_1` / `qir-prof-loop-1` profile (trip ceiling 8; [`docs/dcc_profile.md`]({{ '/dcc_profile.html' | relative_url }})) is registered in both QnIR artifacts and wired in QnLang. Step 6.3b (`OP_SATURATE` / `SAT_*`) is retained provisionally as a Layer-3 `Q(rsi)` compile-time transform with `qir-enc-5` as the safe fallback and `P_gap = UNRESOLVED` pending multi-host calibration (`docs/boc.md` §2.3, Axiom 13). QnLang Rung-0 Milestone 2 has achieved Stage 0 completion: `src/qnlangc/` is a Rust seed with the explicit three-part `Checker` → `Exposer` → `Compiler` pipeline, 14 gates, `R12'` dual-channel diagnostics, and `qir-enc-5` lowering over `.qnl` source files (`145/145` tests; Rust/Python `--eval-cbor` parity incl. multi-block `Q(match)`/`Q(load)`/`Q(loop)`/`Q(fold)` `BR`/`JMP` lowering under `trip_ceiling > 1`); `src/qnlangc-stage1/` covers bounded multi-digit literals `0..99` and signed literals `-Q(0)`/`-Q(1)`/`-Q(42)`. **QnIR and QnLang remain `[PENDING]`** — no promotion is claimed.
 
 ---
 
@@ -308,7 +321,7 @@ The derivations validated in the 2026-10-29 BOC strategy sessions are banked her
 
 The queue's deferral discipline: nothing here is rejected and nothing here is scheduled — each entry is banked behind its named trigger, and the wave that fires a trigger prices the design before the design begins. The substantive main line is unchanged: the {% include term.html id="qnir" text="QnIR" %} v0.3 minimal executable core per the Loop-2 repair sequence. [v1.14.0 — CANDIDATE]
 
-**`Q5` discharge (v1.14.2).** `Q5` fired on its trigger `Deterministic measurement runs available`: the `QO-17` Part 1 Layer-0 calibration ([`docs/logs/qnir/qo17-part1-layer0-calibration.md`]({{ '/logs/qnir/qo17-part1-layer0-calibration.html' | relative_url }})) and the draft.31 stabilization runs of record ([`docs/logs/qnir/phase1-draft31-stabilization.md`]({{ '/logs/qnir/phase1-draft31-stabilization.html' | relative_url }})) supply the deterministic evidence. `Q5` is sealed in [`docs/qs_history.md`]({{ '/qs_history.html' | relative_url }}) v0.2.0 §1–§2 and in `docs/_data/glossary/architecture.yml` (`q-anchor`, `grounding-class`). §3–§8 of `qs_history.md` remain `CANDIDATE`; `Q1`–`Q4` and `Q6` remain `QUEUED`.
+**`Q5` discharge (v1.14.2).** `Q5` fired on its trigger `Deterministic measurement runs available`: the `QO-17` Part 1 Layer-0 calibration ([`docs/logs/qnir/qo17-part1-layer0-calibration.md`](https://github.com/cdqn5249/cdqn/blob/main/docs/logs/qnir/qo17-part1-layer0-calibration.md)) and the draft.31 stabilization runs of record ([`docs/logs/qnir/phase1-draft31-stabilization.md`](https://github.com/cdqn5249/cdqn/blob/main/docs/logs/qnir/phase1-draft31-stabilization.md)) supply the deterministic evidence. `Q5` is sealed in [`docs/qs_history.md`]({{ '/qs_history.html' | relative_url }}) v0.2.0 §1–§2 and in `docs/_data/glossary/architecture.yml` (`q-anchor`, `grounding-class`). §3–§8 of `qs_history.md` remain `CANDIDATE`; `Q1`–`Q4` and `Q6` remain `QUEUED`.
 
 ---
 

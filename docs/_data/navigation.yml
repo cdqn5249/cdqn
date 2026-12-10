@@ -1,7 +1,9 @@
 # CDQN Documentation Navigation Registry
 # Author: Christophe Duy Quang Nguyen
 # License: Scaling Source License (SSL) 1.0
-# Updated: 2026-10-31 (Bao Loc, Vietnam)
+# Updated: 2026-12-10 (Bao Loc, Vietnam) — T141 portal sync: excluded-path
+# entries repointed to GitHub URLs; six on-disk specs admitted (see index.md
+# Revision Record v1.14.3).
 #
 # Data only — descriptions are short menu entries under the maintainer's readability
 # ruling; entry budgeting and per-wave history live in docs/qnir.md Wave records
@@ -147,6 +149,20 @@
   status: "Vision"
   external: false
 
+- title: "cdqn Node & Conduit"
+  url: "/cdqn.html"
+  slug: "cdqn"
+  description: "Exploratory local node and distributed conduit design"
+  status: "Vision"
+  external: false
+
+- title: "Qcc Cryptographic Chains"
+  url: "/qcc.html"
+  slug: "qcc"
+  description: "Exploratory dual-ring cryptographic chain design"
+  status: "Vision"
+  external: false
+
 - title: "QnIR Draft"
   url: "/qnir.html"
   slug: "qnir"
@@ -196,6 +212,13 @@
   status: "Draft"
   external: false
 
+- title: "QnIR Bootstrap"
+  url: "/qnir_bootstrap.html"
+  slug: "qnir_bootstrap"
+  description: "QnIR draft — Step 6.3a bootstrap profile specification"
+  status: "Draft"
+  external: false
+
 - title: "QnLang Rung-0"
   url: "/qnlang.html"
   slug: "qnlang"
@@ -203,18 +226,39 @@
   status: "Draft"
   external: false
 
+- title: "QnLang Custody"
+  url: "/qnlang_custody.html"
+  slug: "qnlang_custody"
+  description: "Candidate custody specification and lineage plan"
+  status: "Draft"
+  external: false
+
+- title: "QnLang Toolchain"
+  url: "/qnlang_toolchain.html"
+  slug: "qnlang_toolchain"
+  description: "Candidate unified cdqn-to-toolchain architecture"
+  status: "Draft"
+  external: false
+
+- title: "DCC Profile Registry"
+  url: "/dcc_profile.html"
+  slug: "dcc_profile"
+  description: "Candidate named profile registry and attenuation"
+  status: "Draft"
+  external: false
+
 - title: "QnIR Goldens"
-  url: "/qnir_goldens.html"
+  url: "https://github.com/cdqn5249/cdqn/blob/main/docs/qnir_goldens.md"
   slug: "qnir_goldens"
   description: "Golden corpus — hand-derived vectors"
   status: "Draft"
-  external: false
+  external: true
 - title: "QnIR Artifact Logs"
-  url: "/logs/qnir/"
+  url: "https://github.com/cdqn5249/cdqn/tree/main/docs/logs/qnir"
   slug: "qnir_logs"
   description: "Conformance artifact run transcripts"
   status: "Draft"
-  external: false
+  external: true
 
 - title: "Adversarial Review Program"
   url: "/#adversarial-review-program"
