@@ -3,13 +3,13 @@ layout: page
 title: DCC Profile Registry & Monotonic Attenuation (Candidate Specification)
 description: Candidate (not promoted) named DCC profile registry, profile composition by meet, Q(dcc) header mapping, contract_tag binding, and Q(rsi) OptCap boundary.
 nav_exclude: true
-version: v0.1.0-draft.4
+version: v0.1.0-draft.5
 updated: 2026-12-10
 ---
 
 # DCC Profile Registry & Monotonic Attenuation
 
-- **Version:** `v0.1.0-draft.4`
+- **Version:** `v0.1.0-draft.5`
 - **Status:** **Candidate Specification — Not Promoted**; QnLang `[PENDING]`, QnIR `[PENDING]`.
 - **Date:** 2026-12-10
 - **Authority:** `docs/simemp.md` §1 (Dependencies Determinism `H(S_t | D(S_t)) = 0`), §4.3 (DCC = Dependencies, Constraints, Capabilities; structural indirection; telemetry schema), §4.4 (Layer-0 Hardware Telemetry Envelope, two-axis consequentiality), §7 (BOC two-stage); `docs/boc.md` §1.1 (provisional status / Qn artefact precedence), §2 (invocation domain), §7 (Tier-2 metrics, `ImplicitDeps = 0` at sealed gateway); `docs/qnlang.md` §2.1, §4 (`Q(dcc)`, `contract_tag`), §6.2 Gates 1–14, §7.1–§7.3; `docs/qnPrimitive.md` §1.15/§5.9 (`κ_dcc`, `κ_t`, Axiom 13/14).
@@ -27,6 +27,10 @@ Under Axiom 13 this is a new versioned artifact; the v0.1.0-draft.2 text and its
 ## Revision Record (v0.1.0-draft.4)
 
 Under Axiom 13 this is a new versioned artifact; the v0.1.0-draft.3 text and its records are preserved verbatim. This amendment specifies **one additive candidate profile**, `qir-prof-loop-1` (`Q(dcc) dcc_loop_1;`), identical to the baseline tuple (`enc_max = qir-enc-5`, `may_emit = true`, `domains = {Qm}`, `opt_cap = {}`, `s_max = 4096`, `c_max = 8`, `f_max = 64`, `gateway = 20`) except `trip_ceiling = 8`, enabling bounded multi-iteration loops without mutating any frozen profile. `K = 8` is chosen against `s_max = 4096`: `(K+1)^k` admits `k <= 3` back-edges per SCC (`9^3 = 729`; `9^4 = 6561` refuses fail-closed pre-DP), while `K = 16` would refuse `k = 3` (`17^3 = 4913`) and inflate per-level worst-case traversal bounds with no added nesting depth. Closure: under `⊓` the five-state set is closed (`loop-1 ⊓ baseline = baseline` via `min(8,1) = 1`; `loop-1 ⊓ loop-1 = loop-1`; meets with `pure-1`/`strict-1`/`pure-strict-1` resolve to those states); under `◁`, `loop-1 ◁ pure-1` fails closed `E_GROUNDING_VIOLATION` (no `(enc=5, emit=true, tight)` member) while `loop-1 ◁ strict-1` and `loop-1 ◁ pure-strict-1` resolve to `strict-1`, and every `X ◁ loop-1` resolves to `X` (full analysis in §3/§4). This record is **spec-only**: no registry code changes here; T137 registers the profile in QnIR (`bhat.rs`/`qnir_ref.py`), T138 wires QnLang (`dcc.rs`/`canonical_ident`/Gate 14, including the required `trip_ceiling` discrimination so a trip-8 tuple cannot canonicalize to `d`), and `Q(loop)`/`Q(fold)` multi-block lowering follows T138. QnLang `[PENDING]` and QnIR `[PENDING]` stand; no new glossary slug or term include is introduced.
+
+## Revision Record (v0.1.0-draft.5)
+
+Under Axiom 13 this is a new versioned artifact; the v0.1.0-draft.4 text and its records are preserved verbatim (including the draft.4 `spec-only` annotations in §3/§4 and the §6 follow-up bullet, which now read as history). This amendment records the candidate-code implementation of the loop-1 profile chain: `T137` registers `qir-prof-loop-1` (`trip_ceiling = 8`) identically in QnIR Rust and Python (`76/76`, `84/84`); `T138` wires `dcc_loop_1` in QnLang with the `trip_ceiling` discrimination in `canonical_ident` and the full fieldwise `meet` beside `attenuate`; `T139`/`T140` lower `Q(loop)`/`Q(fold)` to multi-block `BR`/`JMP` loops under `trip_ceiling > 1` with Gate-14 ceiling checks, keeping trip-1 profiles on the unrolled path bit-for-bit; `T142` extends the lazy `Q(load)` `or_else` lowering to callees (`src/qnlangc` `146/146`). §6 gains the implemented bullets and a supersession note for the draft.4 follow-up bullet. `leash`/`metabolic_cap` lowering and `Q(rsi)` OptCap / runtime calibration remain open and unpromoted; promotion remains `[PENDING]`. No new glossary slug or term include is introduced.
 
 ## 1. Epistemic status, isolation, and frozen-core preservation
 
@@ -153,9 +157,14 @@ Otherwise the candidate is discarded at Tier 1 (`REJECTION_BY_GATEWAY`) or, wher
 - **T98:** fail-closed fixture coverage (`src/qnlangc` `107/107` at `7644923`).
 - **T107:** `modules.rs` re-checks every imported declaration under the canonical attenuated `P_eff = P_root ◁ P_lib`, rejecting `![may_emit]`/`emit`/`Q(halt_with)` statically at Gate 13 with no envelope written.
 - **T112:** `QType::Contract` delegates `bound_hi`/`range`/`is_known_scalar` to its base with alias-resolution recursion; Gate 14 is target-aware (`qir-enc-4` Cartesian, `--target qir-enc-5` SCC-additive) and compares `![budget(W U)]` only with `work_budget`, never `S_max`.
+- **T137:** `qir-prof-loop-1` (`trip_ceiling = 8`) registered in QnIR Rust (`bhat.rs` registry tuple) and Python (`qnir_ref.py`) with identical trip-traversal and pre-DP refusal parity fixtures (`src/qnir` `76/76`; `qnir_ref.py` `84/84`).
+- **T138:** `dcc_loop_1` wired in QnLang (`dcc.rs`): `canonical_ident` loop branch ahead of baseline (tight/baseline require `trip_ceiling = 1`), `qnir_name` emits `qir-prof-loop-1` under both targets (`enc_max` is a ceiling), and a fieldwise `meet()` implements §4 beside the existing `attenuate()`; the full draft.4 closure table is test-asserted.
+- **T139:** `Q(loop)` lowers to a reducible single-header multi-block `BR`/`JMP` loop under `trip_ceiling > 1` (trip-1 profiles keep the legacy unrolled path bit-for-bit); `max_path_charge` is a trip-aware `(block, remaining)` DP over dominator back-edges; Gate 14 rejects `trip(K)` above the profile ceiling.
+- **T140:** `Q(fold)` likewise lowers to multi-block `BR`/`JMP` under `trip_ceiling > 1` (`ARR_LEN` once pre-loop, `(acc, i)` carried, empty ranges return `init`); Gate 14 counts literal fold iterations (`fold_iters`) and rejects ranges above the ceiling, counting folds in the SCC-additive sum only under `trip > 1` (dynamic endpoints uncounted statically).
+- **T142:** lazy multi-block `Q(load)` `or_else` enabled inside callees (the T121 QnIR frame fix removed the blocker); fixture budgets re-adjudicated to measured `B_hat` (`qs_qlog` step `92 U` / route `176 U`, `call_worked` step `80 U`, envelope `1320` bytes); `src/qnlangc` `146/146`.
 
 **Still open / unpromoted:**
-- **T136 (this spec, draft.4):** `qir-prof-loop-1` / `dcc_loop_1` (`trip_ceiling = 8`) is specified candidate-only above; no code registers it yet. **T137 (QnIR):** register the tuple in `bhat.rs::profile_for_name` and the Python mirror with Rust==Python parity fixtures. **T138 (QnLang):** `dcc.rs` profile + `canonical_ident` `trip_ceiling` discrimination (§3.1) + Gate 14 trip accounting. **`Q(loop)`/`Q(fold)` multi-block lowering** under a `trip_ceiling > 1` profile follows T138. Until T137/T138 land, `qir-prof-loop-1` lookup rejects as unregistered.
+- **T136 (this spec, draft.4):** `qir-prof-loop-1` / `dcc_loop_1` (`trip_ceiling = 8`) is specified candidate-only above; no code registers it yet. **T137 (QnIR):** register the tuple in `bhat.rs::profile_for_name` and the Python mirror with Rust==Python parity fixtures. **T138 (QnLang):** `dcc.rs` profile + `canonical_ident` `trip_ceiling` discrimination (§3.1) + Gate 14 trip accounting. **`Q(loop)`/`Q(fold)` multi-block lowering** under a `trip_ceiling > 1` profile follows T138. Until T137/T138 land, `qir-prof-loop-1` lookup rejects as unregistered. **Draft.5 supersession:** T137–T142 have since landed as recorded in the Implemented list above; the `leash`/`metabolic_cap` lowering and `Q(rsi)` OptCap / runtime-calibration items below remain open.
 - `contract_tag` → `P_ctx` binding is declared here and gate-checked in part (`may_emit`, `budget`), but `leash`/`metabolic_cap` remain pass-through in lowering.
 - `Q(rsi)` OptCap admission and runtime calibration remain **unpromoted and not exercised**: no committed vector drives `opt_cap` or a calibrated `reuse`/`bypass` advantage.
 - Promotion of this candidate to native Qn semantics remains `[PENDING]` under `boc.md` §1.1.
