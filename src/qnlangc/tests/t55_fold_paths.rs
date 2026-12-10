@@ -125,18 +125,35 @@ fn unsupported_fold_body_statement_is_rejected() {
     assert!(r.diagnostics.iter().any(|d| d.code == "E_LOWERING_AMBIGUOUS"));
 }
 
+// T150: the scalar-element array parameter is now admitted by affine move
+// (§8.2.1 rtag = 2, implemented T149); the caller's post-move drop of the
+// same container is a double-consume, and without it gates are clean.
 #[test]
-fn array_typed_pattern_parameter_is_rejected_statically() {
+fn array_typed_pattern_parameter_moves_by_value() {
     let src = format!("{}{}{}sum3(a2) -> out : u64;\nQ(drop)(a2);\nemit receipt;\n", HEAD, PARAM_FOLD, ARRAY);
     let p = parser::parse_source(&src).unwrap();
     let ds = gates::check(&p, &src);
     assert!(
-        ds.iter().any(|d| d.code == "E_UNSUPPORTED_CALL_CONTAINER"),
-        "array parameter must be rejected before lowering: {:?}",
+        !ds.iter().any(|d| d.code == "E_UNSUPPORTED_CALL_CONTAINER"),
+        "scalar-element array parameter must be admitted: {:?}",
         ds.iter().map(|d| &d.code).collect::<Vec<_>>()
     );
-    // OP_CALL/OP_RET cannot transport a container; the gate rejects the
-    // signature before the emitter can silently lower it to integer 0.
+    assert!(
+        ds.iter().any(|d| d.code == "E_AFFINE_DOUBLE_CONSUME"),
+        "post-move drop must be a double-consume: {:?}",
+        ds.iter().map(|d| &d.code).collect::<Vec<_>>()
+    );
+    let src2 = format!("{}{}{}sum3(a2) -> out : u64;\nemit receipt;\n", HEAD, PARAM_FOLD, ARRAY);
+    let p2 = parser::parse_source(&src2).unwrap();
+    let ds2 = gates::check(&p2, &src2);
+    // The callee only borrows `arr` in its fold, so the owned parameter is
+    // never consumed inside the callee: exactly the missing-drop verdict
+    // (the caller's side needs no drop — the move already consumed a2).
+    assert!(
+        ds2.iter().all(|d| d.code == "E_AFFINE_MISSING_DROP"),
+        "callee-owned parameter must be consumed: {:?}",
+        ds2.iter().map(|d| &d.code).collect::<Vec<_>>()
+    );
 }
 
 #[test]

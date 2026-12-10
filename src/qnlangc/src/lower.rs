@@ -299,7 +299,9 @@ fn erase_domains(p: &Program) -> Erased {
 #[derive(Clone, Default)]
 struct BlockOut {
     id: u64,
-    arg_bnds: Vec<(u64, u64)>,
+    /// T150: per-argument boundary signature word sequences (scalar
+    /// `[rtag, INT_POS...]` or container `rtag = 2` §8.2.1 layout).
+    arg_bnds: Vec<Vec<u64>>,
     arg_sids: Vec<u64>,
     words: Vec<u64>,
     op_tags: Vec<u64>,
@@ -371,7 +373,14 @@ impl<'a> Emitter<'a> {
         }
         self.blocks.push(BlockOut {
             id: pos as u64,
-            arg_bnds,
+            arg_bnds: arg_bnds
+                .into_iter()
+                .map(|(rtag, bound)| {
+                    let mut w = vec![rtag];
+                    w.extend_from_slice(&int_pos(bound));
+                    w
+                })
+                .collect(),
             arg_sids,
             ..Default::default()
         });
@@ -388,11 +397,17 @@ impl<'a> Emitter<'a> {
 
     /// T117: record that the word at `idx` of the current block must be
     /// patched with the real id of `logical`.
+    /// T150: `idx` is relative to the unflushed word buffer, but a block's
+    /// already-flushed prefix (e.g. anchor CONSTs flushed into entry
+    /// block 0 at callee-emission start) shifts absolute positions — so
+    /// pending patches store the absolute in-block index.
     fn note_target_word(&mut self, logical: u64, idx: usize) {
-        self.pending_targets.push((self.cur, idx, logical));
         if let Some(&real) = self.logical_targets.get(&logical) {
-            self.blocks[self.cur].words[idx] = real;
+            self.words[idx] = real;
+            return;
         }
+        let abs = self.blocks[self.cur].words.len() + idx;
+        self.pending_targets.push((self.cur, abs, logical));
     }
 
     /// T117: bind a logical handle to its created block and patch every
@@ -558,9 +573,8 @@ impl<'a> Emitter<'a> {
         for b in &self.blocks {
             out.push(b.id);
             out.push(b.arg_bnds.len() as u64);
-            for (rtag, bound) in &b.arg_bnds {
-                out.push(*rtag);
-                out.extend_from_slice(&int_pos(*bound));
+            for sig in &b.arg_bnds {
+                out.extend_from_slice(sig);
             }
             out.push(b.op_tags.len() as u64);
             out.extend_from_slice(&b.words);
@@ -820,6 +834,57 @@ impl<'a> Emitter<'a> {
     }
 
     /// Declared `elem_bnd(T)` of an array-valued expression.
+    /// T150 (§8.2.1): finite bound of a qtype for signature words.
+    fn qtype_hi(&self, t: &QType) -> u64 {
+        let resolved = t.resolve(&self.erased.type_defs);
+        resolved
+            .bound_hi()
+            .or_else(|| match &resolved {
+                QType::Alias(n) => self.erased.bounds.get(n).copied(),
+                _ => None,
+            })
+            .unwrap_or(u64::MAX)
+    }
+
+    /// T150 (§8.2.1): `rtag = 2` container signature words for a declared
+    /// type string, or `None` for non-container shapes (scalar `bnd`
+    /// emission is unchanged at those call sites).
+    fn sig_words_for_ty(&self, ty: &str) -> Option<Vec<u64>> {
+        let resolved = QType::parse(ty).resolve(&self.erased.type_defs);
+        match &resolved {
+            QType::Array { elem, cap } => {
+                let mut w = vec![2u64, 1u64];
+                w.extend_from_slice(&int_pos(*cap));
+                w.extend_from_slice(&int_pos(self.qtype_hi(elem)));
+                Some(w)
+            }
+            QType::Table { key, val, cap } => {
+                let mut w = vec![2u64, 2u64];
+                w.extend_from_slice(&int_pos(*cap));
+                w.extend_from_slice(&int_pos(self.qtype_hi(key)));
+                w.extend_from_slice(&int_pos(self.qtype_hi(val)));
+                Some(w)
+            }
+            _ => None,
+        }
+    }
+
+    /// T150: container `ret_bnds` words for a callee by name, if its
+    /// declared return type is an admissible container shape.
+    fn callee_container_ret_words(&self, fname: &str) -> Option<Vec<u64>> {
+        for t in &self.p.tops {
+            match &t.kind {
+                TopKind::Pattern { name, ret, .. } | TopKind::Workflow { name, ret, .. } => {
+                    if name == fname && !ret.is_empty() {
+                        return self.sig_words_for_ty(ret);
+                    }
+                }
+                _ => {}
+            }
+        }
+        None
+    }
+
     fn array_elem_hi(&self, id: NodeId) -> Option<u64> {
         let (elem, _) = self.array_parts_of(id)?;
         let resolved = elem.resolve(&self.erased.type_defs);
@@ -977,7 +1042,12 @@ impl<'a> Emitter<'a> {
                                 ops.push(self.value(*a, None)?);
                             }
                             ops.push(1u64); // retc
-                            ops.extend_from_slice(&bnd(hi));
+                            // T150: container returns carry the `rtag = 2`
+                            // signature; scalar returns keep `bnd(hi)`.
+                            match self.callee_container_ret_words(&fname) {
+                                Some(w) => ops.extend_from_slice(&w),
+                                None => ops.extend_from_slice(&bnd(hi)),
+                            }
                             if !self.in_callee {
                                 self.call_targets.push(cid);
                             }
@@ -2234,12 +2304,12 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
     let call_names: Vec<String> = ordered.iter().filter_map(|t| callee_name(t)).collect();
     for t in &ordered {
         let t: &TopDecl = *t;
-        let (name, params, body) = match &t.kind {
-            TopKind::Pattern { name, params, body, .. } | TopKind::Workflow { name, params, body, .. } => {
-                (name.clone(), params.clone(), Some(*body))
+        let (name, params, ret_ty, body) = match &t.kind {
+            TopKind::Pattern { name, params, ret, body, .. } | TopKind::Workflow { name, params, ret, body, .. } => {
+                (name.clone(), params.clone(), ret.clone(), Some(*body))
             }
-            TopKind::Falsify { name, body, .. } => (name.clone(), Vec::new(), Some(*body)),
-            _ => (String::new(), Vec::new(), None),
+            TopKind::Falsify { name, body, .. } => (name.clone(), Vec::new(), String::new(), Some(*body)),
+            _ => (String::new(), Vec::new(), String::new(), None),
         };
         if let Some(b) = body {
             // The callee body is emitted into its own §2.6 block stream,
@@ -2270,7 +2340,13 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
             // static ids are 0..argc-1 (the OP_CALL binding).
             em.blocks[0].arg_bnds = params
                 .iter()
-                .map(|(_, ty)| (1u64, bound_hi(ty).unwrap_or(u64::MAX)))
+                .map(|(_, ty)| {
+                    em.sig_words_for_ty(ty).unwrap_or_else(|| {
+                        let mut w = vec![1u64];
+                        w.extend_from_slice(&int_pos(bound_hi(ty).unwrap_or(u64::MAX)));
+                        w
+                    })
+                })
                 .collect();
             em.blocks[0].arg_sids = (0..params.len() as u64).collect();
             let mut ret_ref = 0u64;
@@ -2317,12 +2393,19 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
             em.types = saved_types;
             em.in_callee = false;
             let arg_bnds: Vec<u64> = params.iter()
-                .flat_map(|(_, ty)| bnd(bound_hi(ty).unwrap_or(u64::MAX))).collect();
+                .flat_map(|(_, ty)| {
+                    em.sig_words_for_ty(ty)
+                        .unwrap_or_else(|| bnd(bound_hi(ty).unwrap_or(u64::MAX)))
+                })
+                .collect();
+            let ret_bnds_words: Vec<u64> = em
+                .sig_words_for_ty(&ret_ty)
+                .unwrap_or_else(|| bnd(1));
             let idx = callees.len() as u64;
             callees.push(Cbor::Array(vec![
                 Cbor::UInt(idx),
                 Cbor::Bytes(words_to_bytes(&arg_bnds)),
-                Cbor::Bytes(words_to_bytes(&bnd(1))),
+                Cbor::Bytes(words_to_bytes(&ret_bnds_words)),
                 Cbor::Bytes(words_to_bytes(&callee_stream)),
             ]));
         }

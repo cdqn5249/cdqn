@@ -285,6 +285,15 @@ impl QType {
         }
     }
 
+    /// Declared `(key, val, cap(N))` of a `Q(table)<...>`.
+    pub fn table_parts(&self) -> Option<(QType, QType, u64)> {
+        match self {
+            QType::Table { key, val, cap } => Some(((*key.clone()), (*val.clone()), *cap)),
+            QType::Contract { base, .. } => base.table_parts(),
+            _ => None,
+        }
+    }
+
     /// Statically known scalar qtype (arrays/tables/tuples excluded).
     pub fn is_known_scalar(&self) -> bool {
         match self {

@@ -209,6 +209,20 @@ fn is_container_ty(types: &HashMap<String, QType>, ty: &str) -> bool {
     has_container(&resolve_type(types, ty))
 }
 
+/// T150 (§8.2.1): a container callee signature is admissible iff it is a
+/// top-level `Q(array)`/`Q(table)` with `cap(N)`, N >= 1, whose
+/// element/key/value types are statically known scalars (finite bounds).
+/// Nested containers and non-scalar elements stay fail-closed.
+fn container_call_admissible(types: &HashMap<String, QType>, ty: &str) -> bool {
+    let t = resolve_type(types, ty);
+    let scalar = |x: &QType| x.resolve(types).is_known_scalar();
+    match &t {
+        QType::Array { elem, cap } => *cap >= 1 && scalar(elem),
+        QType::Table { key, val, cap } => *cap >= 1 && scalar(key) && scalar(val),
+        _ => !has_container(&t),
+    }
+}
+
 /// Static type read of a split arm's tail expression: a named binding uses its
 /// declared qtype, a container ctor is itself a container, and a nested block
 /// is read through its tail.
@@ -489,13 +503,30 @@ fn collect(p: &Program) -> Facts {
                 for (n, ty) in params {
                     push_name(&mut f, n, t.span);
                     f.types.insert((f.current_scope, n.clone()), QType::parse(ty));
+                    // T150: container parameters are linear owned containers
+                    // in the callee scope (must be consumed or returned).
+                    if is_container_ty(&f.aliases, ty) {
+                        f.containers.push((n.clone(), t.span, false, f.current_scope));
+                    }
                 }
                 if !ret.is_empty() {
                     f.types.insert((f.current_scope, name.clone()), QType::parse(ret));
                 }
                 scan_contract(&mut f, contract);
                 f.current_callee = Some(name.clone());
+                // T150: the body Block's child scope is the next minted
+                // scope; resolving the tail there sees body-local binds.
+                let body_scope = f.next_scope;
                 walk(&mut f, p, *body);
+                // T150: a container-typed tail return transfers ownership
+                // out (synthetic __ret consumption for the affine sweep).
+                if let NodeKind::Block { tail: Some(tid), .. } = &p.node(*body).kind {
+                    if let NodeKind::Ident(nm) = &p.node(*tid).kind {
+                        if type_at(&f, body_scope, nm).map(|qt| has_container(qt)).unwrap_or(false) {
+                            f.calls.push(("__ret".to_string(), vec![*tid], t.span, body_scope));
+                        }
+                    }
+                }
                 f.current_callee = None;
             }
             TopKind::Conjecture { name, contract, body }
@@ -573,31 +604,33 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
     f.dcc = crate::dcc::profile_of(p).unwrap_or_default();
     let mut d = Vec::new();
 
-    // §8.2 / T56: OP_CALL and OP_RET transfer integers only. A linear
-    // Q(array)/Q(table) crossing a callee boundary would silently arrive as
-    // integer 0, so reject it statically instead of losing the container.
+    // §8.2 / T56 / T150: OP_CALL/OP_RET transfer integers and, since the
+    // `rtag = 2` linear container convention (§8.2.1, T149), admissible
+    // scalar-element containers by affine move. Inadmissible container
+    // shapes (nested containers, non-scalar elements, missing cap) stay
+    // fail-closed here instead of silently arriving as integer 0.
     for t in &p.tops {
         match &t.kind {
             TopKind::Pattern { name, params, ret, .. }
             | TopKind::Workflow { name, params, ret, .. } => {
                 for (pn, ty) in params {
-                    if is_container_ty(&f.aliases, ty) {
+                    if is_container_ty(&f.aliases, ty) && !container_call_admissible(&f.aliases, ty) {
                         d.push(Diag::new(
                             "E_UNSUPPORTED_CALL_CONTAINER",
                             t.span,
                             "linear container as call parameter",
-                            "a scalar parameter",
+                            "a scalar parameter or an admissible scalar-element container",
                             format!("{} : {}", pn, ty),
                             "allocate and drop the container inside the callee, or pass scalar data",
                         ));
                     }
                 }
-                if !ret.is_empty() && is_container_ty(&f.aliases, ret) {
+                if !ret.is_empty() && is_container_ty(&f.aliases, ret) && !container_call_admissible(&f.aliases, ret) {
                     d.push(Diag::new(
                         "E_UNSUPPORTED_CALL_CONTAINER",
                         t.span,
                         "linear container as call return type",
-                        "a scalar return type",
+                        "a scalar return type or an admissible scalar-element container",
                         ret.clone(),
                         "return scalar data; containers cannot cross OP_RET",
                     ));
@@ -1150,7 +1183,61 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
     // the scope chain from the call site — so a same-named container in a
     // sibling top/block neither triggers nor masks an affine diagnostic.
     let mut consumed: HashSet<(usize, String)> = HashSet::new();
+    // T150: user-callee names (container args to them move, §8.2.1).
+    let callee_names: HashSet<String> = p
+        .tops
+        .iter()
+        .filter_map(|t| match &t.kind {
+            TopKind::Pattern { name, .. } | TopKind::Workflow { name, .. } => Some(name.clone()),
+            _ => None,
+        })
+        .collect();
     for (name, args, sp, scope) in &f.calls {
+        if name == "__ret" {
+            // T150: container tail return transfers ownership out.
+            let target = args.first().map(|a| p_node_name(p, *a)).unwrap_or_default();
+            if !target.is_empty() {
+                let key = (container_decl_scope(&f, *scope, &target), target.clone());
+                consumed.insert(key);
+            }
+            continue;
+        }
+        // T150: user calls parse as name == "call" with the callee ident
+        // in args[0] (mirrors the L313 call-edge recording).
+        let (effective, move_args): (&str, &[NodeId]) = if name == "call" {
+            match args.first() {
+                Some(a0) => match &p.node(*a0).kind {
+                    NodeKind::Ident(s) => (s.as_str(), &args[1..]),
+                    _ => (name.as_str(), args.as_slice()),
+                },
+                None => (name.as_str(), args.as_slice()),
+            }
+        } else {
+            (name.as_str(), args.as_slice())
+        };
+        if callee_names.contains(effective) {
+            // T150: each container-typed argument moves exactly once.
+            for a in move_args {
+                let an = p_node_name(p, *a);
+                if an.is_empty() {
+                    continue;
+                }
+                if type_at(&f, *scope, &an).map(|qt| has_container(qt)).unwrap_or(false) {
+                    let key = (container_decl_scope(&f, *scope, &an), an.clone());
+                    if !consumed.insert(key) {
+                        d.push(Diag::new(
+                            "E_AFFINE_DOUBLE_CONSUME",
+                            *sp,
+                            "governed container consumed twice",
+                            "exactly one move/drop/store/arr_set per container",
+                            format!("second consume of {}", an),
+                            "pass each container once, or mint a fresh container",
+                        ));
+                    }
+                }
+            }
+            continue;
+        }
         let target = args.first().map(|a| p_node_name(p, *a)).unwrap_or_default();
         if target.is_empty() {
             continue;

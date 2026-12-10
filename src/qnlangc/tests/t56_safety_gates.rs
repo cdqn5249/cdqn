@@ -1,5 +1,7 @@
-//! T56: Tier-1 safety gates — containers must not cross OP_CALL/OP_RET, must
-//! not be returned by Q(2:split) arms, and must be consumed exactly once.
+//! T56: Tier-1 safety gates — unsupported container shapes must not cross
+//! OP_CALL/OP_RET (scalar-element linear containers move since T150),
+//! containers must not be returned by Q(2:split) arms, and every governed
+//! container must be consumed exactly once.
 
 use qnlangc::{gates, lower, parser};
 use std::path::PathBuf;
@@ -56,11 +58,29 @@ fn codes(body: &str) -> Vec<String> {
     gates::check(&p, &src).into_iter().map(|d| d.code).collect()
 }
 
+const ARRAY_NESTED_PARAM: &str = "Q(pattern) p(arr : Q(array)<Q(array)<u8,cap(2)>,cap(2)>) -> u64 ![may_emit(receipt)] {\n  Q(1) -> v : u64;\n  -> v\n}\n";
+const ARRAY_TUPLE_ELEM_PARAM: &str = "Q(pattern) p(arr : Q(array)<Q(tuple)<u64,u64>,cap(2)>) -> u64 ![may_emit(receipt)] {\n  Q(1) -> v : u64;\n  -> v\n}\n";
+
+// T150: scalar-element linear containers are admitted across OP_CALL/OP_RET
+// (§8.2.1 rtag = 2 move convention); the owned parameter/return must still
+// be consumed exactly once. Unsupported shapes (nested containers,
+// non-scalar elements) stay fail-closed with E_UNSUPPORTED_CALL_CONTAINER.
 #[test]
-fn containers_cannot_cross_call_parameters_or_returns() {
-    assert!(codes(ARRAY_PARAM).contains(&"E_UNSUPPORTED_CALL_CONTAINER".to_string()));
-    assert!(codes(TABLE_PARAM).contains(&"E_UNSUPPORTED_CALL_CONTAINER".to_string()));
-    assert!(codes(ARRAY_RET).contains(&"E_UNSUPPORTED_CALL_CONTAINER".to_string()));
+fn scalar_element_containers_cross_calls_unsupported_shapes_stay_closed() {
+    for body in [ARRAY_PARAM, TABLE_PARAM, ARRAY_RET] {
+        assert!(
+            !codes(body).contains(&"E_UNSUPPORTED_CALL_CONTAINER".to_string()),
+            "scalar-element container must be admitted: {body} -> {:?}",
+            codes(body)
+        );
+    }
+    // Owned array parameter only borrowed (arr_len) -> missing drop.
+    assert!(codes(ARRAY_PARAM).contains(&"E_AFFINE_MISSING_DROP".to_string()));
+    // Unused table parameter -> missing drop.
+    assert!(codes(TABLE_PARAM).contains(&"E_AFFINE_MISSING_DROP".to_string()));
+    // Nested / tuple-element containers stay rejected.
+    assert!(codes(ARRAY_NESTED_PARAM).contains(&"E_UNSUPPORTED_CALL_CONTAINER".to_string()));
+    assert!(codes(ARRAY_TUPLE_ELEM_PARAM).contains(&"E_UNSUPPORTED_CALL_CONTAINER".to_string()));
 }
 
 #[test]
