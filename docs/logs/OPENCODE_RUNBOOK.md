@@ -33,16 +33,17 @@ Reusable OpenCode session/agent process for this repo. Verify current facts firs
 | `src/qnlangc` `--test stage1_lexer` | `90s` |
 | `src/qnlangc` `--test split` | `90s` |
 | `src/qnlangc` `--test stage1_parser` | `180s` |
-| `src/qnlangc` `--test stage1_emit` | `330s` |
-| `src/qnlangc` full suite, `1x` final gate | `600s` |
+| `src/qnlangc` `--test stage1_emit` | `540s` |
+| `src/qnlangc` full suite, `1x` final gate | `750s` |
 
-Full-suite timeout calibration (T97): raised from `540s` to `600s` after the T96 read-only full `src/qnlangc` run measured `523.7s` at `5768fd7` (`98/98`; only `16.3s` of margin); the T92 calibration had raised `480s` to `540s` after T91's read-only full `src/qnlangc` run measured `470.6s` — only `9.4s` of margin under the old `480s` hard abort on the consumer host. Earlier full runs: T88b `391.1s`, T89 `376.1s`, T90 `368.2s`, T87 `383.4s`. Re-calibrate at a later HEAD if the host changes; a `540s` exceedance is still `UNDECIDABLE (TIMEOUT)`.
+Full-suite timeout calibration (T97): raised from `540s` to `600s` after the T96 read-only full `src/qnlangc` run measured `523.7s` at `5768fd7` (`98/98`; only `16.3s` of margin); the T92 calibration had raised `480s` to `540s` after T91's read-only full `src/qnlangc` run measured `470.6s` — only `9.4s` of margin under the old `480s` hard abort on the consumer host. T130 recalibration: `stage1_emit` raised `330s -> 540s` after T129's full run measured `449.02s` for that binary alone (T128 targeted measured `329.34s` with 5 variants; T127 `235.49s` with 4), and the full suite raised `600s -> 750s` after T129 measured `658.36s` wall (`121/121`). Earlier full runs: T88b `391.1s`, T89 `376.1s`, T90 `368.2s`, T87 `383.4s`. Re-calibrate at a later HEAD if the host changes; an exceedance of the calibrated limit is still `UNDECIDABLE (TIMEOUT)`.
 
 All commands here should otherwise finish well under `30s`; hard cap `90s` unless a scope above says otherwise.
 
 ## 5. Line Endings, `CONTEXT_BOOT.md`, GitHub MCP Sync
 
 - `git diff --check` `EXIT=0`; LF-clean new/edited text; no BOM; leave untouched autocrlf stat-cache files alone; do not re-normalize untouched files.
+- Stage-1 `.qnl` line endings: autocrlf checkouts leave `src/qnlangc-stage1/{lexer,parser}.qnl` **CRLF** on disk while their `sha256_file` pins are **LF-normalized** digests, so pin asserts fail before any logic runs. Disk-only LF normalization (content diff empty under autocrlf, `git diff --quiet` EXIT=0) restores pin agreement while testing; restore the CRLF checkout form afterwards (`git checkout -- <file>`), and never re-pin from CRLF bytes.
 - `CONTEXT_BOOT.md` `<= 40` lines, UTF-8 clean, no self-hash amend loops.
 - Push text via MCP `tools.github.push_files`; binary CBOR fixtures as `.cbor.b64` text, never raw binary.
 - `git fetch origin`; verify `git diff -w --ignore-cr-at-eol --stat HEAD origin/main` empty (raw diff may show CRLF/LF only); `git reset --hard origin/main`; confirm `HEAD == origin/main`, `git diff HEAD --stat` empty.
