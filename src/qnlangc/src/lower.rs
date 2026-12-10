@@ -1508,33 +1508,12 @@ impl<'a> Emitter<'a> {
                 // non-final in its block and carries the real fallback block
                 // id; its hit path jumps to the join with the loaded value,
                 // while the fallback block evaluates `or_else` only on a miss.
-                // A callee keeps the legacy single-block shape: the frozen
-                // QnIR miss-consumption helper indexes the entry block list
-                // by the callee block id, so a multi-block callee miss is not
-                // executable under T120's F19 scope (recorded in the receipt).
-                if self.in_callee {
-                    let t = self.value(*tbl, None)?;
-                    let k = self.value(*key, None)?;
-                    let mut ops = vec![t, k, 1u64];
-                    ops.extend_from_slice(&bnd(hi));
-                    let hit = self.emit(OP_TBL_GET, &ops);
-                    self.refs.insert(target.clone(), hit);
-                    return if let Some(b) = or_else {
-                        match &self.p.node(*b).kind {
-                            NodeKind::Block { stmts, tail } => {
-                                for s in stmts {
-                                    if let NodeKind::Bind { target: t2, ty, value } = &self.p.node(*s).kind {
-                                        if let Some(r) = self.value(*value, ty.as_deref()) {
-                                            self.bind_ref(t2.clone(), ty.as_deref(), r);
-                                        }
-                                    } else { let _ = self.value(*s, None); }
-                                }
-                                match tail { Some(t2) => self.value(*t2, declared_ty), None => Some(hit) }
-                            }
-                            _ => Some(hit),
-                        }
-                    } else { Some(hit) };
-                }
+                // T142: callees take the identical lazy path. The T120-era
+                // blocker (QnIR `consume_pending_miss` indexing the entry
+                // block list from a callee) was removed by QnIR T121, and
+                // callee interiors fold through the same trip-aware
+                // `max_path_charge` DP, so hit/miss semantics and `B_hat`
+                // are uniform across entry and callee streams.
                 let t = self.value(*tbl, None)?;
                 let k = self.value(*key, None)?;
                 let fallback_t = self.new_target();

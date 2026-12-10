@@ -169,8 +169,10 @@ fn exact_certification_emits_identical_cbor() {
     let b2 = std::fs::read(&cert).unwrap();
     assert_eq!(b1, b2, "certification must not perturb qir-enc-4 bytes");
     assert_eq!(b1, committed, "CLI bytes must equal in-process lowering");
-    // T120 keeps callee Q(load) single-block; the entry-stream lazy path does
-    // not change this fixture's envelope bytes.
-    assert_eq!(b1.len(), 856);
+    // T142: callee Q(load) takes the same lazy multi-block BR/JMP or_else
+    // path as the entry stream (T121 removed the QnIR frame-indexing
+    // blocker), so this fixture's callee stream — and envelope — grew
+    // from the T120 single-block 856 bytes to 1320 bytes.
+    assert_eq!(b1.len(), 1320);
     let _ = std::fs::remove_dir_all(&dir);
 }

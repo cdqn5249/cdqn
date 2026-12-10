@@ -477,8 +477,8 @@ fn qmatch_lazy_arms_heterogeneous_variant_rust_python_parity() {
 // value 7, so a hit must return 7 (not the fallback 99) while a missing key
 // must return 99. Under the old eager/inline lowering the hit case also
 // executed the fallback and returned 99, so this is falsifiable. The test is
-// an entry-stream program: callee `Q(load)` stays single-block under T120's
-// F19 scope (see the receipt for the frozen-QnIR limitation).
+// an entry-stream program; T142 extends the same laziness to callees (the
+// T120-era frozen-QnIR frame-indexing blocker was removed by T121).
 #[test]
 fn qload_or_else_is_lazy_rust_python_parity() {
     let ground = "Q(dcc) d;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\nQ(type) T : Qm[-255..255];\nQ(anchor) z : Q(0) : T;\nQ(metric) m : eta(1,1,1);\n";
@@ -497,6 +497,25 @@ fn qload_or_else_is_lazy_rust_python_parity() {
         // 7 (hit) + 99 (miss) = 106; eager or_else would yield 99 + 99.
         let (_p1, got) = eval_scalar(&src, target, "qload_lazy");
         assert_eq!(got, 106, "hit must not execute or_else ({target})");
+    }
+}
+
+// T142: `Q(load)` `or_else` laziness inside a callee. The pattern stores
+// key 1 -> 7, then loads its key argument: probe(1) hits (7, fallback must
+// not execute), probe(2) misses (99). Total 106 vs eager 198 — falsifiable
+// in both artifacts. The callee stream must be multi-block.
+#[test]
+fn callee_qload_or_else_is_lazy_rust_python_parity() {
+    let ground = "Q(dcc) d;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\nQ(type) T : Qm[-255..255];\nQ(anchor) z : Q(0) : T;\nQ(metric) m : eta(1,1,1);\n";
+    let src = format!(
+        "{ground}Q(pattern) probe(k : T) -> T ![may_emit(receipt)] {{\n  Q(tbl_new)<T, T, cap(2)> -> tbl : Q(table)<T, T, cap(2)>;\n  Q(store)(tbl, (Q(1), Q(7))) -> tbl1 : Q(table)<T, T, cap(2)>;\n  Q(load)(tbl1, k) @[trip(1)] -> hit or_else {{ -> Q(99) }} -> out : T;\n  Q(drop)(tbl1);\n  -> out\n}}\nprobe(Q(1)) -> h : T;\nprobe(Q(2)) -> miss : T;\nh + miss -> total : T;\nemit receipt;\n"
+    );
+    for target in ["qir-enc-4", "qir-enc-5"] {
+        let r = lower_src(&src, target);
+        assert!(r.ok, "callee Q(load) lowering: {:?}", r.diagnostics.iter().map(|d| &d.code).collect::<Vec<_>>());
+        assert!(r.callee_blocks.iter().any(|n| *n > 1), "callee Q(load) must be multi-block: {:?}", r.callee_blocks);
+        let (_p1, got) = eval_scalar(&src, target, "callee_qload_lazy");
+        assert_eq!(got, 106, "callee hit must not execute or_else ({target})");
     }
 }
 

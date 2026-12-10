@@ -36,7 +36,10 @@ fn all_five_worked_programs_emit_cbor() {
         assert_eq!(r.sha256.len(), 16);
         assert!(r.opcodes > 0 && r.blocks == 1);
         if name == "qs_qlog" {
-            assert_eq!(r.budgets, vec![("step".to_string(), 68), ("route".to_string(), 128)]);
+            // T142: callee Q(load) is lazy multi-block, so step/route
+            // interiors grew (68 -> 92, 128 -> 176); budgets re-adjudicated
+            // to the measured B_hat values (docs/qnlang.md §6.4 sync is T143).
+            assert_eq!(r.budgets, vec![("step".to_string(), 92), ("route".to_string(), 176)]);
         }
         println!(
             "{} PASS bytes={} sha256={} words={} opcodes={} blocks={} callees={} b_hat={:?} budgets={:?}",
