@@ -1199,6 +1199,211 @@ impl<'a> Emitter<'a> {
                     "declare the lowering mapping before emitting"));
                 None
             }
+            NodeKind::Fold { seq, over, init, binders, body } if self.trip_ceiling > 1 => {
+                // T140: reducible single-header BR/JMP fold (only under a
+                // trip_ceiling > 1 profile; trip-1 keeps the legacy unrolled
+                // path below bit-for-bit). Preheader emits ARR_LEN once and
+                // evaluates dynamic lo/hi, then BRs on (i < limit) carrying
+                // (acc, i) into the loop block and (acc) into an arity-1
+                // join — the T139 Loop shape with (acc, i) as the carried
+                // pair. `..<` iterates while i < hi; inclusive `..` folds
+                // hi+1 into the limit. Empty ranges exit with init.
+                let (lo_n, hi_n, excl) = match &self.p.node(*over).kind {
+                    NodeKind::Range { lo, hi, excl } => (*lo, *hi, *excl),
+                    _ => {
+                        self.diags.push(diag(
+                            "E_LOWERING_AMBIGUOUS",
+                            sp,
+                            "Q(fold) over a non-range form",
+                            "a [lo..<hi] / [lo..hi] range",
+                            "non-range over",
+                            "declare an explicit range",
+                        ));
+                        return None;
+                    }
+                };
+                let arr = self.value(*seq, None)?;
+                let acc0 = self.value(*init, declared_ty)?;
+                let lo_lit = self.qprim_num(lo_n);
+                let hi_lit = self.qprim_num(hi_n);
+                let cap_hi = self
+                    .array_parts_of(*seq)
+                    .map(|(_, c)| c)
+                    .unwrap_or(u64::MAX);
+                let limit_hi = match hi_lit {
+                    Some(h) => {
+                        if excl {
+                            h
+                        } else {
+                            h.saturating_add(1)
+                        }
+                    }
+                    None => cap_hi,
+                };
+                let elem_hi = self.array_elem_hi(*seq).unwrap_or(limit_hi);
+                {
+                    // ARR_LEN's bound is the container cap, not the range
+                    // limit: QnIR checks `len <= bnd(hi)` against the store
+                    // (the T99 re-minted-instance rejection at pc=(0,404)
+                    // was the same site), so a range narrower than the
+                    // array would fatal here.
+                    let mut lops = vec![arr];
+                    lops.extend_from_slice(&bnd(cap_hi));
+                    let _ = self.emit(OP_ARR_LEN, &lops);
+                }
+                // Range CONST bounds cover both endpoints even for empty or
+                // reversed ranges (lo may exceed the limit there).
+                let range_bnd_hi = cap_hi.max(limit_hi);
+                let lo_ref = match lo_lit {
+                    Some(v) => {
+                        let mut o = int_pos(v);
+                        o.extend_from_slice(&bnd(range_bnd_hi));
+                        self.emit(OP_CONST, &o)
+                    }
+                    None => self.value(lo_n, None)?,
+                };
+                let hi_ref = match hi_lit {
+                    Some(v) => {
+                        let mut o = int_pos(v);
+                        o.extend_from_slice(&bnd(range_bnd_hi));
+                        self.emit(OP_CONST, &o)
+                    }
+                    None => self.value(hi_n, None)?,
+                };
+                let one = {
+                    let mut o = int_pos(1);
+                    o.extend_from_slice(&bnd(range_bnd_hi));
+                    self.emit(OP_CONST, &o)
+                };
+                let limit_ref = if excl {
+                    hi_ref
+                } else {
+                    let mut o = vec![hi_ref, one];
+                    o.extend_from_slice(&bnd(limit_hi));
+                    self.emit(OP_ADD, &o)
+                };
+                let cmp0 = {
+                    let mut o = vec![lo_ref, limit_ref];
+                    o.extend_from_slice(&int_pos(0));
+                    o.extend_from_slice(&int_pos(1));
+                    self.emit(OP_CMP, &o)
+                };
+                let loop_t = self.new_target();
+                let join_t = self.new_target();
+                let jat = self.words.len();
+                let br_ops = vec![0u64, cmp0, 0, 2, acc0, lo_ref, 0, 1, acc0];
+                self.push(insn(OP_BR, &br_ops));
+                self.note_target_word(loop_t, jat + 3);
+                self.note_target_word(join_t, jat + 7);
+                self.blocks[self.cur].edges.push(loop_t);
+                self.blocks[self.cur].edges.push(join_t);
+                let acc_rtag = if declared_ty
+                    .map(|t| self.resolve_ty(&QType::parse(t)).tuple_fields().is_some())
+                    .unwrap_or(false)
+                {
+                    3
+                } else {
+                    1
+                };
+                let loop_b = self.begin_block(vec![(acc_rtag, hi), (1u64, limit_hi)]);
+                let acc_sid = self.blocks[loop_b as usize].arg_sids[0];
+                let i_sid = self.blocks[loop_b as usize].arg_sids[1];
+                let saved_refs = self.refs.clone();
+                let saved_types = self.types.clone();
+                if binders.len() >= 2 {
+                    self.refs.insert(binders[0].clone(), acc_sid);
+                    self.refs.insert(binders[1].clone(), i_sid);
+                }
+                let mut next_acc: Option<u64> = None;
+                let mut bad_stmt: Option<(Span, String)> = None;
+                match &self.p.node(*body).kind {
+                    NodeKind::Block { stmts, tail } => {
+                        for s in stmts {
+                            match &self.p.node(*s).kind {
+                                NodeKind::Bind { target, ty, value } => {
+                                    match self.value(*value, ty.as_deref()) {
+                                        Some(r) => {
+                                            self.bind_ref(target.clone(), ty.as_deref(), r)
+                                        }
+                                        None => {
+                                            bad_stmt = Some((
+                                                self.p.node(*s).span,
+                                                target.clone(),
+                                            ));
+                                            break;
+                                        }
+                                    }
+                                }
+                                NodeKind::Call { name, .. } if name == "drop" => {
+                                    let _ = self.value(*s, None);
+                                }
+                                other => {
+                                    let nm = match other {
+                                        NodeKind::Call { name, .. } => name.clone(),
+                                        NodeKind::Fold { .. } => "fold".into(),
+                                        NodeKind::Loop { .. } => "loop".into(),
+                                        NodeKind::Load { .. } => "load".into(),
+                                        NodeKind::Emit(_) => "emit".into(),
+                                        _ => "statement".into(),
+                                    };
+                                    bad_stmt = Some((self.p.node(*s).span, nm));
+                                    break;
+                                }
+                            }
+                        }
+                        if bad_stmt.is_none() {
+                            if let Some(t) = tail {
+                                next_acc = self.value(*t, declared_ty);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+                self.refs = saved_refs;
+                self.types = saved_types;
+                if let Some((sp2, nm)) = bad_stmt {
+                    self.diags.push(diag(
+                        "E_LOWERING_AMBIGUOUS",
+                        sp2,
+                        "unsupported non-total statement in Q(fold) body",
+                        "only Bind statements and a tail expression",
+                        &nm,
+                        "move side effects out of the fold body",
+                    ));
+                    return None;
+                }
+                let next_acc = match next_acc {
+                    Some(r) => r,
+                    None => {
+                        let mut gops = vec![arr, i_sid];
+                        gops.extend_from_slice(&bnd(elem_hi));
+                        self.emit(OP_ARR_GET, &gops)
+                    }
+                };
+                let inext = {
+                    let mut o = vec![i_sid, one];
+                    o.extend_from_slice(&bnd(limit_hi));
+                    self.emit(OP_ADD, &o)
+                };
+                let cmp = {
+                    let mut o = vec![inext, limit_ref];
+                    o.extend_from_slice(&int_pos(0));
+                    o.extend_from_slice(&int_pos(1));
+                    self.emit(OP_CMP, &o)
+                };
+                let jat2 = self.words.len();
+                let br2 = vec![0u64, cmp, 0, 2, next_acc, inext, 0, 1, next_acc];
+                self.push(insn(OP_BR, &br2));
+                self.note_target_word(loop_t, jat2 + 3);
+                self.note_target_word(join_t, jat2 + 7);
+                self.blocks[loop_b as usize].edges.push(loop_t);
+                self.blocks[loop_b as usize].edges.push(join_t);
+                self.flush_block();
+                self.place_target(loop_t, loop_b);
+                let join_b = self.begin_block(vec![(acc_rtag, hi)]);
+                self.place_target(join_t, join_b);
+                Some(self.blocks[join_b as usize].arg_sids[0])
+            }
             NodeKind::Fold { seq, over, init, binders, body } => {
                 // Fully unrolled ARR_LEN + (ARR_GET + body) per declared range.
                 let sname = match &self.p.node(*seq).kind { NodeKind::Ident(s) => s.clone(), _ => String::new() };

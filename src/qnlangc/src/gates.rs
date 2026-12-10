@@ -32,6 +32,10 @@ struct Facts {
     calls: Vec<(String, Vec<NodeId>, Span, usize)>,
     loads: Vec<(bool, Span)>,
     folds: Vec<(String, bool, Span)>,
+    /// T140: statically declared literal fold iteration counts
+    /// (`hi - lo`, `+1` when inclusive), for the trip>1 Gate-14 ceiling
+    /// check and the SCC-additive state sum. Dynamic ranges are absent.
+    fold_trips: Vec<(u64, Span)>,
     loops: Vec<(u64, Span)>,
     zoom_args: Vec<(Vec<NodeId>, Span)>,
     /// (base name, span, walk scope).
@@ -323,7 +327,10 @@ fn walk(f: &mut Facts, p: &Program, id: NodeId) {
                 walk(f, p, *e);
             }
         }
-        NodeKind::Fold { seq, init, body, binders, .. } => {
+        NodeKind::Fold { seq, over, init, body, binders, .. } => {
+            if let Some(iters) = fold_iters(p, *over) {
+                f.fold_trips.push((iters, sp));
+            }
             let seq_name = match &p.node(*seq).kind {
                 NodeKind::Ident(s) => s.clone(),
                 _ => String::new(),
@@ -894,10 +901,23 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
             d.push(Diag::new("E_SMAX_OR_BUDGET", *sp, "trip(K) above profile trip_ceiling", &format!("trip(K) <= {}", f.dcc.trip_ceiling), trip.to_string(), "lower the declared trip or select a wider profile"));
         }
     }
+    // T140: under a trip_ceiling > 1 profile, Q(fold) lowers to a real BR
+    // back-edge loop (T139 shape), so a statically declared literal fold
+    // range wider than the ceiling would die mid-loop at runtime — reject
+    // statically. Dynamic ranges carry no static count (see `fold_iters`).
+    // Trip-1 profiles keep the legacy unrolled fold (Stage-1 `[1..<14]`
+    // and friends are untouched).
+    if f.dcc.trip_ceiling > 1 {
+        for (iters, sp) in &f.fold_trips {
+            if *iters > f.dcc.trip_ceiling as u64 {
+                d.push(Diag::new("E_SMAX_OR_BUDGET", *sp, "fold iterations above profile trip_ceiling", &format!("fold iterations <= {}", f.dcc.trip_ceiling), iters.to_string(), "narrow the declared range or select a wider profile"));
+            }
+        }
+    }
     // T94/T112: the declared trip product (Cartesian, `qir-enc-4`) or the
     // SCC-additive sum (`qir-enc-5`) must fit the profile's structural S_max.
     if scc_additive {
-        let sum = loop_state_count(p, true);
+        let sum = loop_state_count(p, true, f.dcc.trip_ceiling > 1);
         if sum > f.dcc.s_max as u128 {
             d.push(Diag::new("E_SMAX_OR_BUDGET", Span { line: 1, col: 1 }, "SCC-additive loop state sum above S_max", &format!("sum <= {} states", f.dcc.s_max), format!("{} states", sum), "reduce trip counts or nested loop sites in one SCC"));
         }
@@ -1233,11 +1253,38 @@ fn declared_qm(t: &QType) -> Option<(i64, i64)> {
     }
 }
 
+/// T140: statically declared iteration count of a literal fold range:
+/// `hi - lo` for `[lo..<hi]`, `hi - lo + 1` for inclusive `[lo..hi]`
+/// (0 when the range is empty/reversed). `None` for dynamic endpoints —
+/// those are evaluated at runtime by the BR lowering and bounded only by
+/// the back-edge DP budget, never statically counted.
+fn fold_iters(p: &Program, over: NodeId) -> Option<u64> {
+    fn lit(p: &Program, id: NodeId) -> Option<u64> {
+        match &p.node(id).kind {
+            NodeKind::QPrim { core, neg: false, .. } => core.parse::<u64>().ok(),
+            _ => None,
+        }
+    }
+    match &p.node(over).kind {
+        NodeKind::Range { lo, hi, excl } => {
+            let (lo, hi) = (lit(p, *lo)?, lit(p, *hi)?);
+            Some(if *excl {
+                hi.saturating_sub(lo)
+            } else if hi >= lo {
+                hi - lo + 1
+            } else {
+                0
+            })
+        }
+        _ => None,
+    }
+}
+
 /// T112: structural loop-state count. Cartesian multiplies every `(trip+1)`
 /// site; SCC-additive multiplies only loops nested in the same root SCC and
 /// sums the disjoint root groups. A saturating product keeps overflow visible
 /// as a ceiling violation instead of wrapping.
-fn loop_state_count(p: &Program, scc_additive: bool) -> u128 {
+fn loop_state_count(p: &Program, scc_additive: bool, count_folds: bool) -> u128 {
     fn walk(
         p: &Program,
         id: NodeId,
@@ -1245,6 +1292,7 @@ fn loop_state_count(p: &Program, scc_additive: bool) -> u128 {
         groups: &mut Vec<u128>,
         group: Option<usize>,
         scc_additive: bool,
+        count_folds: bool,
     ) {
         if !visited.insert(id) {
             return;
@@ -1256,56 +1304,74 @@ fn loop_state_count(p: &Program, scc_additive: bool) -> u128 {
                     Some(i) => groups[i] = groups[i].saturating_mul(factor),
                     None if scc_additive => {
                         groups.push(factor);
-                        walk(p, *body, visited, groups, Some(groups.len() - 1), scc_additive);
+                        walk(p, *body, visited, groups, Some(groups.len() - 1), scc_additive, count_folds);
                         return;
                     }
                     None => groups.push(factor),
                 }
-                walk(p, *body, visited, groups, group, scc_additive);
+                walk(p, *body, visited, groups, group, scc_additive, count_folds);
             }
             NodeKind::Fold { seq, over, init, body, .. } => {
+                // T140: under a trip_ceiling > 1 profile a BR-lowered fold
+                // is a real back-edge loop, so its literal range joins the
+                // state sum like a Loop trip site. Trip-1 profiles keep the
+                // legacy uncounted walk (unrolled folds admit as before).
+                let mut group = group;
+                if count_folds {
+                    if let Some(iters) = fold_iters(p, *over) {
+                        let factor = (iters as u128).saturating_add(1);
+                        match group {
+                            Some(i) => groups[i] = groups[i].saturating_mul(factor),
+                            None if scc_additive => {
+                                groups.push(factor);
+                                group = Some(groups.len() - 1);
+                            }
+                            None => groups.push(factor),
+                        }
+                    }
+                }
                 for c in [*seq, *over, *init, *body] {
-                    walk(p, c, visited, groups, group, scc_additive);
+                    walk(p, c, visited, groups, group, scc_additive, count_folds);
                 }
             }
             NodeKind::Load { tbl, key, or_else, .. } => {
                 for c in [*tbl, *key] {
-                    walk(p, c, visited, groups, group, scc_additive);
+                    walk(p, c, visited, groups, group, scc_additive, count_folds);
                 }
                 if let Some(c) = or_else {
-                    walk(p, *c, visited, groups, group, scc_additive);
+                    walk(p, *c, visited, groups, group, scc_additive, count_folds);
                 }
             }
             NodeKind::Block { stmts, tail } => {
                 for c in stmts {
-                    walk(p, *c, visited, groups, group, scc_additive);
+                    walk(p, *c, visited, groups, group, scc_additive, count_folds);
                 }
                 if let Some(c) = tail {
-                    walk(p, *c, visited, groups, group, scc_additive);
+                    walk(p, *c, visited, groups, group, scc_additive, count_folds);
                 }
             }
             NodeKind::Bind { value, .. } | NodeKind::Postfix { base: value, .. } => {
-                walk(p, *value, visited, groups, group, scc_additive);
+                walk(p, *value, visited, groups, group, scc_additive, count_folds);
             }
             NodeKind::Tuple(xs) | NodeKind::Call { args: xs, .. } => {
                 for c in xs {
-                    walk(p, *c, visited, groups, group, scc_additive);
+                    walk(p, *c, visited, groups, group, scc_additive, count_folds);
                 }
             }
             NodeKind::Split { scrut, t, f } => {
                 for c in [*scrut, *t, *f] {
-                    walk(p, c, visited, groups, group, scc_additive);
+                    walk(p, c, visited, groups, group, scc_additive, count_folds);
                 }
             }
             NodeKind::Match { scrut, arms } => {
-                walk(p, *scrut, visited, groups, group, scc_additive);
+                walk(p, *scrut, visited, groups, group, scc_additive, count_folds);
                 for (_, c) in arms {
-                    walk(p, *c, visited, groups, group, scc_additive);
+                    walk(p, *c, visited, groups, group, scc_additive, count_folds);
                 }
             }
             NodeKind::Binary { lhs, rhs, .. } | NodeKind::Range { lo: lhs, hi: rhs, .. } => {
-                walk(p, *lhs, visited, groups, group, scc_additive);
-                walk(p, *rhs, visited, groups, group, scc_additive);
+                walk(p, *lhs, visited, groups, group, scc_additive, count_folds);
+                walk(p, *rhs, visited, groups, group, scc_additive, count_folds);
             }
             _ => {}
         }
@@ -1321,7 +1387,7 @@ fn loop_state_count(p: &Program, scc_additive: bool) -> u128 {
             _ => None,
         };
         if let Some(body) = body {
-            walk(p, body, &mut HashSet::new(), &mut groups, None, scc_additive);
+            walk(p, body, &mut HashSet::new(), &mut groups, None, scc_additive, count_folds);
         }
     }
     if scc_additive {
