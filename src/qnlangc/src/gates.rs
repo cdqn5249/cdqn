@@ -13,18 +13,31 @@ struct Facts {
     names: Vec<(String, Span, usize)>,
     current_scope: usize,
     next_scope: usize,
-    types: HashMap<String, QType>,
+    scope_parents: Vec<Option<usize>>,
+    /// T129: local types keyed by (scope, name). A bind in one top/block
+    /// never overwrites an unrelated top's same-named bind; lookups walk
+    /// scope -> parent -> ... -> 0 (see `type_at`).
+    types: HashMap<(usize, String), QType>,
+    /// Program-scope `Q(type)` aliases only (scope 0 declarations), the env
+    /// chased by `QType::resolve`.
+    aliases: HashMap<String, QType>,
     /// Declared unit text of a binder (`@unit:<name>`), kept separate from
     /// the structural qtype map.
     units: HashMap<String, String>,
     containers: Vec<(String, Span, bool)>, // name, span, consumed
     qprim_bounds: Vec<(String, Option<String>, Option<String>, Span)>, // core, target ty, unit, span
-    calls: Vec<(String, Vec<NodeId>, Span)>,
+    /// (name, args, span, walk scope at the call site).
+    calls: Vec<(String, Vec<NodeId>, Span, usize)>,
     loads: Vec<(bool, Span)>,
     folds: Vec<(String, bool, Span)>,
     loops: Vec<(u64, Span)>,
     zoom_args: Vec<(Vec<NodeId>, Span)>,
-    indices: Vec<(String, Span)>,
+    /// (base name, span, walk scope).
+    indices: Vec<(String, Span, usize)>,
+    /// (arm node, arm scope, split span) for the Q(2:split) container check.
+    splits: Vec<(NodeId, usize, Span)>,
+    /// (base node, static field index, span, walk scope) for projection checks.
+    projections: Vec<(NodeId, usize, Span, usize)>,
     domains: Vec<String>,
     headers: HashSet<String>,
     anchors: usize,
@@ -50,6 +63,33 @@ fn num(s: &str) -> Option<i64> {
 /// never consulted by equality; this is only a static type read.
 fn resolve_type(types: &HashMap<String, QType>, ty: &str) -> QType {
     QType::parse(ty).resolve(types)
+}
+
+/// T129: scope-chained local type lookup: (scope, name) walking
+/// scope -> parent -> ... -> 0, then the program-scope alias map.
+fn type_at<'a>(f: &'a Facts, scope: usize, name: &str) -> Option<&'a QType> {
+    let mut cur = Some(scope);
+    while let Some(s) = cur {
+        if let Some(t) = f.types.get(&(s, name.to_string())) {
+            return Some(t);
+        }
+        cur = f.scope_parents.get(s).copied().flatten();
+    }
+    f.aliases.get(name)
+}
+
+/// T129: root scope of a scope id (the ancestor just below program scope 0,
+/// or 0 itself) — the duplicate-bind grouping, unchanged from the pre-T129
+/// per-top scope ids.
+fn scope_root(f: &Facts, scope: usize) -> usize {
+    let mut s = scope;
+    while let Some(p) = f.scope_parents.get(s).copied().flatten() {
+        if p == 0 {
+            break;
+        }
+        s = p;
+    }
+    s
 }
 
 /// Split `Q(array)<T, cap(N)>` into the element qtype and declared capacity.
@@ -82,11 +122,10 @@ fn shape_of_type(types: &HashMap<String, QType>, ty: &QType) -> ProjShape {
 
 /// Static base shape of a `.field` projection. Unknown bases are never
 /// rejected; only statically known tuple arities and scalar qtypes are.
-fn static_proj_base(p: &Program, types: &HashMap<String, QType>, id: NodeId) -> ProjShape {
+fn static_proj_base(p: &Program, f: &Facts, scope: usize, id: NodeId) -> ProjShape {
     match &p.node(id).kind {
-        NodeKind::Ident(s) => types
-            .get(s)
-            .map(|t| shape_of_type(types, t))
+        NodeKind::Ident(s) => type_at(f, scope, s)
+            .map(|t| shape_of_type(&f.aliases, t))
             .unwrap_or(ProjShape::Unknown),
         NodeKind::Tuple(xs) => ProjShape::Tuple(xs.len(), vec![None; xs.len()]),
         NodeKind::Call { name, .. } if name == "2:cons" => {
@@ -101,11 +140,11 @@ fn static_proj_base(p: &Program, types: &HashMap<String, QType>, id: NodeId) -> 
                 .strip_prefix('.')
                 .and_then(|s| s.parse::<usize>().ok())
             {
-                match static_proj_base(p, types, *base) {
+                match static_proj_base(p, f, scope, *base) {
                     ProjShape::Tuple(n, fs) if idx < n => fs
                         .get(idx)
                         .and_then(|x| x.as_ref())
-                        .map(|t| shape_of_type(types, t))
+                        .map(|t| shape_of_type(&f.aliases, t))
                         .unwrap_or(ProjShape::Unknown),
                     _ => ProjShape::Unknown,
                 }
@@ -153,11 +192,11 @@ fn is_container_ty(types: &HashMap<String, QType>, ty: &str) -> bool {
 /// Static type read of a split arm's tail expression: a named binding uses its
 /// declared qtype, a container ctor is itself a container, and a nested block
 /// is read through its tail.
-fn expr_is_container(p: &Program, types: &HashMap<String, QType>, id: NodeId) -> bool {
+fn expr_is_container(p: &Program, f: &Facts, scope: usize, id: NodeId) -> bool {
     match &p.node(id).kind {
-        NodeKind::Ident(s) => types.get(s).map(|t| has_container(t)).unwrap_or(false),
+        NodeKind::Ident(s) => type_at(f, scope, s).map(|t| has_container(t)).unwrap_or(false),
         NodeKind::Ctor { name, .. } => name == "arr_new" || name == "tbl_new",
-        NodeKind::Block { tail: Some(t), .. } => expr_is_container(p, types, *t),
+        NodeKind::Block { tail: Some(t), .. } => expr_is_container(p, f, scope, *t),
         _ => false,
     }
 }
@@ -187,6 +226,7 @@ fn push_name(f: &mut Facts, n: &str, sp: Span) {
 fn new_scope(f: &mut Facts) -> usize {
     let s = f.next_scope;
     f.next_scope += 1;
+    f.scope_parents.push(Some(f.current_scope));
     s
 }
 
@@ -204,29 +244,34 @@ fn walk(f: &mut Facts, p: &Program, id: NodeId) {
         }
         NodeKind::Ident(s) => {
             if matches!(s.as_str(), "wallclock" | "now" | "clock" | "elapsed" | "time") {
-                f.calls.push((format!("$wallclock:{}", s), Vec::new(), sp));
+                f.calls.push((format!("$wallclock:{}", s), Vec::new(), sp, f.current_scope));
             }
             if f.domains.iter().any(|d| d == "Qchem")
                 && (s == "Qs" || s == "Qlog" || s.starts_with("Qs") || s == "agent" || s == "Q(agent)")
             {
-                f.calls.push(("$domain_leak".into(), Vec::new(), sp));
+                f.calls.push(("$domain_leak".into(), Vec::new(), sp, f.current_scope));
             }
         }
-        NodeKind::Tuple(v) | NodeKind::Block { stmts: v, tail: None } => {
+        NodeKind::Tuple(v) => {
             for x in v {
                 walk(f, p, *x);
             }
         }
         NodeKind::Block { stmts, tail } => {
+            // T129: a block is a child lexical scope (parent = enclosing
+            // scope); its binds' types stay local to the block chain.
+            let saved = f.current_scope;
+            f.current_scope = new_scope(f);
             for &x in stmts {
                 walk(f, p, x);
             }
             if let Some(x) = tail {
                 walk(f, p, *x);
             }
+            f.current_scope = saved;
         }
         NodeKind::Call { name, args } => {
-            f.calls.push((name.clone(), args.clone(), sp));
+            f.calls.push((name.clone(), args.clone(), sp, f.current_scope));
             if name == "zoom" {
                 f.zoom_args.push((args.clone(), sp));
             }
@@ -243,8 +288,18 @@ fn walk(f: &mut Facts, p: &Program, id: NodeId) {
         NodeKind::Ctor { .. } => {}
         NodeKind::Split { scrut, t, f: fb } => {
             walk(f, p, *scrut);
-            walk(f, p, *t);
-            walk(f, p, *fb);
+            // T129: record each arm with the scope its tail resolves in —
+            // a Block arm's child scope id is the next id `new_scope` will
+            // mint when the arm is walked immediately after.
+            for arm in [*t, *fb] {
+                let sc = if matches!(p.node(arm).kind, NodeKind::Block { .. }) {
+                    f.next_scope
+                } else {
+                    f.current_scope
+                };
+                f.splits.push((arm, sc, sp));
+                walk(f, p, arm);
+            }
         }
         NodeKind::Match { scrut, arms } => {
             walk(f, p, *scrut);
@@ -260,11 +315,9 @@ fn walk(f: &mut Facts, p: &Program, id: NodeId) {
             // Resolve the folded sequence through Q(type) aliases: pattern /
             // workflow parameters carry their declared qtype in `f.types`,
             // but are not NodeKind::Bind nodes in the arena (T55 blocker 5).
-            let cap = f
-                .types
-                .get(&seq_name)
+            let cap = type_at(f, f.current_scope, &seq_name)
                 .map(|t| {
-                    let rt = t.resolve(&f.types);
+                    let rt = t.resolve(&f.aliases);
                     has_container(&rt) && has_cap(&rt)
                 })
                 .unwrap_or(false);
@@ -302,7 +355,7 @@ fn walk(f: &mut Facts, p: &Program, id: NodeId) {
         NodeKind::Bind { target, ty, value } => {
             push_name(f, target, sp);
             if let Some(t) = ty {
-                f.types.insert(target.clone(), QType::parse(t));
+                f.types.insert((f.current_scope, target.clone()), QType::parse(t));
                 if t.contains("Q(array)") || t.contains("Q(table)") {
                     f.containers.push((target.clone(), sp, false));
                 }
@@ -320,7 +373,15 @@ fn walk(f: &mut Facts, p: &Program, id: NodeId) {
             };
             for o in ops {
                 if o.starts_with('.') {
-                    f.indices.push((nm.clone(), sp));
+                    f.indices.push((nm.clone(), sp, f.current_scope));
+                }
+            }
+            if ops.len() == 1 {
+                if let Some(idx) = ops[0]
+                    .strip_prefix('.')
+                    .and_then(|s| s.parse::<usize>().ok())
+                {
+                    f.projections.push((*base, idx, sp, f.current_scope));
                 }
             }
             walk(f, p, *base);
@@ -339,6 +400,9 @@ fn contract_items(s: &str) -> Vec<String> {
 
 fn collect(p: &Program) -> Facts {
     let mut f = Facts::default();
+    // T129: scope 0 is program scope (parent None); real scopes start at 1.
+    f.next_scope = 1;
+    f.scope_parents = vec![None];
     for h in &p.headers {
         match &h.kind {
             HeaderKind::Dcc(n) => {
@@ -369,7 +433,7 @@ fn collect(p: &Program) -> Facts {
         match &t.kind {
             TopKind::Type { name, ty } => {
                 push_name(&mut f, name, t.span);
-                f.types.insert(name.clone(), QType::parse(ty));
+                f.aliases.insert(name.clone(), QType::parse(ty));
                 if let Some(u) = unit_of(ty) {
                     f.units.insert(format!("@unit:{}", name), u);
                 }
@@ -377,7 +441,7 @@ fn collect(p: &Program) -> Facts {
             TopKind::Anchor { name, core, ty } => {
                 f.anchors += 1;
                 push_name(&mut f, name, t.span);
-                f.types.insert(name.clone(), QType::parse(ty));
+                f.types.insert((0, name.clone()), QType::parse(ty));
                 f.qprim_bounds.push((core.clone(), Some(ty.clone()), unit_of(ty), t.span));
             }
             TopKind::Metric { name, .. } => push_name(&mut f, name, t.span),
@@ -385,7 +449,7 @@ fn collect(p: &Program) -> Facts {
                 push_name(&mut f, name, t.span);
                 for (n, ty) in params {
                     push_name(&mut f, n, t.span);
-                    f.types.insert(n.clone(), QType::parse(ty));
+                    f.types.insert((f.current_scope, n.clone()), QType::parse(ty));
                 }
             }
             TopKind::Variant { name, arms } => {
@@ -401,10 +465,10 @@ fn collect(p: &Program) -> Facts {
                 f.current_scope = new_scope(&mut f);
                 for (n, ty) in params {
                     push_name(&mut f, n, t.span);
-                    f.types.insert(n.clone(), QType::parse(ty));
+                    f.types.insert((f.current_scope, n.clone()), QType::parse(ty));
                 }
                 if !ret.is_empty() {
-                    f.types.insert(name.clone(), QType::parse(ret));
+                    f.types.insert((f.current_scope, name.clone()), QType::parse(ret));
                 }
                 scan_contract(&mut f, contract);
                 f.current_callee = Some(name.clone());
@@ -494,7 +558,7 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
             TopKind::Pattern { name, params, ret, .. }
             | TopKind::Workflow { name, params, ret, .. } => {
                 for (pn, ty) in params {
-                    if is_container_ty(&f.types, ty) {
+                    if is_container_ty(&f.aliases, ty) {
                         d.push(Diag::new(
                             "E_UNSUPPORTED_CALL_CONTAINER",
                             t.span,
@@ -505,7 +569,7 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
                         ));
                     }
                 }
-                if !ret.is_empty() && is_container_ty(&f.types, ret) {
+                if !ret.is_empty() && is_container_ty(&f.aliases, ret) {
                     d.push(Diag::new(
                         "E_UNSUPPORTED_CALL_CONTAINER",
                         t.span,
@@ -523,20 +587,16 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
 
     // §5.2 / T56: Q(2:split) lowers both arms into a guarded CMP/MUL/ADD sum;
     // a container arm cannot be multiplied/added and must be rejected here.
-    for node in &p.arena {
-        if let NodeKind::Split { t, f: fb, .. } = &node.kind {
-            for arm in [*t, *fb] {
-                if expr_is_container(p, &f.types, arm) {
-                    d.push(Diag::new(
-                        "E_UNSUPPORTED_SPLIT_CONTAINER",
-                        node.span,
-                        "linear container returned from Q(2:split) arm",
-                        "a scalar T/F arm result",
-                        "Q(array)/Q(table) arm",
-                        "return scalar data from both arms; keep containers in Bind statements",
-                    ));
-                }
-            }
+    for (arm, scope, sp) in &f.splits {
+        if expr_is_container(p, &f, *scope, *arm) {
+            d.push(Diag::new(
+                "E_UNSUPPORTED_SPLIT_CONTAINER",
+                *sp,
+                "linear container returned from Q(2:split) arm",
+                "a scalar T/F arm result",
+                "Q(array)/Q(table) arm",
+                "return scalar data from both arms; keep containers in Bind statements",
+            ));
         }
     }
 
@@ -546,7 +606,9 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
         if n.starts_with("$stmt") {
             continue;
         }
-        let key = (*scope, n.clone());
+        // T129: duplicate detection groups by root (top) scope, as before —
+        // block child scopes share their top's root.
+        let key = (scope_root(&f, *scope), n.clone());
         if let Some(first) = seen.get(&key) {
             d.push(Diag::new(
                 "E_NAMESPACE_COLLISION",
@@ -565,12 +627,18 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
     // literal. Valid Q(k) anchors carry a numeric core but are not G1 errors.
 
     // G2 — declared bounds and type declarations.
-    let declared: HashSet<&str> = f.types.keys().map(|s| s.as_str()).collect();
+    let mut declared: HashSet<&str> = f.aliases.keys().map(|s| s.as_str()).collect();
+    declared.extend(
+        f.types
+            .iter()
+            .filter(|((sc, _), _)| *sc == 0)
+            .map(|((_, n), _)| n.as_str()),
+    );
     for (core, ty, _unit, sp) in &f.qprim_bounds {
         if let Some(t) = ty {
             // T112: resolve aliases inside a contract suffix before reading
             // the declared Qm interval; a `T![...]` alias is no longer erased.
-            let resolved = QType::parse(t).resolve(&f.types);
+            let resolved = QType::parse(t).resolve(&f.aliases);
             if let Some((lo, hi)) = declared_qm(&resolved) {
                 if let Some(v) = num(core) {
                     if !(lo..=hi).contains(&v) {
@@ -601,45 +669,34 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
     // out-of-range indices and statically known non-tuple bases. Arrays/tables
     // stay with G5 (E_UNPROVED_INDEX); unknown bases stay admitted so the
     // lowering/QnIR path is unchanged for untyped expressions.
-    for node in &p.arena {
-        if let NodeKind::Postfix { base, ops } = &node.kind {
-            if ops.len() != 1 {
-                continue;
+    for (base, idx, sp, scope) in &f.projections {
+        match static_proj_base(p, &f, *scope, *base) {
+            ProjShape::Tuple(n, _) if *idx >= n => {
+                d.push(Diag::new(
+                    "E_BOUND_OVERFLOW",
+                    *sp,
+                    "static tuple field index outside declared arity",
+                    &format!("0 <= idx < {}", n),
+                    idx.to_string(),
+                    "use a declared tuple field or widen the declared Q(tuple)<...>",
+                ));
             }
-            let Some(idx) = ops[0]
-                .strip_prefix('.')
-                .and_then(|s| s.parse::<usize>().ok())
-            else {
-                continue;
-            };
-            match static_proj_base(p, &f.types, *base) {
-                ProjShape::Tuple(n, _) if idx >= n => {
-                    d.push(Diag::new(
-                        "E_BOUND_OVERFLOW",
-                        node.span,
-                        "static tuple field index outside declared arity",
-                        &format!("0 <= idx < {}", n),
-                        idx.to_string(),
-                        "use a declared tuple field or widen the declared Q(tuple)<...>",
-                    ));
-                }
-                ProjShape::Scalar => {
-                    d.push(Diag::new(
-                        "E_BOUND_OVERFLOW",
-                        node.span,
-                        "tuple field projection on a statically non-tuple value",
-                        "Q(tuple)<...> base",
-                        "scalar qtype",
-                        "project only a value with a declared tuple qtype",
-                    ));
-                }
-                _ => {}
+            ProjShape::Scalar => {
+                d.push(Diag::new(
+                    "E_BOUND_OVERFLOW",
+                    *sp,
+                    "tuple field projection on a statically non-tuple value",
+                    "Q(tuple)<...> base",
+                    "scalar qtype",
+                    "project only a value with a declared tuple qtype",
+                ));
             }
+            _ => {}
         }
     }
 
     // G3 — division without a nonzero proof.
-    for (name, _, sp) in &f.calls {
+    for (name, _, sp, _) in &f.calls {
         if name == "div_euc" || name == "mod_euc" || name == "div" {
             if !f.contracts.iter().any(|c| c.contains("nonzero")) {
                 d.push(Diag::new(
@@ -655,7 +712,7 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
     }
 
     // G4 — negative even root without PROMOTE.
-    for (name, args, sp) in &f.calls {
+    for (name, args, sp, _) in &f.calls {
         if name == "root" || name == "sqrt" {
             if !source.contains("PROMOTE") {
                 d.push(Diag::new(
@@ -677,8 +734,8 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
             d.push(Diag::new("E_UNHANDLED_MISS", *sp, "Q(load) without or_else", "or_else block", "absent", "declare an or_else fallback"));
         }
     }
-    for (nm, sp) in &f.indices {
-        if f.types.get(nm).map(has_container).unwrap_or(false)
+    for (nm, sp, scope) in &f.indices {
+        if type_at(&f, *scope, nm).map(has_container).unwrap_or(false)
             && !f.contracts.iter().any(|c| c.contains("proof"))
         {
             d.push(Diag::new("E_UNPROVED_INDEX", *sp, "indexed access without proof", "an explicit proof contract", nm, "prove the index before access"));
@@ -710,7 +767,7 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
     }
 
     // G8 — modal/domain leakage.
-    for (name, _, sp) in &f.calls {
+    for (name, _, sp, _) in &f.calls {
         if name == "$domain_leak" {
             d.push(Diag::new("E_MODAL_OR_DOMAIN_LEAK", *sp, "Qs identifier inside abiotic Qchem example", "Qchem/Qm identifiers only", "Qs name", "remove the Qs identifier from the Qchem domain"));
         }
@@ -758,7 +815,7 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
     }
 
     // G12 — implicit wallclock.
-    for (name, _, sp) in &f.calls {
+    for (name, _, sp, _) in &f.calls {
         if name.starts_with("$wallclock:") {
             d.push(Diag::new("E_IMPLICIT_WALLCLOCK", *sp, "host time reference", "an explicit declared budget", name, "remove host time and declare work units"));
         }
@@ -772,7 +829,7 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
         }
     }
     // halt_with calls were recorded as call name "halt_with".
-    for (name, _, sp) in &f.calls {
+    for (name, _, sp, _) in &f.calls {
         if name == "halt_with" && !authorized {
             d.push(Diag::new("E_UNDECLARED_TERMINAL_STATUS", *sp, "terminal exit without may_emit", "may_emit(...) authorization", "absent", "authorize the terminal receipt"));
         }
@@ -786,7 +843,7 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
         for sp in &f.halt_withs {
             d.push(Diag::new("E_UNDECLARED_TERMINAL_STATUS", *sp, "Q(halt_with) under a may_emit=false DCC profile", "a profile permitting emission", "halt_with", "use a profile with may_emit"));
         }
-        for (name, _, sp) in &f.calls {
+        for (name, _, sp, _) in &f.calls {
             if name == "halt_with" {
                 d.push(Diag::new("E_UNDECLARED_TERMINAL_STATUS", *sp, "Q(halt_with) under a may_emit=false DCC profile", "a profile permitting emission", "halt_with", "use a profile with may_emit"));
             }
@@ -891,7 +948,7 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
     }
 
     // §5.2 built-in signature arities.
-    for (name, args, sp) in &f.calls {
+    for (name, args, sp, _) in &f.calls {
         let expected = match name.as_str() {
             "metric_dot" | "store" | "2:cons" | "3:cmp" | "4:zoom_cmp" | "arr_get" => Some(2),
             "reuse" | "drop" | "halt_with" | "cut" | "2:chirality" | "arr_len" => Some(1),
@@ -908,7 +965,7 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
 
     // §6.2 bootstrap-profile refinements (v0.1.0-draft.4): static byte bound
     // for Q(hash) and shift-width / declared-width compatibility.
-    for (name, args, sp) in &f.calls {
+    for (name, args, sp, scope) in &f.calls {
         if name == "hash" && args.len() == 2 {
             let b = match &p.node(args[1]).kind {
                 NodeKind::QPrim { core, neg: false, .. } => core.parse::<u64>().ok(),
@@ -925,7 +982,7 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
         }
         if matches!(name.as_str(), "bshl" | "bshr") && args.len() == 2 {
             let ty = match &p.node(args[0]).kind {
-                NodeKind::Ident(s) => f.types.get(s).cloned(),
+                NodeKind::Ident(s) => type_at(&f, *scope, s).cloned(),
                 _ => None,
             };
             let w = match ty {
@@ -950,13 +1007,13 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
     // §5.2 / §6.2 array reads and linear update: receiver must be a
     // `Q(array)<T,cap(N)>`; `idx` is `u64`; `v` is `T`; a static index is
     // checked against `N`, and a static `Q(arr_set)` value against `elem_bnd`.
-    for (name, args, sp) in &f.calls {
+    for (name, args, sp, scope) in &f.calls {
         if !matches!(name.as_str(), "arr_len" | "arr_get" | "arr_set") || args.is_empty() {
             continue;
         }
         let parts = match &p.node(args[0]).kind {
             NodeKind::Ident(s) => {
-                let rty = f.types.get(s).map(|t| t.resolve(&f.types));
+                let rty = type_at(&f, *scope, s).map(|t| t.resolve(&f.aliases));
                 let parts = rty.as_ref().and_then(|t| t.array_parts());
                 if rty.is_some() && parts.is_none() {
                     d.push(Diag::new(
@@ -964,7 +1021,7 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
                         *sp,
                         "array built-in applied to a non-array receiver",
                         "Q(array)<T, cap(N)>",
-                        f.types.get(s).map(|t| format!("{:?}", t)).unwrap_or_default(),
+                        type_at(&f, *scope, s).map(|t| format!("{:?}", t)).unwrap_or_default(),
                         "bind the value with a declared Q(array)<T, cap(N)> type",
                     ));
                 }
@@ -995,10 +1052,10 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
         if name != "arr_len" {
             if let Some(idx) = args.get(1) {
                 if let Some(t) = match &p.node(*idx).kind {
-                    NodeKind::Ident(s) => f.types.get(s),
+                    NodeKind::Ident(s) => type_at(&f, *scope, s),
                     _ => None,
                 } {
-                    if t.resolve(&f.types) != (QType::UInt { bits: 64 }) {
+                    if t.resolve(&f.aliases) != (QType::UInt { bits: 64 }) {
                         d.push(Diag::new(
                             "E_BOUND_OVERFLOW",
                             *sp,
@@ -1026,7 +1083,7 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
 
         if name == "arr_set" {
             if let Some(vn) = args.get(2) {
-                if let (Some(v), Some((lo, hi))) = (static_qprim(p, *vn), type_range(&f.types, &elem)) {
+                if let (Some(v), Some((lo, hi))) = (static_qprim(p, *vn), type_range(&f.aliases, &elem)) {
                     if v < lo || v > hi {
                         d.push(Diag::new(
                             "E_BOUND_OVERFLOW",
@@ -1046,7 +1103,7 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
     // consume, Q(fold)/Q(load)/Q(arr_len)/Q(arr_get) borrow only; every
     // governed container is consumed once and never read after consumption.
     let mut consumed: HashSet<String> = HashSet::new();
-    for (name, args, sp) in &f.calls {
+    for (name, args, sp, _) in &f.calls {
         let target = args.first().map(|a| p_node_name(p, *a)).unwrap_or_default();
         if target.is_empty() {
             continue;
