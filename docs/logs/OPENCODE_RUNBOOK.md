@@ -15,6 +15,7 @@ Reusable OpenCode session/agent process for this repo. Verify current facts firs
 - **Tier-1 gate first**: `I_Id` (`D(Session)`/`D(Task)`, `I_Met`), `I_Met`, `I_Sec`, F19 scope, `ImplicitDeps = 0`, evidence `PASS`/`FAIL`/`UNRESOLVED` (`PASS` only with evidence).
 - **Tier-2 second**: `LexKey(c)` / SIMEMP ranking using `ΔW_worst`, `M_coupling`, `P_gap`; unknown `P_gap` stays `UNRESOLVED`, never zero; INCONCLUSIVE/tied -> closest to SIMEMP Tier-1 / Dependencies Determinism.
 - Run read-only `D(Task)` preflight whenever any fact is `UNRESOLVED`, before implementation; re-run if `HEAD` or inputs change.
+- **Historical-receipt lineage lookup (mandatory, `docs/boc.md` §2.2–§2.3)**: before designing or editing any task, `D(Task)` MUST search `docs/logs/{qnir,qnlang}/index.md` for all past receipts matching the target subsystem/topic and read those receipts completely, surfacing (1) prior blocked/reverted attempts, (2) documented sibling defects/follow-ups — fix related scope leaks together when F19/BOC permits — and (3) recurring operational traps (e.g. Stage-1 CRLF/LF pins, `trip_ceiling = 1`, `B_hat` slack). This prevents multi-task loops over the same context.
 
 ## 3. OpenCode Agent Rules
 
