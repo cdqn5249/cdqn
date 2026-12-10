@@ -3,15 +3,15 @@ layout: page
 title: DCC Profile Registry & Monotonic Attenuation (Candidate Specification)
 description: Candidate (not promoted) named DCC profile registry, profile composition by meet, Q(dcc) header mapping, contract_tag binding, and Q(rsi) OptCap boundary.
 nav_exclude: true
-version: v0.1.0-draft.3
-updated: 2026-12-08
+version: v0.1.0-draft.4
+updated: 2026-12-10
 ---
 
 # DCC Profile Registry & Monotonic Attenuation
 
-- **Version:** `v0.1.0-draft.3`
+- **Version:** `v0.1.0-draft.4`
 - **Status:** **Candidate Specification — Not Promoted**; QnLang `[PENDING]`, QnIR `[PENDING]`.
-- **Date:** 2026-12-08
+- **Date:** 2026-12-10
 - **Authority:** `docs/simemp.md` §1 (Dependencies Determinism `H(S_t | D(S_t)) = 0`), §4.3 (DCC = Dependencies, Constraints, Capabilities; structural indirection; telemetry schema), §4.4 (Layer-0 Hardware Telemetry Envelope, two-axis consequentiality), §7 (BOC two-stage); `docs/boc.md` §1.1 (provisional status / Qn artefact precedence), §2 (invocation domain), §7 (Tier-2 metrics, `ImplicitDeps = 0` at sealed gateway); `docs/qnlang.md` §2.1, §4 (`Q(dcc)`, `contract_tag`), §6.2 Gates 1–14, §7.1–§7.3; `docs/qnPrimitive.md` §1.15/§5.9 (`κ_dcc`, `κ_t`, Axiom 13/14).
 
 This page is a **new versioned artifact** under Axiom 13 (versioning creates a new immutable artifact; no in-place mutation of predecessors) and Axiom 14 (unverified candidates are explicitly tagged and cannot cross a SIMEMP gateway or achieve sealed execution without deterministic validation). It is **not** a change to any frozen source, corpus, glossary, or canonical spec. It defines the *shape* of a conformance contract; concrete parser/gate/validator enforcement is scoped to T93/T94 and later tasks.
@@ -23,6 +23,10 @@ Under Axiom 13 this is a new versioned artifact; the v0.1.0-draft.1 text and eve
 ## Revision Record (v0.1.0-draft.3)
 
 Under Axiom 13 this is a new versioned artifact; the v0.1.0-draft.2 text and its record are preserved verbatim. This amendment separates the **symmetric, commutative four-state meet semilattice `⊓`** (same-scope constraint intersection, `may_emit = ∧`) from the **asymmetric, non-commutative module-import attenuation `P_root ◁ P_lib`** (`T107`): `Q(use)` inherits the importing root's `may_emit`, minimizes `enc_max`/ceilings, and fails closed `E_GROUNDING_VIOLATION` on an unregistered result. The contradictory draft.2 bullet-3 clause that forced `may_emit(P_ctx) = false` under `∧` is replaced by the `◁` rule; the non-monotonicity of `◁` is recorded (`d ◁ pure-strict-1 → strict-1`, while `d ◁ pure-1` is rejected because no `(enc=5, emit=true, tight)` profile is registered). §5 clarifies Gate 14's `work_budget` (`U`) versus `S_max` (state cardinality) under `T112` and records QnIR's `argc`-only `f_max` parity. §6 refreshes the verified baseline to `48/48` `src/qnir`, `84/84` `qnir_ref.py`, and `116/116` `src/qnlangc` at `eed3a1f`, and adds `T107`/`T112` status. Promotion remains `[PENDING]`; `Q(rsi)` OptCap and runtime calibration remain unexercised. No new glossary slug or term include is introduced.
+
+## Revision Record (v0.1.0-draft.4)
+
+Under Axiom 13 this is a new versioned artifact; the v0.1.0-draft.3 text and its records are preserved verbatim. This amendment specifies **one additive candidate profile**, `qir-prof-loop-1` (`Q(dcc) dcc_loop_1;`), identical to the baseline tuple (`enc_max = qir-enc-5`, `may_emit = true`, `domains = {Qm}`, `opt_cap = {}`, `s_max = 4096`, `c_max = 8`, `f_max = 64`, `gateway = 20`) except `trip_ceiling = 8`, enabling bounded multi-iteration loops without mutating any frozen profile. `K = 8` is chosen against `s_max = 4096`: `(K+1)^k` admits `k <= 3` back-edges per SCC (`9^3 = 729`; `9^4 = 6561` refuses fail-closed pre-DP), while `K = 16` would refuse `k = 3` (`17^3 = 4913`) and inflate per-level worst-case traversal bounds with no added nesting depth. Closure: under `⊓` the five-state set is closed (`loop-1 ⊓ baseline = baseline` via `min(8,1) = 1`; `loop-1 ⊓ loop-1 = loop-1`; meets with `pure-1`/`strict-1`/`pure-strict-1` resolve to those states); under `◁`, `loop-1 ◁ pure-1` fails closed `E_GROUNDING_VIOLATION` (no `(enc=5, emit=true, tight)` member) while `loop-1 ◁ strict-1` and `loop-1 ◁ pure-strict-1` resolve to `strict-1`, and every `X ◁ loop-1` resolves to `X` (full analysis in §3/§4). This record is **spec-only**: no registry code changes here; T137 registers the profile in QnIR (`bhat.rs`/`qnir_ref.py`), T138 wires QnLang (`dcc.rs`/`canonical_ident`/Gate 14, including the required `trip_ceiling` discrimination so a trip-8 tuple cannot canonicalize to `d`), and `Q(loop)`/`Q(fold)` multi-block lowering follows T138. QnLang `[PENDING]` and QnIR `[PENDING]` stand; no new glossary slug or term include is introduced.
 
 ## 1. Epistemic status, isolation, and frozen-core preservation
 
@@ -58,8 +62,11 @@ The registry is **closed**: a `profile_id` not listed here is unregistered and m
 | `qir-prof-pure-1` | additive candidate | `qir-enc-5` | `false` | `{Qm}` | `{}` | `s_max=1024`, `trip_ceiling=1`, `c_max=4`, `f_max=32`, `gateway=20` |
 | `qir-prof-strict-1` | additive candidate | `qir-enc-4` | `true` | `{Qm}` | `{}` | `s_max=1024`, `trip_ceiling=1`, `c_max=4`, `f_max=32`, `gateway=20` |
 | `qir-prof-pure-strict-1` | additive candidate | `qir-enc-4` | `false` | `{Qm}` | `{}` | `s_max=1024`, `trip_ceiling=1`, `c_max=4`, `f_max=32`, `gateway=20` |
+| `qir-prof-loop-1` | additive candidate (draft.4, spec-only) | `qir-enc-5` | `true` | `{Qm}` | `{}` | `s_max=4096`, `trip_ceiling=8`, `c_max=8`, `f_max=64`, `gateway=20` |
 
 **Meet closure (T95).** The four profiles `{baseline, qir-prof-pure-1, qir-prof-strict-1, qir-prof-pure-strict-1}` are closed under `⊓`: `baseline ⊓ X = X`; `pure-1 ⊓ strict-1 = pure-strict-1` (the fieldwise meet takes `enc_max=min(5,4)=4`, `may_emit=false ∧ true=false`, and the equal tight ceilings); `pure-1 ⊓ pure-strict-1 = pure-strict-1`; `strict-1 ⊓ pure-strict-1 = pure-strict-1`. This closes the DCC meet-semilattice over the declared candidate profiles so any composition of them resolves to a registered member. `⊓` is **symmetric and commutative** and applies only to same-scope constraint intersection; it is distinct from the asymmetric module-import operator `◁` of §4.
+
+**Loop-1 meet closure (draft.4, spec-only).** Adding `qir-prof-loop-1` (baseline tuple with `trip_ceiling = 8`) keeps the set closed under `⊓`: `loop-1 ⊓ loop-1 = loop-1`; `loop-1 ⊓ baseline = baseline` (every field equal except `trip_ceiling = min(8,1) = 1`); `loop-1 ⊓ pure-1 = pure-1`, `loop-1 ⊓ strict-1 = strict-1`, and `loop-1 ⊓ pure-strict-1 = pure-strict-1` (minima on both sides reproduce the tight tuples, `trip_ceiling = min(8,1) = 1`). No meet with `loop-1` produces an unregistered combination, because `loop-1` differs from `baseline` only in `trip_ceiling` and every other profile has `trip_ceiling = 1`. The choice `K = 8` is justified against `s_max = 4096` in §2/§3.4 terms: the pre-DP structural bound `(K+1)^k <= s_max` per SCC admits `k <= 3` back-edges (`9^3 = 729`; `9^4 = 6561` refuses fail-closed), the SCC-additive sum charges `9 x |SCC|` per single-loop SCC so sequential loops accumulate linearly, and `K = 16` would refuse `k = 3` outright (`17^3 = 4913`). Registration in code is T137 (QnIR) / T138 (QnLang); until then `qir-prof-loop-1` is unregistered in artifacts and lookup of it must reject.
 
 `T93` looks a profile up by `V.prof` (envelope key 3) and must resolve it to exactly one record above; unknown IDs are `REJECTION_BY_GATEWAY`. `qir-prof-golden-2` must remain the default for the frozen corpus so `84/84` and all fixtures stay byte-identical.
 
@@ -73,10 +80,11 @@ Existing identifiers are **preserved verbatim**; new ones are additive:
 | `dcc_pure_1` | `qir-prof-pure-1` |
 | `dcc_strict_1` | `qir-prof-strict-1` |
 | `dcc_pure_strict_1` | `qir-prof-pure-strict-1` |
+| `dcc_loop_1` | `qir-prof-loop-1` (draft.4 additive; resolves only after T137/T138 land) |
 
 Any other `Q(dcc) <ident>;` is **unregistered** and must be rejected at Gate 10 with `E_GROUNDING_VIOLATION` (`docs/qnlang.md` §6.2 row 10), ending today's silent parse-and-discard. This mapping changes no `.qnl` fixture: every existing identifier already maps to the profile its target emits.
 
-**Fail-closed resolution (`T96`, implemented in candidate code).** `canonical_ident` and `qnir_name` are total over the four closed lattice states `{baseline, qir-prof-pure-1, qir-prof-strict-1, qir-prof-pure-strict-1}` and yield **no** identifier for any other combination. An unclosed meet (for example `baseline ⊓ pure`, whose ceilings are tight but whose `enc_max` is `5` and `may_emit` is `true`) fails closed with `E_GROUNDING_VIOLATION`; it is never rounded to the baseline `d`, and it never escalates `may_emit` or `enc_max`. `T98` added the fixture coverage: a CLI `--check`/`--emit-qir` on an unregistered identifier rejects with no envelope written, and the module loader rejects the unclosed meet.
+**Fail-closed resolution (`T96`, implemented in candidate code).** `canonical_ident` and `qnir_name` are total over the four closed lattice states `{baseline, qir-prof-pure-1, qir-prof-strict-1, qir-prof-pure-strict-1}` and yield **no** identifier for any other combination. An unclosed meet (for example `baseline ⊓ pure`, whose ceilings are tight but whose `enc_max` is `5` and `may_emit` is `true`) fails closed with `E_GROUNDING_VIOLATION`; it is never rounded to the baseline `d`, and it never escalates `may_emit` or `enc_max`. `T98` added the fixture coverage: a CLI `--check`/`--emit-qir` on an unregistered identifier rejects with no envelope written, and the module loader rejects the unclosed meet. Draft.4 adds one required discrimination (T138): today's `canonical_ident` branches test only `s_max`/`c_max`/`f_max`/`enc_max`/`may_emit` and never `trip_ceiling`, so a `trip_ceiling = 8` baseline tuple would wrongly canonicalize to `d`; T138 must add the `dcc_loop_1` branch (`trip_ceiling = 8` at baseline ceilings, `enc_max >= 5`, `may_emit = true`) ahead of the baseline branch and require `trip_ceiling = 1` in the baseline branch explicitly.
 
 ## 4. Same-scope meet `⊓` vs module-import attenuation `P_root ◁ P_lib`
 
@@ -105,6 +113,8 @@ The fieldwise rules below describe `⊓`; under `◁` the `may_emit` rule is rep
 - At a sealed SIMEMP gateway, any discoverable undeclared dependency yields `ImplicitDeps > 0`; under `boc.md` §7 that is a Tier-1 `I_Id`/`I_Sec` failure → terminal status `REJECTION_BY_GATEWAY`, never a Tier-2 ranking burden. Tier-1 evidence uses `PASS`/`FAIL`/`UNRESOLVED`; `UNRESOLVED` that could change admission prevents a definitive `NO_ADMISSIBLE_CANDIDATE`.
 
 **Verified `Q(use)` attenuation asymmetry (`T96`/`T98` fixtures).** A pure library import never disables the importing root's `may_emit`: `dcc_pure_1 ◁ dcc_strict_1` resolves to `dcc_pure_strict_1` (the pure root's `may_emit = false` is inherited while `◁` takes the minimum `enc_max`/`s_max`/`c_max`/`f_max`), whereas `dcc_strict_1 ◁ dcc_pure_1` resolves to `dcc_strict_1` (the strict root keeps `may_emit = true`, so its own `emit` remains authorized). A `dcc_pure_1` library that itself declares `![may_emit(...)]` is rejected by its own gates as `E_UNDECLARED_TERMINAL_STATUS`. This is the root-`may_emit` rule of §4, not an escalation.
+
+**Loop-1 attenuation (draft.4, spec-only; T138 implements).** With `◁` = root-`may_emit` inheritance plus fieldwise minima (including `trip_ceiling`), every pair involving `loop-1` either resolves to a registered member or fails closed: `loop-1 ◁ baseline -> baseline` and `loop-1 ◁ loop-1 -> loop-1` (minima are the baseline tuple, `trip_ceiling = min(8,1) = 1` resp. `8`); **`loop-1 ◁ pure-1` is rejected** (`E_GROUNDING_VIOLATION`) — root-emit inheritance yields `(enc=5, emit=true, s_max=1024, trip=1, c_max=4, f_max=32)`, for which no profile is registered (the same shape as `d ◁ pure-1`); **`loop-1 ◁ strict-1 -> strict-1`** and **`loop-1 ◁ pure-strict-1 -> strict-1`** (root `may_emit = true` inherited, tight minima, `trip_ceiling = 1`). In the reverse direction every `X ◁ loop-1` resolves to `X` (`baseline`, `pure-1`, `strict-1`, `pure-strict-1` in turn): the library's `trip_ceiling = 8` never raises the result above the root's `trip_ceiling = 1`, so importing a loop-profile library into a trip-1 root yields the root's own profile (loop iterations inside the library remain bounded by the attenuated `1` — a library needing `trip > 1` must be imported only by a `loop-1` root, where `loop-1 ◁ loop-1 -> loop-1` preserves it). No pair escalates `enc_max`, `may_emit`, or any ceiling.
 
 ## 5. `contract_tag` binding & Step-6.3 `Q(rsi)` boundary
 
@@ -145,6 +155,7 @@ Otherwise the candidate is discarded at Tier 1 (`REJECTION_BY_GATEWAY`) or, wher
 - **T112:** `QType::Contract` delegates `bound_hi`/`range`/`is_known_scalar` to its base with alias-resolution recursion; Gate 14 is target-aware (`qir-enc-4` Cartesian, `--target qir-enc-5` SCC-additive) and compares `![budget(W U)]` only with `work_budget`, never `S_max`.
 
 **Still open / unpromoted:**
+- **T136 (this spec, draft.4):** `qir-prof-loop-1` / `dcc_loop_1` (`trip_ceiling = 8`) is specified candidate-only above; no code registers it yet. **T137 (QnIR):** register the tuple in `bhat.rs::profile_for_name` and the Python mirror with Rust==Python parity fixtures. **T138 (QnLang):** `dcc.rs` profile + `canonical_ident` `trip_ceiling` discrimination (§3.1) + Gate 14 trip accounting. **`Q(loop)`/`Q(fold)` multi-block lowering** under a `trip_ceiling > 1` profile follows T138. Until T137/T138 land, `qir-prof-loop-1` lookup rejects as unregistered.
 - `contract_tag` → `P_ctx` binding is declared here and gate-checked in part (`may_emit`, `budget`), but `leash`/`metabolic_cap` remain pass-through in lowering.
 - `Q(rsi)` OptCap admission and runtime calibration remain **unpromoted and not exercised**: no committed vector drives `opt_cap` or a calibrated `reuse`/`bypass` advantage.
 - Promotion of this candidate to native Qn semantics remains `[PENDING]` under `boc.md` §1.1.
