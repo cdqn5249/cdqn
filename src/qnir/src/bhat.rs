@@ -73,21 +73,24 @@ pub fn enc_rank(enc: &str) -> Option<u32> {
 /// extension and `qir-prof-golden-1` the historical golden alias. Unknown
 /// names return `None` and are refused with `REJECTION_BY_GATEWAY`.
 pub fn profile_for_name(name: &str) -> Option<Profile> {
-    let (enc_max, may_emit, s_max, c_max, f_max, canonical) = match name {
-        "qir-prof-golden-2" | "qir-prof-golden-1" => (2u32, true, 4096u64, 8u64, 64u64, "qir-prof-golden-2"),
-        "qir-prof-ext-containers-1" => (3, true, 4096, 8, 64, "qir-prof-ext-containers-1"),
-        "qir-prof-ext-calls-1" => (4, true, 4096, 8, 64, "qir-prof-ext-calls-1"),
-        "qir-prof-ext-bootstrap-1" | "qir-prof-bootstrap-1" => (5, true, 4096, 8, 64, "qir-prof-ext-bootstrap-1"),
-        "qir-prof-pure-1" => (5, false, 1024, 4, 32, "qir-prof-pure-1"),
-        "qir-prof-strict-1" => (4, true, 1024, 4, 32, "qir-prof-strict-1"),
+    let (enc_max, may_emit, s_max, c_max, f_max, trip_ceiling, canonical) = match name {
+        "qir-prof-golden-2" | "qir-prof-golden-1" => (2u32, true, 4096u64, 8u64, 64u64, 1u32, "qir-prof-golden-2"),
+        "qir-prof-ext-containers-1" => (3, true, 4096, 8, 64, 1, "qir-prof-ext-containers-1"),
+        "qir-prof-ext-calls-1" => (4, true, 4096, 8, 64, 1, "qir-prof-ext-calls-1"),
+        "qir-prof-ext-bootstrap-1" | "qir-prof-bootstrap-1" => (5, true, 4096, 8, 64, 1, "qir-prof-ext-bootstrap-1"),
+        "qir-prof-pure-1" => (5, false, 1024, 4, 32, 1, "qir-prof-pure-1"),
+        "qir-prof-strict-1" => (4, true, 1024, 4, 32, 1, "qir-prof-strict-1"),
         // T95: the meet of pure-1 and strict-1 closes the lattice.
-        "qir-prof-pure-strict-1" => (4, false, 1024, 4, 32, "qir-prof-pure-strict-1"),
+        "qir-prof-pure-strict-1" => (4, false, 1024, 4, 32, 1, "qir-prof-pure-strict-1"),
+        // T137: draft.4 additive loop profile (docs/dcc_profile.md §3):
+        // baseline tuple with trip_ceiling = 8.
+        "qir-prof-loop-1" => (5, true, 4096, 8, 64, 8, "qir-prof-loop-1"),
         _ => return None,
     };
     Some(Profile {
         gateway: 20,
         charge: base_charge(),
-        trip_ceiling: 1,
+        trip_ceiling,
         s_max,
         name: canonical.to_string(),
         enc_max,

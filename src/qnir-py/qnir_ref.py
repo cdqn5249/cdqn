@@ -3683,23 +3683,25 @@ ENC_RANK = {"qir-enc-1": 1, "qir-enc-2": 2, "qir-enc-3": 3,
 
 def profile_for_name(name):
     spec = {
-        "qir-prof-golden-2": ("qir-prof-golden-2", 2, True, 4096, 8, 64),
-        "qir-prof-golden-1": ("qir-prof-golden-2", 2, True, 4096, 8, 64),
-        "qir-prof-ext-containers-1": ("qir-prof-ext-containers-1", 3, True, 4096, 8, 64),
-        "qir-prof-ext-calls-1": ("qir-prof-ext-calls-1", 4, True, 4096, 8, 64),
-        "qir-prof-ext-bootstrap-1": ("qir-prof-ext-bootstrap-1", 5, True, 4096, 8, 64),
-        "qir-prof-bootstrap-1": ("qir-prof-ext-bootstrap-1", 5, True, 4096, 8, 64),
-        "qir-prof-pure-1": ("qir-prof-pure-1", 5, False, 1024, 4, 32),
-        "qir-prof-strict-1": ("qir-prof-strict-1", 4, True, 1024, 4, 32),
+        "qir-prof-golden-2": ("qir-prof-golden-2", 2, True, 4096, 8, 64, 1),
+        "qir-prof-golden-1": ("qir-prof-golden-2", 2, True, 4096, 8, 64, 1),
+        "qir-prof-ext-containers-1": ("qir-prof-ext-containers-1", 3, True, 4096, 8, 64, 1),
+        "qir-prof-ext-calls-1": ("qir-prof-ext-calls-1", 4, True, 4096, 8, 64, 1),
+        "qir-prof-ext-bootstrap-1": ("qir-prof-ext-bootstrap-1", 5, True, 4096, 8, 64, 1),
+        "qir-prof-bootstrap-1": ("qir-prof-ext-bootstrap-1", 5, True, 4096, 8, 64, 1),
+        "qir-prof-pure-1": ("qir-prof-pure-1", 5, False, 1024, 4, 32, 1),
+        "qir-prof-strict-1": ("qir-prof-strict-1", 4, True, 1024, 4, 32, 1),
         # T95: the meet of pure-1 and strict-1 closes the lattice.
-        "qir-prof-pure-strict-1": ("qir-prof-pure-strict-1", 4, False, 1024, 4, 32),
+        "qir-prof-pure-strict-1": ("qir-prof-pure-strict-1", 4, False, 1024, 4, 32, 1),
+        # T137: draft.4 additive loop profile (trip_ceiling=8).
+        "qir-prof-loop-1": ("qir-prof-loop-1", 5, True, 4096, 8, 64, 8),
     }.get(name)
     if spec is None:
         return None
-    cname, enc_max, may_emit, s_max, c_max, f_max = spec
+    cname, enc_max, may_emit, s_max, c_max, f_max, trip_ceiling = spec
     return {"name": cname, "gateway": 20,
             "charges": {c: 4 for c in set(CLASS_OF.values())},
-            "trip_ceiling": 1, "s_max": s_max, "enc_max": enc_max,
+            "trip_ceiling": trip_ceiling, "s_max": s_max, "enc_max": enc_max,
             "may_emit": may_emit, "c_max": c_max, "f_max": f_max}
 
 
