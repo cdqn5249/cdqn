@@ -8,7 +8,7 @@ use std::process::Command;
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 const PIN_TYPES: &str = "be1e5d8919845ffdd5d3ab80576edb6a33df05855a1b8c5218ec7c6253865b0e";
 const PIN_LEXER: &str = "172b2f86e8bd846ec3814a0d8978c5a505fd6975ff3d8d057426f51ca5aadcc7";
-const PIN_PARSER: &str = "022b8434cf2ba12d67e38c789cdec5587c322bc15125c41810a6220110748032";
+const PIN_PARSER: &str = "09b546f1669a6cba40c127f9d003c99e48a4ed45a3609a825cfc8d3b43eed2ca";
 const PIN_EMIT: &str = "73c219722ed6ac867983628c131967834df52252d038d4917fb10b005d2cedbd";
 const PIN_CBOR: &str = "67e02e4228d062926c353bbfb44af4798b42f27417cb46cfa72669770a34e766";
 
@@ -219,7 +219,7 @@ fn cbor_additional_info_mask_preserves_8_to_15() {
 }
 
 /// Ask the real `qnlangc --emit-qir` for the canonical envelope bytes.
-fn reference_cbor(dir: &PathBuf, digit: char, expected_len: usize) -> Vec<u8> {
+fn reference_cbor(dir: &PathBuf, digit: &str, expected_len: usize) -> Vec<u8> {
     let src = format!(
         "Q(dcc) d;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\nQ(type) T : u64;\nQ(anchor) z : Q(0) : T;\nQ({})->x:T; emit receipt;\n",
         digit
@@ -264,6 +264,7 @@ fn emit_is_a_pure_library_with_exact_digest_pin() {
         "stage1_emit_zero.qnl",
         "stage1_emit_one.qnl",
         "stage1_emit_seven.qnl",
+        "stage1_emit_42.qnl",
     ] {
         let text = std::fs::read_to_string(fixture(name)).unwrap();
         for pin in [PIN_LEXER, PIN_PARSER, PIN_EMIT] {
@@ -274,15 +275,16 @@ fn emit_is_a_pure_library_with_exact_digest_pin() {
 
 struct Variant {
     fixture: &'static str,
-    digit: char,
+    digit: &'static str,
     len: usize,
 }
 
-const VARIANTS: [Variant; 4] = [
-    Variant { fixture: "stage1_emit_zero.qnl", digit: '0', len: 283 },
-    Variant { fixture: "stage1_emit_one.qnl", digit: '1', len: 291 },
-    Variant { fixture: "stage1_emit_seven.qnl", digit: '7', len: 291 },
-    Variant { fixture: "stage1_emit.qnl", digit: '9', len: 291 },
+const VARIANTS: [Variant; 5] = [
+    Variant { fixture: "stage1_emit_zero.qnl", digit: "0", len: 283 },
+    Variant { fixture: "stage1_emit_one.qnl", digit: "1", len: 291 },
+    Variant { fixture: "stage1_emit_seven.qnl", digit: "7", len: 291 },
+    Variant { fixture: "stage1_emit.qnl", digit: "9", len: 291 },
+    Variant { fixture: "stage1_emit_42.qnl", digit: "42", len: 291 },
 ];
 
 #[test]
