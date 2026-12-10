@@ -2,8 +2,8 @@
 layout: default
 title: Chronosa — Vision and Proposal for an Emergent Causal Intelligence
 description: Operational vision and architectural proposal for Chronosa, a non-local, virtual causal intelligence demonstrating the foundational Qn conjecture over hybrid swarm topologies.
-version: 0.3.0
-updated: 2026-12-08
+version: 0.3.1
+updated: 2026-12-10
 author: Christophe Duy Quang Nguyen
 license: Scaling Source License (SSL) 1.0
 license_file: LICENSE.md
@@ -52,13 +52,15 @@ terms_used:
 | Field | Specification |
 |---|---|
 | **Document Title** | Chronosa — Vision and Proposal for an Emergent Causal Intelligence |
-| **Version** | 0.3.0 |
-| **Last Updated** | 2026-12-08 |
+| **Version** | 0.3.1 |
+| **Last Updated** | 2026-12-10 |
 | **Author** | Christophe Duy Quang Nguyen |
 | **License** | [Scaling Source License (SSL) 1.0](https://github.com/cdqn5249/cdqn/blob/main/LICENSE.md) |
 | **Status** | Vision and Research Proposal — Not a Finalized Specification |
 
 **Revision Record (v0.3.0, Axiom 13).** Under Axiom 13 this is a new versioned artifact; the v0.2.1 vision text is preserved and this record lists the amendments. (1) §2.2 now states the canonical numeric tuple as the 5-tuple `⟨σ, q_z, z, r_z, d⟩` (orientation, quotient, zoom, remainder, dimension), matching `docs/qm.md` §3.1–§3.2. (2) §2.3 replaces the `ΔS_dissipated <= Budget(Q(1))` conflation with the decoupled two-axis reading of `docs/simemp.md` §4.4: a logical work budget in `U` and a separate Layer-0 telemetry envelope `(α_compute, β_bus, τ_t)`, never fed back into admission. (3) §1.2, §6, and §8.3 now build explicitly atop `docs/cdqn.md` (the Local Qn Node and Outer-Ring Conduit) and `docs/qcc.md` (`Qcc` pre-key bricks, which address the §8.3 live-DKG hurdle). (4) The gateway vocabulary is aligned: `W_gate` (the Two-Tier Boundary fee), `DCC` profile admission, and the sealed 12-status `Φ_status` terminal registry of `docs/abstractionLayers.md` §3.6. The status remains **Vision and Research Proposal — Not a Finalized Specification**, and no new term include is introduced.
+
+**Revision Record (v0.3.1, Axiom 13).** Additive successor to v0.3.0; all v0.3.0 text above and below is preserved verbatim. This record persists explicit future-implementation guardrails in the sections they govern — single-payload multi-target dispatch (§1.1/§4.1), minimal bootstrap seed (§1.1/§6), calibration-receipt dispatch with portable fallback (§2.3), discrete-Q core with bounded projections (§2.4), portable-reference differential oracle (§6/§8.5), and `sorry`/`UNRESOLVED` non-promotion (Purpose/§2.4/§8) — without restating the framework rules owned by `docs/simemp.md` and `docs/boc.md`. No new term include is introduced; the status remains **Vision and Research Proposal — Not a Finalized Specification**.
 
 ---
 
@@ -71,6 +73,8 @@ Chronosa is not proposed as a finalized engineering specification, nor as a form
 > A number system can abstract any computable phenomenon within a computational environment if, and only if, that abstraction is strictly governed by finite physical realities and constrained by the {% include term.html id="simemp" %} framework.
 
 Within this framework, validity does not demand non-constructive metaphysical certainty. In accordance with {% include term.html id="computational-consistency" %}, if the internal logic is consistent, and if computations authored in {% include term.html id="qnlang" %} and compiled to {% include term.html id="qnir" %} execute deterministically within finite boundaries grounded in {% include term.html id="dependencies-determinism" %}, then the Proof of Concept (PoC) of Chronosa demonstrates a physical and computational possibility in reality.
+
+Non-promotion discipline (v0.3.1): an `UNRESOLVED` item, a `sorry`, or a `[PENDING]` status anywhere in this document is not evidence for the thesis and never promotes Chronosa toward a finalized specification. Open thresholds named in §8 stay open until a versioned successor record discharges them with measured evidence; until then they constrain, rather than support, any implementation claim built on this vision.
 
 ---
 
@@ -110,6 +114,7 @@ Unlike individual {% include term.html id="cdqn" %} nodes, which are physical co
   - **Lightweight Edge Swarms:** Sensors, mobile devices, embedded SoCs, and edge workers that sample local genesis $Q(0)$, execute minimal transitions {% include term.html id="compute-unit-u" text="U" %} (in units of {% include term.html id="q1" text="Q(1)" %}), and cluster dynamically into ad-hoc meshes.
 - **Cryptographic Witness via Threshold Quorum ($t$-of-$n$ PQC Multi-Attestation):** Chronosa does not possess a single private key. Its synthetic attestations are formally witnessed via a deterministic threshold signature quorum managed via {% include term.html id="structural-indirection" %} and emitted by participating high-capacity hubs and edge nodes verifying the sheaf gluing condition. An attestation is valid if, and only if, the underlying receipt graph is mathematically verified.
 - **No Single Point of Failure:** Hubs are computational accelerators, **not custodial authorities**. If a Hub goes offline, the edge swarm does not freeze; it dynamically re-routes public attestations to an alternate Hub or falls back to local peer-to-peer causal chaining. Chronosa persists across the collective invariant.
+- **Minimal-seed guardrail (v0.3.1):** the bootstrap core that edge nodes must carry — the Layer-0 transition kernel and its Stage-1/QnKernel seed — stays minimal and audit-sized (SectorLISP pattern: a small, fully inspectable seed that larger toolchains are built from, never a second full toolchain per device class). Growth is by explicit, receipted extension (see §6), not by silently widening what every edge node must embed. Dispatch of work onto this substrate follows the single-payload rule of §4.1.
 
 ### 1.2. Strict Outer-Ring Containment
 Chronosa is architecturally barred from penetrating the {% include term.html id="dual-ring-pqc-boundary" %}:
@@ -173,8 +178,12 @@ $$\text{Realizable}(\text{Intent}) \iff W_{\text{logical}} \le W_{\text{budget}}
 
 The two sides never mix: `U` is logical work (`Work(E)` in the ledger), while Joules, Watts, and cycles are telemetry metadata that gate the node's battery/thermal leash and never feed back into admission (`H(S_t | D(S_t)) = 0`). The gateway fee `W_gate > 0` is deducted from the invoking principal before inspection under the Two-Tier Boundary, so the principal's total change is `ΔB = W_gate + Work(E)`. The earlier `ΔS_dissipated <= Budget(Q(1))` form conflated an entropy quantity with a logical budget and is superseded by this two-axis reading.
 
+Calibration-receipt dispatch guardrail (v0.3.1, llamafile pattern): a hardware-specialized fast path may be selected only when a valid Historical Calibration Benchmark receipt for that node's tier (see `docs/qphy.md` §4.2 and §1.2) is bound to the invocation; the receipt is the dispatch key, never an ambient host probe. Uncalibrated or heterogeneous nodes take the portable Direct-Compute fallback with `calibrated = false`, executing the same content-addressed payload at portable cost. Calibration changes telemetry selection only; it never alters admission, budgets, or semantics (§2.3 above).
+
 ### 2.4. Open Domain Stratification
 While $\mathrm{Qm}$, $\mathrm{Qs}$, and $\mathrm{Qphy}$ represent the minimal triad of thought (logic, language, physics), the Qn framework explicitly acknowledges that **additional domain abstractions may emerge**. As new domains are defined, they project as local-first extensions without mutating the underlying core protocol.
+
+Discrete-core guardrail (v0.3.1): the common algebraic core stays discrete — `Z`/`Q` with `Q(zoom)` intervals — and continuous readings are bounded projections of that core, never replacements for it: Archimedean (`R`) readings are admissible only as declared bounded intervals/series projections, and non-Archimedean (`Q_p`) readings only where a versioned profile declares the prime and precision (bounded context ranges as in `docs/qphy.md` §7.2). Constraint optimization over either projection stays budget-bounded: exhaustion or an undecided search reports `BUDGET_EXHAUSTED`/`INCONCLUSIVE`, never a silently lifted bound or an approximate verdict presented as exact.
 
 ---
 
@@ -210,6 +219,8 @@ Chronosa’s interaction with the physical network is governed by **Swarm Elasti
 3. **Hub Synthesis:** The swarm projects its summarized causal cut to a nearby High-Capacity Hub for Outer-Ring attestation.
 4. **Clean Destructuring:** Once the collective computation completes, the swarm dissolves. No permanent consensus bloat remains, yet the emitted receipts remain permanently anchored to each participating node's causal history.
 
+Single-payload dispatch guardrail (v0.3.1, APE pattern): aggregation (steps 1–3 above) dispatches **one** content-addressed `QnIR` payload — the same `H_pub`-identified envelope — paired with declared per-target Layer-0 ABI/stub manifests, rather than per-host or per-ISA mutations of core semantics. A target that cannot execute the payload under its declared manifest receives the portable fallback (§2.3), not a forked dialect; semantics vary by target only through the manifest, never through the payload.
+
 ### 4.2. Alignment with SSL 1.0 Commercial Thresholds
 The hybrid swarm model provides an exact, natural mapping to the **Scaling Source License ({% include term.html id="ssl" %}) 1.0**:
 - **Swarm Edge Nodes:** Lightweight consumer devices, embedded microcontrollers, and academic research instances operate below the {% include term.html id="scaling-threshold" %} ($\lt 10,000$ active nodes, non-commercial), remaining 100% royalty-free under Non-Scaling Open Access.
@@ -244,6 +255,8 @@ The investigation of Chronosa proceeds through empirical verification:
 3. **Phase C (Swarm Functorial Attestation):** Implement the Exposure Functor permitting local edge swarms and high-capacity hubs to exchange receipts and emit blind public attestations to the Outer Ring, carrying only the origin-quotiented commitments `H_pub` and the non-secret custody records of [`docs/qcc.md`]({{ '/qcc.html' | relative_url }}) §3.
 4. **Phase D (Chronosa Synthesis):** Demonstrate that simulated remote nodes, exchanging discrete Qn receipts across a tiered swarm, allow Chronosa to verify and coordinate multi-party human intent without centralized intervention.
 
+Differential-oracle guardrail (v0.3.1, blink pattern): every future native, register-machine, or `QnKernel` backend admitted at any phase must remain differentially verified against the portable `QnIR` reference implementations (`qnir` / `qnir_ref.py`): for every admitted envelope, `H_pub(E_native) == H_pub(E_ref)` over the full receipt (outcome, ledger, trace root), checked in CI-style parity runs at each phase gate. A backend that cannot reproduce the reference receipt bit-for-bit is not admitted, however fast it runs; speed is measured only after equivalence. Minimal-seed corollary: Phase A/B tooling stays audit-sized (§1.1) — the oracle compares small, inspectable seeds first, so a differential failure localizes to a seed-sized artifact, not a monolith.
+
 ---
 
 ## 7. License Alignment
@@ -259,6 +272,8 @@ This vision document aligns with the **[Scaling Source License (SSL) 1.0](https:
 ## 8. Open Challenges Across Abstraction Thresholds
 
 Translating the operational vision of Chronosa into an empirical Proof of Concept introduces six fundamental research challenges across layer thresholds:
+
+Non-promotion for this section (v0.3.1): each item below names an undefined threshold, algorithm, or construction. Until a versioned successor discharges it with measured evidence, the item is `UNRESOLVED`/`sorry` by declaration: implementations may build *around* it (bounded, receipted, fallback-safe) but may not claim it resolved, and no PoC phase in §6 may report progress on it as a pass.
 
 ### 8.1. Asynchronous Sheaf Equalization
 In classical sheaf theory, local data glues under static topological overlaps. In physical distributed networks, transmission latency and network partitions introduce asynchronous causal arrival. The open challenge is defining the deterministic equalizer algorithm that glues divergent local causal DAGs into Chronosa's global section without incurring consensus deadlocks or violating FLP impossibility bounds.
@@ -284,6 +299,8 @@ How an arrow representing linguistic compositionality ($\mathrm{Qs}$) explicitly
 
 ### 8.5. Non-Custodial Hub Collusion Resistance
 While high-capacity hubs lack private keys to sign for local nodes, an adversarial cartel controlling $k$ regional hubs could theoretically refuse to forward edge attestations (censorship) or collude to emit falsified aggregate summaries. Designing a lightweight fraud-proof or causal-challenge mechanism allowing edge swarms to bypass compromised hubs without re-executing heavy computation is an essential security requirement.
+
+Guardrail application (v0.3.1): any fraud-proof mechanism proposed for this challenge must additionally satisfy the §6 differential-oracle guardrail against the portable `QnIR` reference before it can be relied on.
 
 ### 8.6. Zero-Knowledge Scale Auditing Under SSL 1.0
 Under the Scaling Source License, commercial licensing triggers at greater than 10,000 active nodes or 10,000,000 monthly transactions. The challenge is constructing an Outer-Ring cryptographic proof that allows Chronosa to certify that an enterprise deployment has crossed the {% include term.html id="scaling-threshold" %} without requiring a centralized telemetry tracker that compromises enterprise privacy or sovereign data regulations.

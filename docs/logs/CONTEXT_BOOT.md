@@ -4,6 +4,7 @@ Truth-source-first. Verify `git rev-parse HEAD`, `git status -s`, recompute `sha
 
 ## Current
 Verified baseline `832f4e3c49354d2c1acd4dea48c29a79c89fc573` (`main == origin/main`, clean) = T128 sealed; T129 (gates.rs scope-keyed `Facts.types`) applied but uncommitted. Seals: T109 `d8f7d76`; T110 `2dfefbf`; T111 `d5d1b88`; T112 `eed3a1f`; T113 `808fd9c`; T115 `a224537`; T116 `c12b1a8`; T117 `ad1e971`; T118 `426cbdf`; T119 `59d2b9d`; T120 `0a0f97b`; T121 `de81930`; T122 `143be30`; T123 `0157749`; T124 `d7801f0`; T125 `dc54733`; T126 `a504b27`; T127 `33b70d2`; T128 `832f4e3`. `src/qnir` **72/72** (T127); `src/qnir-py/qnir_ref.py` **84/84** goldens + K/C/B/F27/F6 (`E=5a438424...15da`, trace `369ada2b...5866`, K `e83189cb00a56497`, C `2c96b152f38a7d44`, B `b6e8626488aa936a`); `src/qnlangc` **121/121** (T129 full suite, ~658 s under load; Stage-1 parser/emit cover multi-digit `0..99`). QnIR `[PENDING]`, QnLang `[PENDING]`. Stage-1 `src/qnlangc-stage1/`. T99 `-Q(k)` reverted twice on `ARR_LEN` tag-18 liveness `EXPRESSION_TOO_COMPLEX` at `pc=(0,404)`.
+- Chronosa guardrails: read `docs/chronosa.md` (v0.3.1) before any implementation task touching dispatch, bootstrap seeds, calibration, projections, or non-promotion.
 
 ## Session-Boot Protocol
 - New AI Studio chat uploads Point 1 only (`CONTEXT_BOOT.md`, `docs/simemp.md`, `docs/boc.md`).
