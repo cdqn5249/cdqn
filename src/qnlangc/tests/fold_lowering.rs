@@ -278,3 +278,48 @@ fn fold_exceeding_trip_ceiling_rejected_no_envelope() {
     let ds = gates::check_with_target(&p, &legacy, "qir-enc-5");
     assert!(ds.is_empty(), "trip-1 legacy fold must be admitted unchanged: {:?}", ds.iter().map(|d| &d.code).collect::<Vec<_>>());
 }
+
+// T144: nested Q(fold) inside Q(fold) (inner fold as a body Bind value,
+// carrying the outer acc as its init) and a nested Q(loop) inside a
+// Q(fold) body (loop rebound accumulator). Pre-T144 the fold latch edges
+// were attributed to the header block, undercounting nested B_hat.
+#[test]
+fn nested_fold_and_mixed_loop_fold_parity() {
+    // Inner fold sums a5[0..3] into init(acc): outer iter1 0->60,
+    // iter2 60->120.
+    let nested = format!(
+        "{}{}Q(fold) a5 over [Q(0)..<Q(2)] init(Q(0)) as (acc, i) {{\n  Q(fold) a5 over [Q(0)..<Q(3)] init(acc) as (acc2, j) {{\n    Q(arr_get)(a5, j) -> v : u64;\n    acc2 + v -> s : u64;\n    -> s\n  }} -> inner : u64;\n  -> inner\n}} -> total : u64;\ntotal + Q(0) -> r : u64;\nQ(drop)(a5);\nemit receipt;\n",
+        ground("dcc_loop_1"),
+        ARR8
+    );
+    for target in ["qir-enc-5", "qir-enc-4"] {
+        let r = lower_ok(&nested, target);
+        assert!(r.blocks > 1, "nested fold under {target} must be multi-block");
+        let rust = exec_parity(&nested, target, "nested_fold");
+        assert_eq!(last_scalar(&rust), Some(120), "nested fold result under {target}");
+    }
+
+    // Loop inside fold body: the loop body rebinds the fold binder acc
+    // itself (loop-carried), three increments per fold iteration:
+    // 0 -> 3 -> 6.
+    let mixed = format!(
+        "{}{}Q(fold) a5 over [Q(0)..<Q(2)] init(Q(0)) as (acc, i) {{\n  Q(loop) @[trip(3)] {{\n    acc + Q(1) -> acc : u64;\n    -> acc\n  }} -> inner : u64;\n  -> inner\n}} -> total : u64;\ntotal + Q(0) -> r : u64;\nQ(drop)(a5);\nemit receipt;\n",
+        ground("dcc_loop_1"),
+        ARR8
+    );
+    for target in ["qir-enc-5", "qir-enc-4"] {
+        let rust = exec_parity(&mixed, target, "fold_loop");
+        assert_eq!(last_scalar(&rust), Some(6), "loop-in-fold result under {target}");
+    }
+
+    // Fold inside loop body: loop-carried x threaded through fold init.
+    let fold_in_loop = format!(
+        "{}{}Q(0) -> x : u64;\nQ(loop) @[trip(2)] {{\n  Q(fold) a5 over [Q(0)..<Q(3)] init(x) as (acc, i) {{\n    Q(arr_get)(a5, i) -> v : u64;\n    acc + v -> s : u64;\n    -> s\n  }} -> nx : u64;\n  nx -> x : u64;\n  -> x\n}} -> out : u64;\nout + Q(0) -> r : u64;\nQ(drop)(a5);\nemit receipt;\n",
+        ground("dcc_loop_1"),
+        ARR8
+    );
+    for target in ["qir-enc-5", "qir-enc-4"] {
+        let rust = exec_parity(&fold_in_loop, target, "loop_fold");
+        assert_eq!(last_scalar(&rust), Some(120), "fold-in-loop result under {target}");
+    }
+}

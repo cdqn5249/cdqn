@@ -68,6 +68,23 @@ fn parse_bhat(out: &str) -> u64 {
     panic!("no B_hat in {out}");
 }
 
+/// The last integer scalar rendered as `out=` in the trace lines.
+fn last_scalar(out: &str) -> Option<i128> {
+    let mut last = None;
+    for line in out.lines() {
+        if !line.starts_with("trace[") {
+            continue;
+        }
+        if let Some(pos) = line.find(" out=") {
+            let tok = line[pos + 5..].split_whitespace().next().unwrap_or("");
+            if let Ok(v) = tok.parse::<i128>() {
+                last = Some(v);
+            }
+        }
+    }
+    last
+}
+
 fn lower_ok(src: &str, target: &str) -> lower::LowerResult {
     let p = parser::parse_source(src).expect("parse");
     let ds = gates::check_with_target(&p, src, target);
@@ -219,4 +236,65 @@ fn loop_edge_cases_match_unrolled_semantics() {
         let codes: Vec<&str> = ds.iter().map(|d| d.code.as_str()).collect();
         assert_eq!(codes, vec!["E_AFFINE_MISSING_DROP"], "{dcc} container accumulation gates");
     }
+}
+
+// T144: nested Q(loop) inside Q(loop) with an accumulator rebound only
+// inside the inner body. Pre-T144 the outer carried scan missed `x`
+// (stale pre-loop sid: inner restarted at 1 each outer iteration) and
+// the DP misattributed the outer latch edges (b_hat 244 vs true 692).
+#[test]
+fn nested_loop_matches_unrolled_and_bhat() {
+    let body = "Q(0) -> x : u64;\nQ(loop) @[trip(2)] {\n  Q(loop) @[trip(3)] {\n    x + Q(1) -> x : u64;\n    -> x\n  } -> inner : u64;\n  -> inner\n} -> out : u64;\nout + Q(0) -> r : u64;\nemit receipt;\n";
+    for target in ["qir-enc-5", "qir-enc-4"] {
+        let br_src = format!("{}{}", ground("dcc_loop_1"), body);
+        let r = lower_ok(&br_src, target);
+        assert!(r.blocks > 1, "nested loop under {target} must be multi-block");
+        assert_eq!(r.b_hat, Some(692), "nested B_hat must match QnIR ({target})");
+        let rust = exec_parity(&br_src, target, "nested");
+        assert_eq!(last_scalar(&rust), Some(6), "2x3 increments under {target}");
+    }
+    // Unrolled control: identical semantics under trip-1 profile `d`.
+    let unrolled = format!("{}{}", ground("d"), body);
+    let rust = exec_parity(&unrolled, "qir-enc-5", "nested_unrolled");
+    assert_eq!(last_scalar(&rust), Some(6), "unrolled nested result must agree");
+}
+
+// T144: with latch edges correctly attributed, a nested loop whose true
+// interior B_hat (742) exceeds a tight declared budget (400) is rejected
+// statically instead of being admitted under the old 244 undercount.
+#[test]
+fn nested_loop_over_budget_rejected_no_envelope() {
+    let src = format!(
+        "{}Q(pattern) worker(k : u64) -> u64 ![budget(400 U), may_emit(receipt)] {{\n  Q(loop) @[trip(2)] {{\n    Q(loop) @[trip(3)] {{\n      Q(1) -> v : u64;\n      v + Q(1) -> w : u64;\n      -> w\n    }} -> inner : u64;\n    -> inner\n  }} -> out : u64;\n  -> out\n}}\nworker(Q(1)) -> r : u64;\nemit receipt;\n",
+        ground("dcc_loop_1")
+    );
+    let p = parser::parse_source(&src).expect("parse");
+    assert!(gates::check_with_target(&p, &src, "qir-enc-5").is_empty(), "gates must pass; rejection is the budget check");
+    let r = lower::lower_with_target(&p, &src, "qir-enc-5");
+    assert!(!r.ok, "nested interior 742 > budget 400 must reject");
+    assert!(
+        r.diagnostics.iter().any(|d| d.code == "E_SMAX_OR_BUDGET"),
+        "expected E_SMAX_OR_BUDGET, got: {:?}",
+        r.diagnostics.iter().map(|d| &d.code).collect::<Vec<_>>()
+    );
+
+    let dir = std::env::temp_dir().join(format!("qnlangc-t144-budget-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("p.qnl");
+    std::fs::write(&file, &src).unwrap();
+    let cbor = dir.join("p.cbor");
+    let exe = PathBuf::from(env!("CARGO_BIN_EXE_qnlangc"));
+    let out = Command::new(&exe)
+        .arg("--emit-qir")
+        .arg(&file)
+        .arg("--target")
+        .arg("qir-enc-5")
+        .arg("-o")
+        .arg(&cbor)
+        .output()
+        .unwrap();
+    assert!(!out.status.success(), "CLI must reject over-budget nested loop");
+    assert!(!cbor.exists(), "no envelope may be written for an over-budget nested loop");
+    let _ = std::fs::remove_dir_all(&dir);
 }

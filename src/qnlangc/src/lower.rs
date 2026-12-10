@@ -1396,8 +1396,12 @@ impl<'a> Emitter<'a> {
                 self.push(insn(OP_BR, &br2));
                 self.note_target_word(loop_t, jat2 + 3);
                 self.note_target_word(join_t, jat2 + 7);
-                self.blocks[loop_b as usize].edges.push(loop_t);
-                self.blocks[loop_b as usize].edges.push(join_t);
+                // T144: edges belong to the block that physically holds the
+                // latch BR (`cur`), not the header variable — with a nested
+                // construct in the body, `cur` is the nested join block and
+                // attributing the edges to `loop_b` corrupts the DP graph.
+                self.blocks[self.cur].edges.push(loop_t);
+                self.blocks[self.cur].edges.push(join_t);
                 self.flush_block();
                 self.place_target(loop_t, loop_b);
                 let join_b = self.begin_block(vec![(acc_rtag, hi)]);
@@ -1618,11 +1622,86 @@ impl<'a> Emitter<'a> {
                         NodeKind::Block { stmts, tail } => (stmts.clone(), *tail),
                         _ => (Vec::new(), Some(*body)),
                     };
+                // T144: carried binds are collected recursively across
+                // nested constructs so an accumulator rebound only inside
+                // an inner loop/match/load is still threaded around the
+                // outer back-edge (matching unrolled semantics). Fold
+                // bodies are the one exclusion: their binds are
+                // iteration-local (the fold arm saves/restores refs), so
+                // only fold seq/over/init are descended into.
                 let mut carried: Vec<(String, Option<String>)> = Vec::new();
-                for s in &stmts_v {
-                    if let NodeKind::Bind { target, ty, .. } = &self.p.node(*s).kind {
-                        if !carried.iter().any(|(n, _)| n == target) {
-                            carried.push((target.clone(), ty.clone()));
+                {
+                    let mut stack: Vec<NodeId> = Vec::new();
+                    for s in stmts_v.iter().rev() {
+                        stack.push(*s);
+                    }
+                    if let Some(t) = tail_id {
+                        stack.push(t);
+                    }
+                    let mut seen = std::collections::HashSet::new();
+                    while let Some(id) = stack.pop() {
+                        if id >= self.p.arena.len() || !seen.insert(id) {
+                            continue;
+                        }
+                        match &self.p.node(id).kind {
+                            NodeKind::Bind { target, ty, value } => {
+                                if !carried.iter().any(|(n, _)| n == target) {
+                                    carried.push((target.clone(), ty.clone()));
+                                }
+                                stack.push(*value);
+                            }
+                            NodeKind::Loop { body, .. } => stack.push(*body),
+                            NodeKind::Match { scrut, arms } => {
+                                stack.push(*scrut);
+                                for (_, a) in arms {
+                                    stack.push(*a);
+                                }
+                            }
+                            NodeKind::Load { tbl, key, or_else, .. } => {
+                                stack.push(*tbl);
+                                stack.push(*key);
+                                if let Some(o) = or_else {
+                                    stack.push(*o);
+                                }
+                            }
+                            NodeKind::Split { scrut, t, f } => {
+                                stack.push(*scrut);
+                                stack.push(*t);
+                                stack.push(*f);
+                            }
+                            NodeKind::Fold { seq, over, init, .. } => {
+                                stack.push(*seq);
+                                stack.push(*over);
+                                stack.push(*init);
+                            }
+                            NodeKind::Call { args, .. } => {
+                                for a in args {
+                                    stack.push(*a);
+                                }
+                            }
+                            NodeKind::Tuple(xs) => {
+                                for x in xs {
+                                    stack.push(*x);
+                                }
+                            }
+                            NodeKind::Binary { lhs, rhs, .. } => {
+                                stack.push(*lhs);
+                                stack.push(*rhs);
+                            }
+                            NodeKind::Range { lo, hi, .. } => {
+                                stack.push(*lo);
+                                stack.push(*hi);
+                            }
+                            NodeKind::Postfix { base, .. } => stack.push(*base),
+                            NodeKind::Block { stmts, tail } => {
+                                for s in stmts {
+                                    stack.push(*s);
+                                }
+                                if let Some(t) = tail {
+                                    stack.push(*t);
+                                }
+                            }
+                            _ => {}
                         }
                     }
                 }
@@ -1735,8 +1814,10 @@ impl<'a> Emitter<'a> {
                 self.push(insn(OP_BR, &br2));
                 self.note_target_word(loop_t, jat2 + 3);
                 self.note_target_word(join_t, jat2 + 5 + (1 + carried.len()));
-                self.blocks[loop_b as usize].edges.push(loop_t);
-                self.blocks[loop_b as usize].edges.push(join_t);
+                // T144: latch edges on the emitting block (`cur`), not the
+                // header variable (see the fold latch note above).
+                self.blocks[self.cur].edges.push(loop_t);
+                self.blocks[self.cur].edges.push(join_t);
                 self.flush_block();
                 self.place_target(loop_t, loop_b);
                 let mut join_bnds: Vec<(u64, u64)> = Vec::new();
