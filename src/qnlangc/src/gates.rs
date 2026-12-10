@@ -24,7 +24,9 @@ struct Facts {
     /// Declared unit text of a binder (`@unit:<name>`), kept separate from
     /// the structural qtype map.
     units: HashMap<String, String>,
-    containers: Vec<(String, Span, bool)>, // name, span, consumed
+    /// (name, span, consumed placeholder, bind scope) — T132: the bind scope
+    /// isolates affine tracking per top/block (see `container_decl_scope`).
+    containers: Vec<(String, Span, bool, usize)>,
     qprim_bounds: Vec<(String, Option<String>, Option<String>, Span)>, // core, target ty, unit, span
     /// (name, args, span, walk scope at the call site).
     calls: Vec<(String, Vec<NodeId>, Span, usize)>,
@@ -76,6 +78,20 @@ fn type_at<'a>(f: &'a Facts, scope: usize, name: &str) -> Option<&'a QType> {
         cur = f.scope_parents.get(s).copied().flatten();
     }
     f.aliases.get(name)
+}
+
+/// T132: declaring scope of a container bind named `name` as seen from
+/// `from`: the first scope on the parent chain holding a containers entry
+/// for it, else `from` itself (untracked receivers keep call-site scoping).
+fn container_decl_scope(f: &Facts, from: usize, name: &str) -> usize {
+    let mut cur = Some(from);
+    while let Some(s) = cur {
+        if f.containers.iter().any(|(n, _, _, bs)| n == name && *bs == s) {
+            return s;
+        }
+        cur = f.scope_parents.get(s).copied().flatten();
+    }
+    from
 }
 
 /// T129: root scope of a scope id (the ancestor just below program scope 0,
@@ -357,7 +373,7 @@ fn walk(f: &mut Facts, p: &Program, id: NodeId) {
             if let Some(t) = ty {
                 f.types.insert((f.current_scope, target.clone()), QType::parse(t));
                 if t.contains("Q(array)") || t.contains("Q(table)") {
-                    f.containers.push((target.clone(), sp, false));
+                    f.containers.push((target.clone(), sp, false, f.current_scope));
                 }
                 if let Some(NodeKind::QPrim { core, neg, unit }) = Option::Some(&p.node(*value).kind) {
                     let c = if *neg { format!("-{}", core) } else { core.clone() };
@@ -1102,15 +1118,19 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
     // §2.3 affine container linearity: Q(store)/Q(arr_set)/Q(batch)/Q(drop)
     // consume, Q(fold)/Q(load)/Q(arr_len)/Q(arr_get) borrow only; every
     // governed container is consumed once and never read after consumption.
-    let mut consumed: HashSet<String> = HashSet::new();
-    for (name, args, sp, _) in &f.calls {
+    // T132: consumption is keyed by (declaring scope, name) — resolved via
+    // the scope chain from the call site — so a same-named container in a
+    // sibling top/block neither triggers nor masks an affine diagnostic.
+    let mut consumed: HashSet<(usize, String)> = HashSet::new();
+    for (name, args, sp, scope) in &f.calls {
         let target = args.first().map(|a| p_node_name(p, *a)).unwrap_or_default();
         if target.is_empty() {
             continue;
         }
+        let key = (container_decl_scope(&f, *scope, &target), target.clone());
         match name.as_str() {
             "store" | "arr_set" | "batch" | "drop" => {
-                if !consumed.insert(target.clone()) {
+                if !consumed.insert(key) {
                     d.push(Diag::new(
                         "E_AFFINE_DOUBLE_CONSUME",
                         *sp,
@@ -1122,7 +1142,7 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
                 }
             }
             "arr_len" | "arr_get" => {
-                if consumed.contains(&target) {
+                if consumed.contains(&key) {
                     d.push(Diag::new(
                         "E_AFFINE_USE_AFTER_CONSUME",
                         *sp,
@@ -1136,8 +1156,8 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
             _ => {}
         }
     }
-    for (n, sp, _) in &f.containers {
-        if !consumed.contains(n) {
+    for (n, sp, _, bs) in &f.containers {
+        if !consumed.contains(&(*bs, n.clone())) {
             d.push(Diag::new(
                 "E_AFFINE_MISSING_DROP",
                 *sp,
