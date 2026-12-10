@@ -885,6 +885,14 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
         if *trip > f.dcc.s_max {
             d.push(Diag::new("E_SMAX_OR_BUDGET", *sp, "trip ceiling above S_max", &format!("trip(K) with K <= {}", f.dcc.s_max), trip.to_string(), "lower the declared trip ceiling"));
         }
+        // T139: under a trip_ceiling > 1 profile, Q(loop) lowers to a real
+        // BR back-edge loop whose runtime traversals are bounded by the
+        // profile ceiling — a declared trip(K) above it would die mid-loop
+        // at runtime, so reject statically. Trip-1 profiles keep the legacy
+        // unrolled path (no back-edge exists to bound).
+        if f.dcc.trip_ceiling > 1 && *trip > f.dcc.trip_ceiling as u64 {
+            d.push(Diag::new("E_SMAX_OR_BUDGET", *sp, "trip(K) above profile trip_ceiling", &format!("trip(K) <= {}", f.dcc.trip_ceiling), trip.to_string(), "lower the declared trip or select a wider profile"));
+        }
     }
     // T94/T112: the declared trip product (Cartesian, `qir-enc-4`) or the
     // SCC-additive sum (`qir-enc-5`) must fit the profile's structural S_max.

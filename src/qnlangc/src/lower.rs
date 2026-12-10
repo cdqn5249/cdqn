@@ -328,6 +328,9 @@ struct Emitter<'a> {
     hash_bnds: Vec<u64>,
     /// True only for the explicitly selected `qir-enc-5` target.
     bootstrap: bool,
+    /// T139: resolved profile trip ceiling (`dcc_prof.trip_ceiling`); > 1
+    /// selects multi-block BR/JMP lowering for `Q(loop)`.
+    trip_ceiling: u32,
     in_callee: bool,
     /// (declaration name, interior charge excluding gateway).
     segments: Vec<(String, u64)>,
@@ -418,49 +421,134 @@ impl<'a> Emitter<'a> {
         total
     }
 
-    fn max_path_from(
-        &self,
-        b: usize,
-        memo: &mut HashMap<usize, Option<u64>>,
-        inprog: &mut std::collections::HashSet<usize>,
-    ) -> Option<u64> {
-        if let Some(v) = memo.get(&b) {
-            return *v;
+    /// T139: trip-aware block-aware admission charge (matching QnIR
+    /// `bhat.rs` DP): state = (block, remaining trips per back-edge site);
+    /// a back-edge traversal decrements its site's remaining budget and is
+    /// refused at zero. Back-edges are dominator edges over the emitted
+    /// block graph (target dominates source), computed here directly.
+    /// Acyclic graphs (every trip_ceiling == 1 program) have no back-edges
+    /// and reduce to the pre-T139 max-over-paths sum bit-for-bit.
+    fn max_path_charge(&self) -> Option<u64> {
+        let n = self.blocks.len();
+        if n == 0 {
+            return None;
         }
-        if !inprog.insert(b) {
-            return None; // a closed cycle has no ceiling-bounded path here
-        }
-        let blk = &self.blocks[b];
-        let total = Self::block_charge(blk);
-        let succs: Vec<usize> = blk
-            .edges
-            .iter()
-            .map(|e| self.real_edge(*e) as usize)
-            .filter(|t| *t < self.blocks.len())
-            .collect();
-        let v = if succs.is_empty() {
-            let terminal = blk.halted
-                || blk.op_tags.last() == Some(&OP_HALT)
-                || blk.op_tags.last() == Some(&OP_RET);
-            if terminal { Some(total) } else { None }
-        } else {
-            let mut best: Option<u64> = None;
-            for s in succs {
-                if let Some(x) = self.max_path_from(s, memo, inprog) {
-                    best = Some(best.map_or(x, |y| y.max(x)));
+        let mut succs: Vec<Vec<usize>> = vec![Vec::new(); n];
+        for (i, blk) in self.blocks.iter().enumerate() {
+            for e in &blk.edges {
+                let t = self.real_edge(*e) as usize;
+                if t < n && !succs[i].contains(&t) {
+                    succs[i].push(t);
                 }
             }
-            best.map(|x| total + x)
-        };
-        inprog.remove(&b);
-        memo.insert(b, v);
-        v
-    }
-
-    /// T117: block-aware admission charge, the `max` over branch paths
-    /// (matching QnIR `bhat.rs`), from block 0.
-    fn max_path_charge(&self) -> Option<u64> {
-        self.max_path_from(0, &mut HashMap::new(), &mut std::collections::HashSet::new())
+        }
+        let mut preds: Vec<Vec<usize>> = vec![Vec::new(); n];
+        for (s, ss) in succs.iter().enumerate() {
+            for &d in ss {
+                preds[d].push(s);
+            }
+        }
+        let mut dom: Vec<std::collections::HashSet<usize>> = (0..n)
+            .map(|i| {
+                if i == 0 {
+                    std::collections::HashSet::from([0])
+                } else {
+                    (0..n).collect()
+                }
+            })
+            .collect();
+        loop {
+            let mut changed = false;
+            for b in 1..n {
+                if preds[b].is_empty() {
+                    continue;
+                }
+                let mut new: std::collections::HashSet<usize> = preds[b]
+                    .iter()
+                    .skip(1)
+                    .fold(dom[preds[b][0]].clone(), |acc, &p| {
+                        acc.intersection(&dom[p]).copied().collect()
+                    });
+                new.insert(b);
+                if new != dom[b] {
+                    dom[b] = new;
+                    changed = true;
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+        let mut bes: Vec<(usize, usize)> = Vec::new();
+        for (s, ss) in succs.iter().enumerate() {
+            for &d in ss {
+                if dom[s].contains(&d) && !bes.contains(&(s, d)) {
+                    bes.push((s, d));
+                }
+            }
+        }
+        bes.sort();
+        let be_index: HashMap<(usize, usize), usize> =
+            bes.iter().cloned().enumerate().map(|(i, e)| (e, i)).collect();
+        fn val(
+            blocks: &[BlockOut],
+            succs: &[Vec<usize>],
+            be_index: &HashMap<(usize, usize), usize>,
+            b: usize,
+            rem: &[u32],
+            memo: &mut HashMap<(usize, Vec<u32>), Option<u64>>,
+            inprog: &mut std::collections::HashSet<(usize, Vec<u32>)>,
+        ) -> Option<u64> {
+            let key = (b, rem.to_vec());
+            if let Some(v) = memo.get(&key) {
+                return *v;
+            }
+            if inprog.contains(&key) {
+                return None; // cycle without a remaining-budget decrement
+            }
+            inprog.insert(key.clone());
+            let blk = &blocks[b];
+            let total = Emitter::block_charge(blk);
+            let v = if succs[b].is_empty() {
+                let terminal = blk.halted
+                    || blk.op_tags.last() == Some(&OP_HALT)
+                    || blk.op_tags.last() == Some(&OP_RET);
+                if terminal { Some(total) } else { None }
+            } else {
+                let mut best: Option<u64> = None;
+                for &s in &succs[b] {
+                    let sub = match be_index.get(&(b, s)) {
+                        Some(&i) => {
+                            if rem[i] == 0 {
+                                None
+                            } else {
+                                let mut nr = rem.to_vec();
+                                nr[i] -= 1;
+                                val(blocks, succs, be_index, s, &nr, memo, inprog)
+                            }
+                        }
+                        None => val(blocks, succs, be_index, s, rem, memo, inprog),
+                    };
+                    if let Some(x) = sub {
+                        best = Some(best.map_or(x, |y| y.max(x)));
+                    }
+                }
+                best.map(|x| total + x)
+            };
+            inprog.remove(&key);
+            memo.insert(key, v);
+            v
+        }
+        let rem0 = vec![self.trip_ceiling; bes.len()];
+        val(
+            &self.blocks,
+            &succs,
+            &be_index,
+            0,
+            &rem0,
+            &mut HashMap::new(),
+            &mut std::collections::HashSet::new(),
+        )
     }
 
     /// T117: concatenated §2.6 block stream (id, arity, arg bnds, insn count,
@@ -1333,6 +1421,167 @@ impl<'a> Emitter<'a> {
                 self.push(insn(OP_EMIT, &[1u64, 0u64]));
                 None
             }
+            NodeKind::Loop { trip, body } if self.trip_ceiling > 1 && *trip >= 1 => {
+                // T139: reducible single-header BR/JMP loop (only under a
+                // trip_ceiling > 1 profile; trip_ceiling == 1 keeps the
+                // legacy unrolled path below bit-for-bit). Preheader checks
+                // counter < trip, the loop block carries (counter, loop-
+                // carried body binds) as edge arguments, and a join block
+                // carries (tail, carried binds) out — the T120 Load shape.
+                let tripv = *trip;
+                let (stmts_v, tail_id): (Vec<NodeId>, Option<NodeId>) =
+                    match &self.p.node(*body).kind {
+                        NodeKind::Block { stmts, tail } => (stmts.clone(), *tail),
+                        _ => (Vec::new(), Some(*body)),
+                    };
+                let mut carried: Vec<(String, Option<String>)> = Vec::new();
+                for s in &stmts_v {
+                    if let NodeKind::Bind { target, ty, .. } = &self.p.node(*s).kind {
+                        if !carried.iter().any(|(n, _)| n == target) {
+                            carried.push((target.clone(), ty.clone()));
+                        }
+                    }
+                }
+                let bnd_of = |ty: &Option<String>| -> (u64, u64) {
+                    let tstr = ty.as_deref().unwrap_or("");
+                    let rtag = if self.resolve_ty(&QType::parse(tstr)).tuple_fields().is_some() {
+                        3
+                    } else {
+                        1
+                    };
+                    let h = ty
+                        .as_deref()
+                        .and_then(|t| self.erased.bounds.get(t).copied())
+                        .or_else(|| bound_hi(tstr))
+                        .unwrap_or(u64::MAX);
+                    (rtag, h)
+                };
+                let mut carried_bnds: Vec<(u64, u64)> = Vec::new();
+                for (_, ty) in &carried {
+                    carried_bnds.push(bnd_of(ty));
+                }
+                let c0 = {
+                    let mut o = int_pos(0);
+                    o.extend_from_slice(&bnd(tripv));
+                    self.emit(OP_CONST, &o)
+                };
+                let one = {
+                    let mut o = int_pos(1);
+                    o.extend_from_slice(&bnd(tripv));
+                    self.emit(OP_CONST, &o)
+                };
+                let tref = {
+                    let mut o = int_pos(tripv);
+                    o.extend_from_slice(&bnd(tripv));
+                    self.emit(OP_CONST, &o)
+                };
+                let carried_init: Vec<u64> = carried
+                    .iter()
+                    .map(|(n, _)| self.refs.get(n).copied().unwrap_or(c0))
+                    .collect();
+                let cmp0 = {
+                    let mut o = vec![c0, tref];
+                    o.extend_from_slice(&int_pos(0));
+                    o.extend_from_slice(&int_pos(1));
+                    self.emit(OP_CMP, &o)
+                };
+                let loop_t = self.new_target();
+                let join_t = self.new_target();
+                let has_tail = tail_id.is_some();
+                let join_arity = (if has_tail { 1 } else { 0 }) + carried.len();
+                let jat = self.words.len();
+                let mut br_ops = vec![0u64, cmp0, 0, (1 + carried.len()) as u64, c0];
+                br_ops.extend(carried_init.iter().copied());
+                br_ops.push(0);
+                br_ops.push(join_arity as u64);
+                br_ops.push(c0);
+                br_ops.extend(carried_init.iter().copied());
+                self.push(insn(OP_BR, &br_ops));
+                self.note_target_word(loop_t, jat + 3);
+                self.note_target_word(join_t, jat + 5 + (1 + carried.len()));
+                self.blocks[self.cur].edges.push(loop_t);
+                self.blocks[self.cur].edges.push(join_t);
+                let mut loop_bnds = vec![(1u64, tripv)];
+                loop_bnds.extend(carried_bnds.iter().copied());
+                let loop_b = self.begin_block(loop_bnds);
+                let counter_sid = self.blocks[loop_b as usize].arg_sids[0];
+                let saved_refs = self.refs.clone();
+                for (i, (n, ty)) in carried.iter().enumerate() {
+                    let sid = self.blocks[loop_b as usize].arg_sids[i + 1];
+                    self.refs.insert(n.clone(), sid);
+                    if let Some(t) = ty {
+                        self.types.insert(n.clone(), QType::parse(t));
+                    }
+                }
+                let mut tail_ref: Option<u64> = None;
+                for s in &stmts_v {
+                    if let NodeKind::Bind { target, ty, value } = &self.p.node(*s).kind {
+                        if let Some(r) = self.value(*value, ty.as_deref()) {
+                            self.bind_ref(target.clone(), ty.as_deref(), r);
+                        }
+                    } else {
+                        let _ = self.value(*s, None);
+                    }
+                }
+                if let Some(t) = tail_id {
+                    tail_ref = self.value(t, declared_ty);
+                }
+                let carried_now: Vec<u64> = carried
+                    .iter()
+                    .map(|(n, _)| self.refs.get(n).copied().unwrap_or(c0))
+                    .collect();
+                let cnext = {
+                    let mut o = vec![counter_sid, one];
+                    o.extend_from_slice(&bnd(tripv));
+                    self.emit(OP_ADD, &o)
+                };
+                let cmp = {
+                    let mut o = vec![cnext, tref];
+                    o.extend_from_slice(&int_pos(0));
+                    o.extend_from_slice(&int_pos(1));
+                    self.emit(OP_CMP, &o)
+                };
+                let jat2 = self.words.len();
+                let mut br2 = vec![0u64, cmp, 0, (1 + carried.len()) as u64, cnext];
+                br2.extend(carried_now.iter().copied());
+                br2.push(0);
+                br2.push(join_arity as u64);
+                br2.push(tail_ref.unwrap_or(cnext));
+                br2.extend(carried_now.iter().copied());
+                self.push(insn(OP_BR, &br2));
+                self.note_target_word(loop_t, jat2 + 3);
+                self.note_target_word(join_t, jat2 + 5 + (1 + carried.len()));
+                self.blocks[loop_b as usize].edges.push(loop_t);
+                self.blocks[loop_b as usize].edges.push(join_t);
+                self.flush_block();
+                self.place_target(loop_t, loop_b);
+                let mut join_bnds: Vec<(u64, u64)> = Vec::new();
+                if has_tail {
+                    let rtag = if declared_ty
+                        .map(|t| self.resolve_ty(&QType::parse(t)).tuple_fields().is_some())
+                        .unwrap_or(false)
+                    {
+                        3
+                    } else {
+                        1
+                    };
+                    join_bnds.push((rtag, hi));
+                }
+                join_bnds.extend(carried_bnds.iter().copied());
+                let join_b = self.begin_block(join_bnds);
+                self.place_target(join_t, join_b);
+                self.refs = saved_refs;
+                let join_args = self.blocks[join_b as usize].arg_sids.clone();
+                for (i, (n, _)) in carried.iter().enumerate() {
+                    self.refs
+                        .insert(n.clone(), join_args[if has_tail { i + 1 } else { i }]);
+                }
+                if has_tail {
+                    Some(join_args[0])
+                } else {
+                    None
+                }
+            }
             NodeKind::Loop { trip, body } => {
                 // Declared R11' row: a bounded back-edge block under SCC-bhat.
                 // Stage 0 emits the equivalent straight-line trip(K) unrolling
@@ -1679,6 +1928,7 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
         p, norm: &norm, erased: erased.clone(), words: Vec::new(), op_tags: Vec::new(),
         opcodes: 0, refs: HashMap::new(), types: HashMap::new(), next_id: n_callees, callee_ids, store_idx: HashMap::new(),
         next_store_idx: 0, call_targets: Vec::new(), hash_bnds: Vec::new(), bootstrap,
+        trip_ceiling: dcc_prof.trip_ceiling,
         in_callee: false, segments: Vec::new(), diags: Vec::new(),
         blocks: vec![BlockOut::default()], cur: 0, pending_targets: Vec::new(),
         logical_targets: HashMap::new(), next_logical: 0,
