@@ -7,8 +7,8 @@ use std::process::Command;
 
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 const PIN_TYPES: &str = "be1e5d8919845ffdd5d3ab80576edb6a33df05855a1b8c5218ec7c6253865b0e";
-const PIN_LEXER: &str = "a7cecb85406874ae79a4c0ce8d020b1c02862223c375318046a7d7ce5adfe6cc";
-const PIN_PARSER: &str = "53f340298c78369de12ed5ea814ae489204fc2ceed0295061a5d3d9a720eab70";
+const PIN_LEXER: &str = "9dc8d381575769986d54eada3f0f548cebedc9e0193c71a740bbeca6aa5f6ec2";
+const PIN_PARSER: &str = "62e7e0407a4f1ab5852c8289fc667e63a98613cc21cc4a2ac0689c9e5c4a8386";
 const PIN_EMIT: &str = "73c219722ed6ac867983628c131967834df52252d038d4917fb10b005d2cedbd";
 const PIN_CBOR: &str = "67e02e4228d062926c353bbfb44af4798b42f27417cb46cfa72669770a34e766";
 
@@ -258,6 +258,9 @@ fn emit_is_a_pure_library_with_exact_digest_pin() {
         "stage1_emit_neg0.qnl",
         "stage1_emit_neg1.qnl",
         "stage1_emit_neg42.qnl",
+        "stage1_emit_add00.qnl",
+        "stage1_emit_add34.qnl",
+        "stage1_emit_add99.qnl",
     ] {
         let text = std::fs::read_to_string(fixture(name)).unwrap();
         for pin in [PIN_LEXER, PIN_PARSER, PIN_EMIT] {
@@ -309,7 +312,10 @@ fn run_variant(v: &Variant) {
     assert!(gates::check(&p, &text).is_empty(), "driver gates");
     let ok5 = lower::lower_with_target(&p, &text, "qir-enc-5");
     assert!(ok5.ok, "qir-enc-5: {:?}", ok5.diagnostics.iter().map(|x| &x.code).collect::<Vec<_>>());
-    assert!(ok5.b_hat.unwrap() <= 25000, "B_hat budget");
+    // T145 recalibration: pre-T145 driver baseline measured 23020 (not the
+    // older 20000 estimate); lexer+parser plus support grows every driver
+    // to ~26196. Cap raised 25000 -> 27000 with that measured margin.
+    assert!(ok5.b_hat.unwrap() <= 27000, "B_hat budget");
 
     let cbor = d.join("driver.cbor");
     std::fs::write(&cbor, ok5.cbor.as_ref().unwrap()).unwrap();
@@ -350,6 +356,87 @@ fn run_variant(v: &Variant) {
     }
 
     let _ = std::fs::remove_dir_all(&d);
+}
+
+/// T145: bounded unsigned single-digit `Q(a)+Q(b)`. The Stage-1 driver
+/// folds the sum in the parser and emits the single-CONST envelope for
+/// `a+b` (283/291 B): execution-equivalent to the genuine `OP_ADD`
+/// reference envelope (412/428 B) — identical SUCCESS and final scalar in
+/// both artifacts — but NOT byte-equal to it. Byte equality is asserted
+/// only against the folded-sum reference; the 8 literal variants above
+/// keep their byte-exact checks.
+fn run_add_variant(fixture: &str, folded_digit: &str, folded_len: usize, add_expr: &str, add_len: usize, expect: u64) {
+    assert!(qnir_cmd().exists(), "qnir binary required");
+    let tag = format!("rt-{}", fixture.trim_end_matches(".qnl"));
+    let (d, p, text) = setup_driver(&tag, fixture);
+
+    assert!(gates::check(&p, &text).is_empty(), "driver gates");
+    let ok5 = lower::lower_with_target(&p, &text, "qir-enc-5");
+    assert!(ok5.ok, "qir-enc-5: {:?}", ok5.diagnostics.iter().map(|x| &x.code).collect::<Vec<_>>());
+    // T145 recalibration: pre-T145 driver baseline measured 23020 (not the
+    // older 20000 estimate); lexer+parser plus support grows every driver
+    // to ~26196. Cap raised 25000 -> 27000 with that measured margin.
+    assert!(ok5.b_hat.unwrap() <= 27000, "B_hat budget");
+
+    let cbor = d.join("driver.cbor");
+    std::fs::write(&cbor, ok5.cbor.as_ref().unwrap()).unwrap();
+
+    let rust = qnir_out(&cbor, 200000);
+    assert!(rust.contains("outcome: SUCCESS"), "rust: {rust}");
+    assert_eq!(key_lines(&rust).len(), 5, "rust summary lines");
+    if let Some(py) = python_out(&cbor, 200000) {
+        assert!(py.contains("outcome: SUCCESS"), "python: {py}");
+        assert_eq!(key_lines(&rust), key_lines(&py), "Rust/Python summary parity");
+        assert_eq!(trace_lines(&rust), trace_lines(&py), "Rust/Python trace parity");
+    }
+
+    // Folded reference: byte-for-byte against the single-CONST sum envelope.
+    let reference = reference_cbor(folded_digit, folded_len);
+    let chunks = extract_chunks(&rust);
+    assert_eq!(chunks.len(), 37, "stage-1 chunk count");
+    let emitted = chunks_to_bytes(&chunks, folded_len);
+    assert_eq!(emitted, reference, "Stage-1 folded bytes equal Q(sum) reference");
+
+    let emitted_cbor = d.join("emitted.cbor");
+    std::fs::write(&emitted_cbor, &emitted).unwrap();
+    let rr = qnir_out(&emitted_cbor, 100000);
+    assert!(rr.contains("outcome: SUCCESS"), "rust emitted: {rr}");
+    assert!(rr.contains("Work(E) = 36 U"), "rust emitted work: {rr}");
+    assert!(rr.contains("n = 4"), "rust emitted n: {rr}");
+    assert_eq!(last_trace_scalar(&rr), Some(expect), "folded emitted value");
+    if let Some(pr) = python_out(&emitted_cbor, 100000) {
+        assert!(pr.contains("outcome: SUCCESS"), "python emitted: {pr}");
+        assert_eq!(last_trace_scalar(&pr), Some(expect), "python folded emitted value");
+    }
+
+    // Genuine ADD reference: execution-equivalence only (412/428 B shape).
+    let genuine = reference_cbor(add_expr, add_len);
+    let genuine_cbor = d.join("genuine.cbor");
+    std::fs::write(&genuine_cbor, &genuine).unwrap();
+    let gr = qnir_out(&genuine_cbor, 100000);
+    assert!(gr.contains("outcome: SUCCESS"), "rust genuine: {gr}");
+    assert_eq!(last_trace_scalar(&gr), Some(expect), "genuine ADD value");
+    if let Some(pr) = python_out(&genuine_cbor, 100000) {
+        assert!(pr.contains("outcome: SUCCESS"), "python genuine: {pr}");
+        assert_eq!(last_trace_scalar(&pr), Some(expect), "python genuine value");
+    }
+
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn round_trip_add00() {
+    run_add_variant("stage1_emit_add00.qnl", "Q(0)", 283, "Q(0)+Q(0)", 412, 0);
+}
+
+#[test]
+fn round_trip_add34() {
+    run_add_variant("stage1_emit_add34.qnl", "Q(7)", 291, "Q(3)+Q(4)", 428, 7);
+}
+
+#[test]
+fn round_trip_add99() {
+    run_add_variant("stage1_emit_add99.qnl", "Q(18)", 291, "Q(9)+Q(9)", 428, 18);
 }
 
 #[test]
