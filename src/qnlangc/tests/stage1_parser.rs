@@ -8,7 +8,7 @@ use std::process::Command;
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 const PIN_TYPES: &str = "be1e5d8919845ffdd5d3ab80576edb6a33df05855a1b8c5218ec7c6253865b0e";
 const PIN_LEXER: &str = "9dc8d381575769986d54eada3f0f548cebedc9e0193c71a740bbeca6aa5f6ec2";
-const PIN_PARSER: &str = "62e7e0407a4f1ab5852c8289fc667e63a98613cc21cc4a2ac0689c9e5c4a8386";
+const PIN_PARSER: &str = "d32da3274ada2791d294ac017384ef8f00c48a952f87b0d447aa4cf3d9a4ca64";
 
 fn stage1(name: &str) -> PathBuf {
     PathBuf::from(ROOT).join("../qnlangc-stage1").join(name)
@@ -194,7 +194,7 @@ fn array_lexer_parser_driver_succeeds_in_rust_and_python() {
     assert!(gates::check(&p, &fixture).is_empty(), "driver gates");
     let ok5 = lower::lower_with_target(&p, &fixture, "qir-enc-5");
     assert!(ok5.ok, "qir-enc-5: {:?}", ok5.diagnostics.iter().map(|x| &x.code).collect::<Vec<_>>());
-    assert_eq!(ok5.b_hat, Some(20164));
+    assert_eq!(ok5.b_hat, Some(20272));
     let bad4 = lower::lower_with_target(&p, &fixture, "qir-enc-4");
     assert!(!bad4.ok, "bitwise rows require qir-enc-5");
     assert!(bad4.diagnostics.iter().any(|x| x.code == "E_TARGET_MISMATCH"));
@@ -212,8 +212,8 @@ fn array_lexer_parser_driver_succeeds_in_rust_and_python() {
             .expect("run qnir");
         let out = String::from_utf8_lossy(&o.stdout).to_string();
         assert!(out.contains("outcome: SUCCESS"), "rust: {out}");
-        assert!(out.contains("B_hat = 20164"), "rust: {out}");
-        assert!(out.contains("final P1 = e759c412f731821d8e95c667aa2e8ec70489d50e0dab077ad9a0e896afe1ecb9"), "rust: {out}");
+        assert!(out.contains("B_hat = 20272"), "rust: {out}");
+        assert!(out.contains("final P1 = 709b6518dfaccc516a4bbc6a17237a9175667123bc22e5d92a93ed4184bc18e8"), "rust: {out}");
         Some(out)
     } else {
         eprintln!("SKIP rust parity: {} not built", qnir.display());

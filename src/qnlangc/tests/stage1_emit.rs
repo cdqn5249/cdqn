@@ -8,8 +8,8 @@ use std::process::Command;
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 const PIN_TYPES: &str = "be1e5d8919845ffdd5d3ab80576edb6a33df05855a1b8c5218ec7c6253865b0e";
 const PIN_LEXER: &str = "9dc8d381575769986d54eada3f0f548cebedc9e0193c71a740bbeca6aa5f6ec2";
-const PIN_PARSER: &str = "62e7e0407a4f1ab5852c8289fc667e63a98613cc21cc4a2ac0689c9e5c4a8386";
-const PIN_EMIT: &str = "73c219722ed6ac867983628c131967834df52252d038d4917fb10b005d2cedbd";
+const PIN_PARSER: &str = "d32da3274ada2791d294ac017384ef8f00c48a952f87b0d447aa4cf3d9a4ca64";
+const PIN_EMIT: &str = "af1df81a784e26da22626d734b75581dc311e30855cbae7cd57ed537d571484e";
 const PIN_CBOR: &str = "67e02e4228d062926c353bbfb44af4798b42f27417cb46cfa72669770a34e766";
 
 fn stage1(name: &str) -> PathBuf {
@@ -103,6 +103,7 @@ fn python_out(cbor: &PathBuf, budget: u32) -> Option<String> {
 fn extract_chunks(out: &str) -> Vec<u64> {
     let mut scalars: Vec<u64> = Vec::new();
     let mut sets: Vec<(usize, u64)> = Vec::new(); // (scalar_idx_at_set, placeholder)
+    let mut sets56: Vec<usize> = Vec::new(); // T155: scalar_idx per cap(56) ARR_SET
     let mut last_scalar: Option<u64> = None;
     let mut last_scalar_idx: usize = 0;
     for line in out.lines() {
@@ -122,6 +123,25 @@ fn extract_chunks(out: &str) -> Vec<u64> {
             let _ = last_scalar.expect("scalar before ARR_SET");
             sets.push((last_scalar_idx, 0));
         }
+        if line.contains("op=ARR_SET") && line.contains("cap=56") {
+            let _ = last_scalar.expect("scalar before ARR_SET");
+            sets56.push(last_scalar_idx);
+        }
+    }
+    // T155: ADD drivers write 54 sequential cap(56) slots (0..54).
+    if sets56.len() == 54 {
+        return sets56
+            .iter()
+            .enumerate()
+            .map(|(i, &si)| {
+                let exp = i as u64;
+                let mut v = scalars[si];
+                if v == exp && si > 0 {
+                    v = scalars[si - 1];
+                }
+                v
+            })
+            .collect();
     }
     // expected index sequence: 0..37 then 24..37
     let mut expected: Vec<u64> = (0u64..37).collect();
@@ -259,6 +279,7 @@ fn emit_is_a_pure_library_with_exact_digest_pin() {
         "stage1_emit_neg1.qnl",
         "stage1_emit_neg42.qnl",
         "stage1_emit_add00.qnl",
+        "stage1_emit_add04.qnl",
         "stage1_emit_add34.qnl",
         "stage1_emit_add99.qnl",
     ] {
@@ -312,10 +333,11 @@ fn run_variant(v: &Variant) {
     assert!(gates::check(&p, &text).is_empty(), "driver gates");
     let ok5 = lower::lower_with_target(&p, &text, "qir-enc-5");
     assert!(ok5.ok, "qir-enc-5: {:?}", ok5.diagnostics.iter().map(|x| &x.code).collect::<Vec<_>>());
-    // T145 recalibration: pre-T145 driver baseline measured 23020 (not the
-    // older 20000 estimate); lexer+parser plus support grows every driver
-    // to ~26196. Cap raised 25000 -> 27000 with that measured margin.
-    assert!(ok5.b_hat.unwrap() <= 27000, "B_hat budget");
+    // T155 recalibration: genuine-ADD drivers measure B_hat = 30792
+    // (54-slot template + rank-swap selection); literal drivers measure
+    // <= 26372. Cap raised 27000 -> 31000 to the smallest honest bound
+    // above the measured maximum (T145 had raised 25000 -> 27000).
+    assert!(ok5.b_hat.unwrap() <= 31000, "B_hat budget");
 
     let cbor = d.join("driver.cbor");
     std::fs::write(&cbor, ok5.cbor.as_ref().unwrap()).unwrap();
@@ -358,14 +380,14 @@ fn run_variant(v: &Variant) {
     let _ = std::fs::remove_dir_all(&d);
 }
 
-/// T145: bounded unsigned single-digit `Q(a)+Q(b)`. The Stage-1 driver
-/// folds the sum in the parser and emits the single-CONST envelope for
-/// `a+b` (283/291 B): execution-equivalent to the genuine `OP_ADD`
-/// reference envelope (412/428 B) — identical SUCCESS and final scalar in
-/// both artifacts — but NOT byte-equal to it. Byte equality is asserted
-/// only against the folded-sum reference; the 8 literal variants above
-/// keep their byte-exact checks.
-fn run_add_variant(fixture: &str, folded_digit: &str, folded_len: usize, add_expr: &str, add_len: usize, expect: u64) {
+/// T155: bounded unsigned single-digit `Q(a)+Q(b)` with genuine `OP_ADD`
+/// byte-exact emission. The parser emits two binds (a at `+`, b+is_add at
+/// `;`), the driver selects emitted operand order by the qnlangc arena
+/// digest order over digits, and `emit_add_*` helpers compute the exact
+/// 54-chunk template: emitted bytes are **byte-for-byte equal** to the
+/// reference `Q(a)+Q(b)` envelope (412/420/428 B by zero-nonzero imm
+/// encodings). The 8 literal variants keep their 283/291 B checks.
+fn run_add_variant(fixture: &str, add_expr: &str, add_len: usize, expect: u64) {
     assert!(qnir_cmd().exists(), "qnir binary required");
     let tag = format!("rt-{}", fixture.trim_end_matches(".qnl"));
     let (d, p, text) = setup_driver(&tag, fixture);
@@ -373,10 +395,11 @@ fn run_add_variant(fixture: &str, folded_digit: &str, folded_len: usize, add_exp
     assert!(gates::check(&p, &text).is_empty(), "driver gates");
     let ok5 = lower::lower_with_target(&p, &text, "qir-enc-5");
     assert!(ok5.ok, "qir-enc-5: {:?}", ok5.diagnostics.iter().map(|x| &x.code).collect::<Vec<_>>());
-    // T145 recalibration: pre-T145 driver baseline measured 23020 (not the
-    // older 20000 estimate); lexer+parser plus support grows every driver
-    // to ~26196. Cap raised 25000 -> 27000 with that measured margin.
-    assert!(ok5.b_hat.unwrap() <= 27000, "B_hat budget");
+    // T155 recalibration: genuine-ADD drivers measure B_hat = 30792
+    // (54-slot template + rank-swap selection); literal drivers measure
+    // <= 26372. Cap raised 27000 -> 31000 to the smallest honest bound
+    // above the measured maximum (T145 had raised 25000 -> 27000).
+    assert!(ok5.b_hat.unwrap() <= 31000, "B_hat budget");
 
     let cbor = d.join("driver.cbor");
     std::fs::write(&cbor, ok5.cbor.as_ref().unwrap()).unwrap();
@@ -390,35 +413,25 @@ fn run_add_variant(fixture: &str, folded_digit: &str, folded_len: usize, add_exp
         assert_eq!(trace_lines(&rust), trace_lines(&py), "Rust/Python trace parity");
     }
 
-    // Folded reference: byte-for-byte against the single-CONST sum envelope.
-    let reference = reference_cbor(folded_digit, folded_len);
+    // Byte-exact against the genuine OP_ADD reference envelope.
+    let reference = reference_cbor(add_expr, add_len);
     let chunks = extract_chunks(&rust);
-    assert_eq!(chunks.len(), 37, "stage-1 chunk count");
-    let emitted = chunks_to_bytes(&chunks, folded_len);
-    assert_eq!(emitted, reference, "Stage-1 folded bytes equal Q(sum) reference");
+    assert_eq!(chunks.len(), 54, "stage-1 ADD chunk count");
+    let emitted = chunks_to_bytes(&chunks, add_len);
+    assert_eq!(emitted, reference, "Stage-1 ADD bytes equal qnlangc reference");
 
     let emitted_cbor = d.join("emitted.cbor");
     std::fs::write(&emitted_cbor, &emitted).unwrap();
     let rr = qnir_out(&emitted_cbor, 100000);
     assert!(rr.contains("outcome: SUCCESS"), "rust emitted: {rr}");
-    assert!(rr.contains("Work(E) = 36 U"), "rust emitted work: {rr}");
-    assert!(rr.contains("n = 4"), "rust emitted n: {rr}");
-    assert_eq!(last_trace_scalar(&rr), Some(expect), "folded emitted value");
+    assert!(rr.contains("Work(E) = 44 U"), "rust emitted work: {rr}");
+    assert!(rr.contains("n = 6"), "rust emitted n: {rr}");
+    assert_eq!(last_trace_scalar(&rr), Some(expect), "emitted ADD value");
     if let Some(pr) = python_out(&emitted_cbor, 100000) {
         assert!(pr.contains("outcome: SUCCESS"), "python emitted: {pr}");
-        assert_eq!(last_trace_scalar(&pr), Some(expect), "python folded emitted value");
-    }
-
-    // Genuine ADD reference: execution-equivalence only (412/428 B shape).
-    let genuine = reference_cbor(add_expr, add_len);
-    let genuine_cbor = d.join("genuine.cbor");
-    std::fs::write(&genuine_cbor, &genuine).unwrap();
-    let gr = qnir_out(&genuine_cbor, 100000);
-    assert!(gr.contains("outcome: SUCCESS"), "rust genuine: {gr}");
-    assert_eq!(last_trace_scalar(&gr), Some(expect), "genuine ADD value");
-    if let Some(pr) = python_out(&genuine_cbor, 100000) {
-        assert!(pr.contains("outcome: SUCCESS"), "python genuine: {pr}");
-        assert_eq!(last_trace_scalar(&pr), Some(expect), "python genuine value");
+        assert!(pr.contains("Work(E) = 44 U"), "python emitted work: {pr}");
+        assert_eq!(last_trace_scalar(&pr), Some(expect), "python emitted ADD value");
+        assert_eq!(key_lines(&rr), key_lines(&pr), "emitted envelope parity");
     }
 
     let _ = std::fs::remove_dir_all(&d);
@@ -426,17 +439,22 @@ fn run_add_variant(fixture: &str, folded_digit: &str, folded_len: usize, add_exp
 
 #[test]
 fn round_trip_add00() {
-    run_add_variant("stage1_emit_add00.qnl", "Q(0)", 283, "Q(0)+Q(0)", 412, 0);
+    run_add_variant("stage1_emit_add00.qnl", "Q(0)+Q(0)", 412, 0);
+}
+
+#[test]
+fn round_trip_add04() {
+    run_add_variant("stage1_emit_add04.qnl", "Q(0)+Q(4)", 420, 4);
 }
 
 #[test]
 fn round_trip_add34() {
-    run_add_variant("stage1_emit_add34.qnl", "Q(7)", 291, "Q(3)+Q(4)", 428, 7);
+    run_add_variant("stage1_emit_add34.qnl", "Q(3)+Q(4)", 428, 7);
 }
 
 #[test]
 fn round_trip_add99() {
-    run_add_variant("stage1_emit_add99.qnl", "Q(18)", 291, "Q(9)+Q(9)", 428, 18);
+    run_add_variant("stage1_emit_add99.qnl", "Q(9)+Q(9)", 428, 18);
 }
 
 #[test]

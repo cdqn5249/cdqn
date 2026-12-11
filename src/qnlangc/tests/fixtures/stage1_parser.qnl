@@ -3,7 +3,7 @@ Q(kappa) dyadic;
 Q(domain) Qm;
 Q(mode) L0;
 Q(use) lexer : "lexer.qnl" @ sha-256:9dc8d381575769986d54eada3f0f548cebedc9e0193c71a740bbeca6aa5f6ec2;
-Q(use) parser : "parser.qnl" @ sha-256:62e7e0407a4f1ab5852c8289fc667e63a98613cc21cc4a2ac0689c9e5c4a8386;
+Q(use) parser : "parser.qnl" @ sha-256:d32da3274ada2791d294ac017384ef8f00c48a952f87b0d447aa4cf3d9a4ca64;
 Q(type) TT : u64;
 Q(anchor) zz : Q(0) : TT;
 Q(arr_new)<u8, cap(13)> -> arr : Q(array)<u8, cap(13)>;

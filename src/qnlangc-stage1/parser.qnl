@@ -79,8 +79,7 @@ Q(pattern) parse_step(st : u64, tok : u64) -> u64 ![may_emit(receipt)] {
   lvm10 + digv -> acc0 : u64;
   Q(48) + acc0 -> acc1 : u64;
   Q(band)(acc1, Q(255)) -> accv : u64;
-  lv + digv -> dig2sum : u64;
-  dig2sum * dig2cond -> dig2add : u64;
+  tp * dig2cond -> dig2add : u64;
   accv * t1n -> accon : u64;
   isminus * p0 -> t0m : u64;
 
@@ -123,9 +122,12 @@ Q(pattern) parse_step(st : u64, tok : u64) -> u64 ![may_emit(receipt)] {
   ssign * Q(256) -> bindsign : u64;
   ewsh + tg -> bind0 : u64;
   bind0 + bindsign -> bind : u64;
+  plusd * Q(512) -> bindplus : u64;
+  bind + bindplus -> bind2 : u64;
   t3s + t5s -> emitflag : u64;
-  emitflag * ninv -> emitok : u64;
-  emitok * bind -> emitted : u64;
+  emitflag + tplusr -> emitflag2 : u64;
+  emitflag2 * ninv -> emitok : u64;
+  emitok * bind2 -> emitted : u64;
   Q(1) - emitflag -> nemit : u64;
   Q(1) - t0m -> nt0m : u64;
   Q(1) - isminus -> nism : u64;

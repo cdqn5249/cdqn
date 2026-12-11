@@ -250,3 +250,774 @@ Q(pattern) emit_tail_word(ast : u64, rel_idx : u64) -> u64 ![may_emit(receipt)] 
   r11 + t12 -> r12 : u64;
   -> r12
 }
+
+Q(pattern) emit_add_len(aa : u64, bb : u64) -> u64 ![may_emit(receipt)] {
+  Q(bshr)(aa, Q(16)) -> sha : u64;
+  Q(band)(sha, Q(255)) -> lva : u64;
+  (lva != Q(48)) -> nza : u64;
+  Q(bshr)(bb, Q(16)) -> shb : u64;
+  Q(band)(shb, Q(255)) -> lvb : u64;
+  (lvb != Q(48)) -> nzb : u64;
+  nza * Q(8) -> ea : u64;
+  nzb * Q(8) -> eb : u64;
+  Q(396) + ea -> l0 : u64;
+  l0 + eb -> len : u64;
+  -> len
+}
+
+Q(pattern) emit_add_w9(aa : u64, bb : u64) -> u64 ![may_emit(receipt)] {
+  Q(bshr)(aa, Q(16)) -> sha : u64;
+  Q(band)(sha, Q(255)) -> lva : u64;
+  lva - Q(48) -> va : u64;
+  (lva != Q(48)) -> nza : u64;
+  nza * nza -> sqa : u64;
+  Q(1) - sqa -> mza : u64;
+  Q(bshr)(bb, Q(16)) -> shb : u64;
+  Q(band)(shb, Q(255)) -> lvb : u64;
+  lvb - Q(48) -> vb : u64;
+  (lvb != Q(48)) -> nzb : u64;
+  nzb * nzb -> sqb : u64;
+  Q(1) - sqb -> mzb : u64;
+  mza * mzb -> m00 : u64;
+  mza * nzb -> m01 : u64;
+  nza * mzb -> m10 : u64;
+  nza * nzb -> m11 : u64;
+  m00 * Q(360576424509702144) -> t0 : u64;
+  m01 * Q(360576424510226432) -> t1 : u64;
+  m10 * Q(360576424510226432) -> t2 : u64;
+  m11 * Q(360576424510750720) -> t3 : u64;
+  t0 + t1 -> s1 : u64;
+  s1 + t2 -> s2 : u64;
+  s2 + t3 -> s3 : u64;
+  -> s3
+}
+
+Q(pattern) emit_add_w23(aa : u64, bb : u64) -> u64 ![may_emit(receipt)] {
+  Q(bshr)(aa, Q(16)) -> sha : u64;
+  Q(band)(sha, Q(255)) -> lva : u64;
+  lva - Q(48) -> va : u64;
+  (lva != Q(48)) -> nza : u64;
+  nza * nza -> sqa : u64;
+  Q(1) - sqa -> mza : u64;
+  Q(bshr)(bb, Q(16)) -> shb : u64;
+  Q(band)(shb, Q(255)) -> lvb : u64;
+  lvb - Q(48) -> vb : u64;
+  (lvb != Q(48)) -> nzb : u64;
+  nzb * nzb -> sqb : u64;
+  Q(1) - sqb -> mzb : u64;
+  mza * mzb -> m00 : u64;
+  mza * nzb -> m01 : u64;
+  nza * mzb -> m10 : u64;
+  nza * nzb -> m11 : u64;
+  m10 * Q(65536) -> t0 : u64;
+  m11 * Q(65536) -> t1 : u64;
+  t0 + t1 -> s1 : u64;
+  -> s1
+}
+
+Q(pattern) emit_add_w24(aa : u64, bb : u64) -> u64 ![may_emit(receipt)] {
+  Q(bshr)(aa, Q(16)) -> sha : u64;
+  Q(band)(sha, Q(255)) -> lva : u64;
+  lva - Q(48) -> va : u64;
+  (lva != Q(48)) -> nza : u64;
+  nza * nza -> sqa : u64;
+  Q(1) - sqa -> mza : u64;
+  Q(bshr)(bb, Q(16)) -> shb : u64;
+  Q(band)(shb, Q(255)) -> lvb : u64;
+  lvb - Q(48) -> vb : u64;
+  (lvb != Q(48)) -> nzb : u64;
+  nzb * nzb -> sqb : u64;
+  Q(1) - sqb -> mzb : u64;
+  mza * mzb -> m00 : u64;
+  mza * nzb -> m01 : u64;
+  nza * mzb -> m10 : u64;
+  nza * nzb -> m11 : u64;
+  m00 * Q(65536) -> t0 : u64;
+  m01 * Q(65536) -> t1 : u64;
+  m10 * Q(65536) -> ka0 : u64;
+  m11 * Q(65536) -> ka1 : u64;
+  ka0 + ka1 -> kaf : u64;
+  va * kaf -> t2 : u64;
+  t0 + t1 -> s1 : u64;
+  s1 + t2 -> s2 : u64;
+  -> s2
+}
+
+Q(pattern) emit_add_w26(aa : u64, bb : u64) -> u64 ![may_emit(receipt)] {
+  Q(bshr)(aa, Q(16)) -> sha : u64;
+  Q(band)(sha, Q(255)) -> lva : u64;
+  lva - Q(48) -> va : u64;
+  (lva != Q(48)) -> nza : u64;
+  nza * nza -> sqa : u64;
+  Q(1) - sqa -> mza : u64;
+  Q(bshr)(bb, Q(16)) -> shb : u64;
+  Q(band)(shb, Q(255)) -> lvb : u64;
+  lvb - Q(48) -> vb : u64;
+  (lvb != Q(48)) -> nzb : u64;
+  nzb * nzb -> sqb : u64;
+  Q(1) - sqb -> mzb : u64;
+  mza * mzb -> m00 : u64;
+  mza * nzb -> m01 : u64;
+  nza * mzb -> m10 : u64;
+  nza * nzb -> m11 : u64;
+  m00 * Q(131071) -> t0 : u64;
+  m01 * Q(131071) -> t1 : u64;
+  m10 * Q(65536) -> t2 : u64;
+  m11 * Q(65536) -> t3 : u64;
+  t0 + t1 -> s1 : u64;
+  s1 + t2 -> s2 : u64;
+  s2 + t3 -> s3 : u64;
+  -> s3
+}
+
+Q(pattern) emit_add_w27(aa : u64, bb : u64) -> u64 ![may_emit(receipt)] {
+  Q(bshr)(aa, Q(16)) -> sha : u64;
+  Q(band)(sha, Q(255)) -> lva : u64;
+  lva - Q(48) -> va : u64;
+  (lva != Q(48)) -> nza : u64;
+  nza * nza -> sqa : u64;
+  Q(1) - sqa -> mza : u64;
+  Q(bshr)(bb, Q(16)) -> shb : u64;
+  Q(band)(shb, Q(255)) -> lvb : u64;
+  lvb - Q(48) -> vb : u64;
+  (lvb != Q(48)) -> nzb : u64;
+  nzb * nzb -> sqb : u64;
+  Q(1) - sqb -> mzb : u64;
+  mza * mzb -> m00 : u64;
+  mza * nzb -> m01 : u64;
+  nza * mzb -> m10 : u64;
+  nza * nzb -> m11 : u64;
+  m00 * Q(18446744073709486080) -> t0 : u64;
+  m01 * Q(18446744073709486080) -> t1 : u64;
+  m10 * Q(131071) -> t2 : u64;
+  m11 * Q(131071) -> t3 : u64;
+  t0 + t1 -> s1 : u64;
+  s1 + t2 -> s2 : u64;
+  s2 + t3 -> s3 : u64;
+  -> s3
+}
+
+Q(pattern) emit_add_w28(aa : u64, bb : u64) -> u64 ![may_emit(receipt)] {
+  Q(bshr)(aa, Q(16)) -> sha : u64;
+  Q(band)(sha, Q(255)) -> lva : u64;
+  lva - Q(48) -> va : u64;
+  (lva != Q(48)) -> nza : u64;
+  nza * nza -> sqa : u64;
+  Q(1) - sqa -> mza : u64;
+  Q(bshr)(bb, Q(16)) -> shb : u64;
+  Q(band)(shb, Q(255)) -> lvb : u64;
+  lvb - Q(48) -> vb : u64;
+  (lvb != Q(48)) -> nzb : u64;
+  nzb * nzb -> sqb : u64;
+  Q(1) - sqb -> mzb : u64;
+  mza * mzb -> m00 : u64;
+  mza * nzb -> m01 : u64;
+  nza * mzb -> m10 : u64;
+  nza * nzb -> m11 : u64;
+  m10 * Q(18446744073709486080) -> t0 : u64;
+  m11 * Q(18446744073709486080) -> t1 : u64;
+  t0 + t1 -> s1 : u64;
+  -> s1
+}
+
+Q(pattern) emit_add_w29(aa : u64, bb : u64) -> u64 ![may_emit(receipt)] {
+  Q(bshr)(aa, Q(16)) -> sha : u64;
+  Q(band)(sha, Q(255)) -> lva : u64;
+  lva - Q(48) -> va : u64;
+  (lva != Q(48)) -> nza : u64;
+  nza * nza -> sqa : u64;
+  Q(1) - sqa -> mza : u64;
+  Q(bshr)(bb, Q(16)) -> shb : u64;
+  Q(band)(shb, Q(255)) -> lvb : u64;
+  lvb - Q(48) -> vb : u64;
+  (lvb != Q(48)) -> nzb : u64;
+  nzb * nzb -> sqb : u64;
+  Q(1) - sqb -> mzb : u64;
+  mza * mzb -> m00 : u64;
+  mza * nzb -> m01 : u64;
+  nza * mzb -> m10 : u64;
+  nza * nzb -> m11 : u64;
+  m00 * Q(65536) -> t0 : u64;
+  m01 * Q(65536) -> t1 : u64;
+  t0 + t1 -> s1 : u64;
+  -> s1
+}
+
+Q(pattern) emit_add_w31(aa : u64, bb : u64) -> u64 ![may_emit(receipt)] {
+  Q(bshr)(aa, Q(16)) -> sha : u64;
+  Q(band)(sha, Q(255)) -> lva : u64;
+  lva - Q(48) -> va : u64;
+  (lva != Q(48)) -> nza : u64;
+  nza * nza -> sqa : u64;
+  Q(1) - sqa -> mza : u64;
+  Q(bshr)(bb, Q(16)) -> shb : u64;
+  Q(band)(shb, Q(255)) -> lvb : u64;
+  lvb - Q(48) -> vb : u64;
+  (lvb != Q(48)) -> nzb : u64;
+  nzb * nzb -> sqb : u64;
+  Q(1) - sqb -> mzb : u64;
+  mza * mzb -> m00 : u64;
+  mza * nzb -> m01 : u64;
+  nza * mzb -> m10 : u64;
+  nza * nzb -> m11 : u64;
+  m01 * Q(65536) -> t0 : u64;
+  m10 * Q(65536) -> t1 : u64;
+  m11 * Q(65536) -> t2 : u64;
+  t0 + t1 -> s1 : u64;
+  s1 + t2 -> s2 : u64;
+  -> s2
+}
+
+Q(pattern) emit_add_w32(aa : u64, bb : u64) -> u64 ![may_emit(receipt)] {
+  Q(bshr)(aa, Q(16)) -> sha : u64;
+  Q(band)(sha, Q(255)) -> lva : u64;
+  lva - Q(48) -> va : u64;
+  (lva != Q(48)) -> nza : u64;
+  nza * nza -> sqa : u64;
+  Q(1) - sqa -> mza : u64;
+  Q(bshr)(bb, Q(16)) -> shb : u64;
+  Q(band)(shb, Q(255)) -> lvb : u64;
+  lvb - Q(48) -> vb : u64;
+  (lvb != Q(48)) -> nzb : u64;
+  nzb * nzb -> sqb : u64;
+  Q(1) - sqb -> mzb : u64;
+  mza * mzb -> m00 : u64;
+  mza * nzb -> m01 : u64;
+  nza * mzb -> m10 : u64;
+  nza * nzb -> m11 : u64;
+  m00 * Q(65536) -> t0 : u64;
+  m11 * Q(65536) -> t1 : u64;
+  m01 * Q(65536) -> kb0 : u64;
+  vb * kb0 -> t2 : u64;
+  t0 + t1 -> s1 : u64;
+  s1 + t2 -> s2 : u64;
+  -> s2
+}
+
+Q(pattern) emit_add_w33(aa : u64, bb : u64) -> u64 ![may_emit(receipt)] {
+  Q(bshr)(aa, Q(16)) -> sha : u64;
+  Q(band)(sha, Q(255)) -> lva : u64;
+  lva - Q(48) -> va : u64;
+  (lva != Q(48)) -> nza : u64;
+  nza * nza -> sqa : u64;
+  Q(1) - sqa -> mza : u64;
+  Q(bshr)(bb, Q(16)) -> shb : u64;
+  Q(band)(shb, Q(255)) -> lvb : u64;
+  lvb - Q(48) -> vb : u64;
+  (lvb != Q(48)) -> nzb : u64;
+  nzb * nzb -> sqb : u64;
+  Q(1) - sqb -> mzb : u64;
+  mza * mzb -> m00 : u64;
+  mza * nzb -> m01 : u64;
+  nza * mzb -> m10 : u64;
+  nza * nzb -> m11 : u64;
+  m00 * Q(65536) -> t0 : u64;
+  m01 * Q(65536) -> t1 : u64;
+  m10 * Q(65536) -> t2 : u64;
+  m11 * Q(65536) -> kb1 : u64;
+  vb * kb1 -> t3 : u64;
+  t0 + t1 -> s1 : u64;
+  s1 + t2 -> s2 : u64;
+  s2 + t3 -> s3 : u64;
+  -> s3
+}
+
+Q(pattern) emit_add_w34(aa : u64, bb : u64) -> u64 ![may_emit(receipt)] {
+  Q(bshr)(aa, Q(16)) -> sha : u64;
+  Q(band)(sha, Q(255)) -> lva : u64;
+  lva - Q(48) -> va : u64;
+  (lva != Q(48)) -> nza : u64;
+  nza * nza -> sqa : u64;
+  Q(1) - sqa -> mza : u64;
+  Q(bshr)(bb, Q(16)) -> shb : u64;
+  Q(band)(shb, Q(255)) -> lvb : u64;
+  lvb - Q(48) -> vb : u64;
+  (lvb != Q(48)) -> nzb : u64;
+  nzb * nzb -> sqb : u64;
+  Q(1) - sqb -> mzb : u64;
+  mza * mzb -> m00 : u64;
+  mza * nzb -> m01 : u64;
+  nza * mzb -> m10 : u64;
+  nza * nzb -> m11 : u64;
+  m00 * Q(131071) -> t0 : u64;
+  m01 * Q(65536) -> t1 : u64;
+  m10 * Q(65536) -> t2 : u64;
+  m11 * Q(65536) -> t3 : u64;
+  t0 + t1 -> s1 : u64;
+  s1 + t2 -> s2 : u64;
+  s2 + t3 -> s3 : u64;
+  -> s3
+}
+
+Q(pattern) emit_add_w35(aa : u64, bb : u64) -> u64 ![may_emit(receipt)] {
+  Q(bshr)(aa, Q(16)) -> sha : u64;
+  Q(band)(sha, Q(255)) -> lva : u64;
+  lva - Q(48) -> va : u64;
+  (lva != Q(48)) -> nza : u64;
+  nza * nza -> sqa : u64;
+  Q(1) - sqa -> mza : u64;
+  Q(bshr)(bb, Q(16)) -> shb : u64;
+  Q(band)(shb, Q(255)) -> lvb : u64;
+  lvb - Q(48) -> vb : u64;
+  (lvb != Q(48)) -> nzb : u64;
+  nzb * nzb -> sqb : u64;
+  Q(1) - sqb -> mzb : u64;
+  mza * mzb -> m00 : u64;
+  mza * nzb -> m01 : u64;
+  nza * mzb -> m10 : u64;
+  nza * nzb -> m11 : u64;
+  m00 * Q(18446744073709486080) -> t0 : u64;
+  m01 * Q(131071) -> t1 : u64;
+  m10 * Q(131071) -> t2 : u64;
+  m11 * Q(65536) -> t3 : u64;
+  t0 + t1 -> s1 : u64;
+  s1 + t2 -> s2 : u64;
+  s2 + t3 -> s3 : u64;
+  -> s3
+}
+
+Q(pattern) emit_add_w36(aa : u64, bb : u64) -> u64 ![may_emit(receipt)] {
+  Q(bshr)(aa, Q(16)) -> sha : u64;
+  Q(band)(sha, Q(255)) -> lva : u64;
+  lva - Q(48) -> va : u64;
+  (lva != Q(48)) -> nza : u64;
+  nza * nza -> sqa : u64;
+  Q(1) - sqa -> mza : u64;
+  Q(bshr)(bb, Q(16)) -> shb : u64;
+  Q(band)(shb, Q(255)) -> lvb : u64;
+  lvb - Q(48) -> vb : u64;
+  (lvb != Q(48)) -> nzb : u64;
+  nzb * nzb -> sqb : u64;
+  Q(1) - sqb -> mzb : u64;
+  mza * mzb -> m00 : u64;
+  mza * nzb -> m01 : u64;
+  nza * mzb -> m10 : u64;
+  nza * nzb -> m11 : u64;
+  m01 * Q(18446744073709486080) -> t0 : u64;
+  m10 * Q(18446744073709486080) -> t1 : u64;
+  m11 * Q(131071) -> t2 : u64;
+  t0 + t1 -> s1 : u64;
+  s1 + t2 -> s2 : u64;
+  -> s2
+}
+
+Q(pattern) emit_add_w37(aa : u64, bb : u64) -> u64 ![may_emit(receipt)] {
+  Q(bshr)(aa, Q(16)) -> sha : u64;
+  Q(band)(sha, Q(255)) -> lva : u64;
+  lva - Q(48) -> va : u64;
+  (lva != Q(48)) -> nza : u64;
+  nza * nza -> sqa : u64;
+  Q(1) - sqa -> mza : u64;
+  Q(bshr)(bb, Q(16)) -> shb : u64;
+  Q(band)(shb, Q(255)) -> lvb : u64;
+  lvb - Q(48) -> vb : u64;
+  (lvb != Q(48)) -> nzb : u64;
+  nzb * nzb -> sqb : u64;
+  Q(1) - sqb -> mzb : u64;
+  mza * mzb -> m00 : u64;
+  mza * nzb -> m01 : u64;
+  nza * mzb -> m10 : u64;
+  nza * nzb -> m11 : u64;
+  m00 * Q(327680) -> t0 : u64;
+  m11 * Q(18446744073709486080) -> t1 : u64;
+  t0 + t1 -> s1 : u64;
+  -> s1
+}
+
+Q(pattern) emit_add_w38(aa : u64, bb : u64) -> u64 ![may_emit(receipt)] {
+  Q(bshr)(aa, Q(16)) -> sha : u64;
+  Q(band)(sha, Q(255)) -> lva : u64;
+  lva - Q(48) -> va : u64;
+  (lva != Q(48)) -> nza : u64;
+  nza * nza -> sqa : u64;
+  Q(1) - sqa -> mza : u64;
+  Q(bshr)(bb, Q(16)) -> shb : u64;
+  Q(band)(shb, Q(255)) -> lvb : u64;
+  lvb - Q(48) -> vb : u64;
+  (lvb != Q(48)) -> nzb : u64;
+  nzb * nzb -> sqb : u64;
+  Q(1) - sqb -> mzb : u64;
+  mza * mzb -> m00 : u64;
+  mza * nzb -> m01 : u64;
+  nza * mzb -> m10 : u64;
+  nza * nzb -> m11 : u64;
+  m00 * Q(65536) -> t0 : u64;
+  m01 * Q(327680) -> t1 : u64;
+  m10 * Q(327680) -> t2 : u64;
+  t0 + t1 -> s1 : u64;
+  s1 + t2 -> s2 : u64;
+  -> s2
+}
+
+Q(pattern) emit_add_w39(aa : u64, bb : u64) -> u64 ![may_emit(receipt)] {
+  Q(bshr)(aa, Q(16)) -> sha : u64;
+  Q(band)(sha, Q(255)) -> lva : u64;
+  lva - Q(48) -> va : u64;
+  (lva != Q(48)) -> nza : u64;
+  nza * nza -> sqa : u64;
+  Q(1) - sqa -> mza : u64;
+  Q(bshr)(bb, Q(16)) -> shb : u64;
+  Q(band)(shb, Q(255)) -> lvb : u64;
+  lvb - Q(48) -> vb : u64;
+  (lvb != Q(48)) -> nzb : u64;
+  nzb * nzb -> sqb : u64;
+  Q(1) - sqb -> mzb : u64;
+  mza * mzb -> m00 : u64;
+  mza * nzb -> m01 : u64;
+  nza * mzb -> m10 : u64;
+  nza * nzb -> m11 : u64;
+  m00 * Q(131072) -> t0 : u64;
+  m01 * Q(65536) -> t1 : u64;
+  m10 * Q(65536) -> t2 : u64;
+  m11 * Q(327680) -> t3 : u64;
+  t0 + t1 -> s1 : u64;
+  s1 + t2 -> s2 : u64;
+  s2 + t3 -> s3 : u64;
+  -> s3
+}
+
+Q(pattern) emit_add_w40(aa : u64, bb : u64) -> u64 ![may_emit(receipt)] {
+  Q(bshr)(aa, Q(16)) -> sha : u64;
+  Q(band)(sha, Q(255)) -> lva : u64;
+  lva - Q(48) -> va : u64;
+  (lva != Q(48)) -> nza : u64;
+  nza * nza -> sqa : u64;
+  Q(1) - sqa -> mza : u64;
+  Q(bshr)(bb, Q(16)) -> shb : u64;
+  Q(band)(shb, Q(255)) -> lvb : u64;
+  lvb - Q(48) -> vb : u64;
+  (lvb != Q(48)) -> nzb : u64;
+  nzb * nzb -> sqb : u64;
+  Q(1) - sqb -> mzb : u64;
+  mza * mzb -> m00 : u64;
+  mza * nzb -> m01 : u64;
+  nza * mzb -> m10 : u64;
+  nza * nzb -> m11 : u64;
+  m00 * Q(65536) -> t0 : u64;
+  m01 * Q(131072) -> t1 : u64;
+  m10 * Q(131072) -> t2 : u64;
+  m11 * Q(65536) -> t3 : u64;
+  t0 + t1 -> s1 : u64;
+  s1 + t2 -> s2 : u64;
+  s2 + t3 -> s3 : u64;
+  -> s3
+}
+
+Q(pattern) emit_add_w41(aa : u64, bb : u64) -> u64 ![may_emit(receipt)] {
+  Q(bshr)(aa, Q(16)) -> sha : u64;
+  Q(band)(sha, Q(255)) -> lva : u64;
+  lva - Q(48) -> va : u64;
+  (lva != Q(48)) -> nza : u64;
+  nza * nza -> sqa : u64;
+  Q(1) - sqa -> mza : u64;
+  Q(bshr)(bb, Q(16)) -> shb : u64;
+  Q(band)(shb, Q(255)) -> lvb : u64;
+  lvb - Q(48) -> vb : u64;
+  (lvb != Q(48)) -> nzb : u64;
+  nzb * nzb -> sqb : u64;
+  Q(1) - sqb -> mzb : u64;
+  mza * mzb -> m00 : u64;
+  mza * nzb -> m01 : u64;
+  nza * mzb -> m10 : u64;
+  nza * nzb -> m11 : u64;
+  m00 * Q(65536) -> t0 : u64;
+  m01 * Q(65536) -> t1 : u64;
+  m10 * Q(65536) -> t2 : u64;
+  m11 * Q(131072) -> t3 : u64;
+  t0 + t1 -> s1 : u64;
+  s1 + t2 -> s2 : u64;
+  s2 + t3 -> s3 : u64;
+  -> s3
+}
+
+Q(pattern) emit_add_w42(aa : u64, bb : u64) -> u64 ![may_emit(receipt)] {
+  Q(bshr)(aa, Q(16)) -> sha : u64;
+  Q(band)(sha, Q(255)) -> lva : u64;
+  lva - Q(48) -> va : u64;
+  (lva != Q(48)) -> nza : u64;
+  nza * nza -> sqa : u64;
+  Q(1) - sqa -> mza : u64;
+  Q(bshr)(bb, Q(16)) -> shb : u64;
+  Q(band)(shb, Q(255)) -> lvb : u64;
+  lvb - Q(48) -> vb : u64;
+  (lvb != Q(48)) -> nzb : u64;
+  nzb * nzb -> sqb : u64;
+  Q(1) - sqb -> mzb : u64;
+  mza * mzb -> m00 : u64;
+  mza * nzb -> m01 : u64;
+  nza * mzb -> m10 : u64;
+  nza * nzb -> m11 : u64;
+  m00 * Q(131071) -> t0 : u64;
+  m01 * Q(65536) -> t1 : u64;
+  m10 * Q(65536) -> t2 : u64;
+  m11 * Q(65536) -> t3 : u64;
+  t0 + t1 -> s1 : u64;
+  s1 + t2 -> s2 : u64;
+  s2 + t3 -> s3 : u64;
+  -> s3
+}
+
+Q(pattern) emit_add_w43(aa : u64, bb : u64) -> u64 ![may_emit(receipt)] {
+  Q(bshr)(aa, Q(16)) -> sha : u64;
+  Q(band)(sha, Q(255)) -> lva : u64;
+  lva - Q(48) -> va : u64;
+  (lva != Q(48)) -> nza : u64;
+  nza * nza -> sqa : u64;
+  Q(1) - sqa -> mza : u64;
+  Q(bshr)(bb, Q(16)) -> shb : u64;
+  Q(band)(shb, Q(255)) -> lvb : u64;
+  lvb - Q(48) -> vb : u64;
+  (lvb != Q(48)) -> nzb : u64;
+  nzb * nzb -> sqb : u64;
+  Q(1) - sqb -> mzb : u64;
+  mza * mzb -> m00 : u64;
+  mza * nzb -> m01 : u64;
+  nza * mzb -> m10 : u64;
+  nza * nzb -> m11 : u64;
+  m00 * Q(18446744073709486080) -> t0 : u64;
+  m01 * Q(131071) -> t1 : u64;
+  m10 * Q(131071) -> t2 : u64;
+  m11 * Q(65536) -> t3 : u64;
+  t0 + t1 -> s1 : u64;
+  s1 + t2 -> s2 : u64;
+  s2 + t3 -> s3 : u64;
+  -> s3
+}
+
+Q(pattern) emit_add_w44(aa : u64, bb : u64) -> u64 ![may_emit(receipt)] {
+  Q(bshr)(aa, Q(16)) -> sha : u64;
+  Q(band)(sha, Q(255)) -> lva : u64;
+  lva - Q(48) -> va : u64;
+  (lva != Q(48)) -> nza : u64;
+  nza * nza -> sqa : u64;
+  Q(1) - sqa -> mza : u64;
+  Q(bshr)(bb, Q(16)) -> shb : u64;
+  Q(band)(shb, Q(255)) -> lvb : u64;
+  lvb - Q(48) -> vb : u64;
+  (lvb != Q(48)) -> nzb : u64;
+  nzb * nzb -> sqb : u64;
+  Q(1) - sqb -> mzb : u64;
+  mza * mzb -> m00 : u64;
+  mza * nzb -> m01 : u64;
+  nza * mzb -> m10 : u64;
+  nza * nzb -> m11 : u64;
+  m01 * Q(18446744073709486080) -> t0 : u64;
+  m10 * Q(18446744073709486080) -> t1 : u64;
+  m11 * Q(131071) -> t2 : u64;
+  t0 + t1 -> s1 : u64;
+  s1 + t2 -> s2 : u64;
+  -> s2
+}
+
+Q(pattern) emit_add_w45(aa : u64, bb : u64) -> u64 ![may_emit(receipt)] {
+  Q(bshr)(aa, Q(16)) -> sha : u64;
+  Q(band)(sha, Q(255)) -> lva : u64;
+  lva - Q(48) -> va : u64;
+  (lva != Q(48)) -> nza : u64;
+  nza * nza -> sqa : u64;
+  Q(1) - sqa -> mza : u64;
+  Q(bshr)(bb, Q(16)) -> shb : u64;
+  Q(band)(shb, Q(255)) -> lvb : u64;
+  lvb - Q(48) -> vb : u64;
+  (lvb != Q(48)) -> nzb : u64;
+  nzb * nzb -> sqb : u64;
+  Q(1) - sqb -> mzb : u64;
+  mza * mzb -> m00 : u64;
+  mza * nzb -> m01 : u64;
+  nza * mzb -> m10 : u64;
+  nza * nzb -> m11 : u64;
+  m00 * Q(983040) -> t0 : u64;
+  m11 * Q(18446744073709486080) -> t1 : u64;
+  t0 + t1 -> s1 : u64;
+  -> s1
+}
+
+Q(pattern) emit_add_w46(aa : u64, bb : u64) -> u64 ![may_emit(receipt)] {
+  Q(bshr)(aa, Q(16)) -> sha : u64;
+  Q(band)(sha, Q(255)) -> lva : u64;
+  lva - Q(48) -> va : u64;
+  (lva != Q(48)) -> nza : u64;
+  nza * nza -> sqa : u64;
+  Q(1) - sqa -> mza : u64;
+  Q(bshr)(bb, Q(16)) -> shb : u64;
+  Q(band)(shb, Q(255)) -> lvb : u64;
+  lvb - Q(48) -> vb : u64;
+  (lvb != Q(48)) -> nzb : u64;
+  nzb * nzb -> sqb : u64;
+  Q(1) - sqb -> mzb : u64;
+  mza * mzb -> m00 : u64;
+  mza * nzb -> m01 : u64;
+  nza * mzb -> m10 : u64;
+  nza * nzb -> m11 : u64;
+  m00 * Q(65536) -> t0 : u64;
+  m01 * Q(983040) -> t1 : u64;
+  m10 * Q(983040) -> t2 : u64;
+  t0 + t1 -> s1 : u64;
+  s1 + t2 -> s2 : u64;
+  -> s2
+}
+
+Q(pattern) emit_add_w47(aa : u64, bb : u64) -> u64 ![may_emit(receipt)] {
+  Q(bshr)(aa, Q(16)) -> sha : u64;
+  Q(band)(sha, Q(255)) -> lva : u64;
+  lva - Q(48) -> va : u64;
+  (lva != Q(48)) -> nza : u64;
+  nza * nza -> sqa : u64;
+  Q(1) - sqa -> mza : u64;
+  Q(bshr)(bb, Q(16)) -> shb : u64;
+  Q(band)(shb, Q(255)) -> lvb : u64;
+  lvb - Q(48) -> vb : u64;
+  (lvb != Q(48)) -> nzb : u64;
+  nzb * nzb -> sqb : u64;
+  Q(1) - sqb -> mzb : u64;
+  mza * mzb -> m00 : u64;
+  mza * nzb -> m01 : u64;
+  nza * mzb -> m10 : u64;
+  nza * nzb -> m11 : u64;
+  m01 * Q(65536) -> t0 : u64;
+  m10 * Q(65536) -> t1 : u64;
+  m11 * Q(983040) -> t2 : u64;
+  t0 + t1 -> s1 : u64;
+  s1 + t2 -> s2 : u64;
+  -> s2
+}
+
+Q(pattern) emit_add_w48(aa : u64, bb : u64) -> u64 ![may_emit(receipt)] {
+  Q(bshr)(aa, Q(16)) -> sha : u64;
+  Q(band)(sha, Q(255)) -> lva : u64;
+  lva - Q(48) -> va : u64;
+  (lva != Q(48)) -> nza : u64;
+  nza * nza -> sqa : u64;
+  Q(1) - sqa -> mza : u64;
+  Q(bshr)(bb, Q(16)) -> shb : u64;
+  Q(band)(shb, Q(255)) -> lvb : u64;
+  lvb - Q(48) -> vb : u64;
+  (lvb != Q(48)) -> nzb : u64;
+  nzb * nzb -> sqb : u64;
+  Q(1) - sqb -> mzb : u64;
+  mza * mzb -> m00 : u64;
+  mza * nzb -> m01 : u64;
+  nza * mzb -> m10 : u64;
+  nza * nzb -> m11 : u64;
+  m11 * Q(65536) -> t0 : u64;
+  -> t0
+}
+
+Q(pattern) emit_add_w49(aa : u64, bb : u64) -> u64 ![may_emit(receipt)] {
+  Q(bshr)(aa, Q(16)) -> sha : u64;
+  Q(band)(sha, Q(255)) -> lva : u64;
+  lva - Q(48) -> va : u64;
+  (lva != Q(48)) -> nza : u64;
+  nza * nza -> sqa : u64;
+  Q(1) - sqa -> mza : u64;
+  Q(bshr)(bb, Q(16)) -> shb : u64;
+  Q(band)(shb, Q(255)) -> lvb : u64;
+  lvb - Q(48) -> vb : u64;
+  (lvb != Q(48)) -> nzb : u64;
+  nzb * nzb -> sqb : u64;
+  Q(1) - sqb -> mzb : u64;
+  mza * mzb -> m00 : u64;
+  mza * nzb -> m01 : u64;
+  nza * mzb -> m10 : u64;
+  nza * nzb -> m11 : u64;
+  m00 * Q(1048576) -> t0 : u64;
+  -> t0
+}
+
+Q(pattern) emit_add_w50(aa : u64, bb : u64) -> u64 ![may_emit(receipt)] {
+  Q(bshr)(aa, Q(16)) -> sha : u64;
+  Q(band)(sha, Q(255)) -> lva : u64;
+  lva - Q(48) -> va : u64;
+  (lva != Q(48)) -> nza : u64;
+  nza * nza -> sqa : u64;
+  Q(1) - sqa -> mza : u64;
+  Q(bshr)(bb, Q(16)) -> shb : u64;
+  Q(band)(shb, Q(255)) -> lvb : u64;
+  lvb - Q(48) -> vb : u64;
+  (lvb != Q(48)) -> nzb : u64;
+  nzb * nzb -> sqb : u64;
+  Q(1) - sqb -> mzb : u64;
+  mza * mzb -> m00 : u64;
+  mza * nzb -> m01 : u64;
+  nza * mzb -> m10 : u64;
+  nza * nzb -> m11 : u64;
+  m00 * Q(1920) -> t0 : u64;
+  m01 * Q(1048576) -> t1 : u64;
+  m10 * Q(1048576) -> t2 : u64;
+  t0 + t1 -> s1 : u64;
+  s1 + t2 -> s2 : u64;
+  -> s2
+}
+
+Q(pattern) emit_add_w51(aa : u64, bb : u64) -> u64 ![may_emit(receipt)] {
+  Q(bshr)(aa, Q(16)) -> sha : u64;
+  Q(band)(sha, Q(255)) -> lva : u64;
+  lva - Q(48) -> va : u64;
+  (lva != Q(48)) -> nza : u64;
+  nza * nza -> sqa : u64;
+  Q(1) - sqa -> mza : u64;
+  Q(bshr)(bb, Q(16)) -> shb : u64;
+  Q(band)(shb, Q(255)) -> lvb : u64;
+  lvb - Q(48) -> vb : u64;
+  (lvb != Q(48)) -> nzb : u64;
+  nzb * nzb -> sqb : u64;
+  Q(1) - sqb -> mzb : u64;
+  mza * mzb -> m00 : u64;
+  mza * nzb -> m01 : u64;
+  nza * mzb -> m10 : u64;
+  nza * nzb -> m11 : u64;
+  m00 * Q(612499994682851328) -> t0 : u64;
+  m01 * Q(1920) -> t1 : u64;
+  m10 * Q(1920) -> t2 : u64;
+  m11 * Q(1048576) -> t3 : u64;
+  t0 + t1 -> s1 : u64;
+  s1 + t2 -> s2 : u64;
+  s2 + t3 -> s3 : u64;
+  -> s3
+}
+
+Q(pattern) emit_add_w52(aa : u64, bb : u64) -> u64 ![may_emit(receipt)] {
+  Q(bshr)(aa, Q(16)) -> sha : u64;
+  Q(band)(sha, Q(255)) -> lva : u64;
+  lva - Q(48) -> va : u64;
+  (lva != Q(48)) -> nza : u64;
+  nza * nza -> sqa : u64;
+  Q(1) - sqa -> mza : u64;
+  Q(bshr)(bb, Q(16)) -> shb : u64;
+  Q(band)(shb, Q(255)) -> lvb : u64;
+  lvb - Q(48) -> vb : u64;
+  (lvb != Q(48)) -> nzb : u64;
+  nzb * nzb -> sqb : u64;
+  Q(1) - sqb -> mzb : u64;
+  mza * mzb -> m00 : u64;
+  mza * nzb -> m01 : u64;
+  nza * mzb -> m10 : u64;
+  nza * nzb -> m11 : u64;
+  m01 * Q(612499994682851328) -> t0 : u64;
+  m10 * Q(612499994682851328) -> t1 : u64;
+  m11 * Q(1920) -> t2 : u64;
+  t0 + t1 -> s1 : u64;
+  s1 + t2 -> s2 : u64;
+  -> s2
+}
+
+Q(pattern) emit_add_w53(aa : u64, bb : u64) -> u64 ![may_emit(receipt)] {
+  Q(bshr)(aa, Q(16)) -> sha : u64;
+  Q(band)(sha, Q(255)) -> lva : u64;
+  lva - Q(48) -> va : u64;
+  (lva != Q(48)) -> nza : u64;
+  nza * nza -> sqa : u64;
+  Q(1) - sqa -> mza : u64;
+  Q(bshr)(bb, Q(16)) -> shb : u64;
+  Q(band)(shb, Q(255)) -> lvb : u64;
+  lvb - Q(48) -> vb : u64;
+  (lvb != Q(48)) -> nzb : u64;
+  nzb * nzb -> sqb : u64;
+  Q(1) - sqb -> mzb : u64;
+  mza * mzb -> m00 : u64;
+  mza * nzb -> m01 : u64;
+  nza * mzb -> m10 : u64;
+  nza * nzb -> m11 : u64;
+  m11 * Q(612499994682851328) -> t0 : u64;
+  -> t0
+}
