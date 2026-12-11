@@ -381,3 +381,83 @@ fn q4_zoom_cmp_returns_exact_trivalent_rust_python_parity() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// T160: direct scalar value assertions. The index-outcome test above cannot
+// distinguish -1 from 1 (both go out of bounds at ARR_GET), which hid the
+// `emit_bool_sub_const` operand order bug (`=`/`<`/`>` true yielded -1).
+// Here the comparison result is bound, summed with Q(0), and read back as
+// the final trace scalar: true must be exactly 1, false exactly 0, in both
+// artifacts with SUCCESS.
+#[test]
+fn every_comparison_operator_returns_exact_zero_or_one_value() {
+    let qnir = qnir_cmd();
+    assert!(qnir.exists(), "qnir binary required for value assertions");
+    let script = repo_path("src/qnir-py/qnir_ref.py");
+    let py = python_cmd();
+    let dir = std::env::temp_dir().join(format!("qnlangc-t160-{}-values", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+
+    fn last_scalar(out: &str) -> Option<i128> {
+        let mut last = None;
+        for line in out.lines() {
+            if !line.starts_with("trace[") {
+                continue;
+            }
+            if let Some(pos) = line.find(" out=") {
+                let val = line[pos + 5..].split_whitespace().next().unwrap_or("");
+                if let Ok(n) = val.parse::<i128>() {
+                    last = Some(n);
+                }
+            }
+        }
+        last
+    }
+
+    let pairs: [(i64, i64); 4] = [(1, 1), (1, 2), (2, 1), (0, 0)];
+    let mut checked = 0usize;
+    for (a, b) in pairs {
+        for op in OPS {
+            let body = format!(
+                "{}Q({}) -> lhs : u64;\nQ({}) -> rhs : u64;\n(lhs {} rhs) -> outv : u64;\noutv + Q(0) -> total : u64;\nemit receipt;\n",
+                HEAD, a, b, op
+            );
+            let p = parser::parse_source(&body).unwrap();
+            let ds = gates::check(&p, &body);
+            assert!(ds.is_empty(), "{a} {op} {b} gates: {:?}", ds.iter().map(|d| &d.code).collect::<Vec<_>>());
+            let r = lower::lower_with_target(&p, &body, "qir-enc-4");
+            assert!(r.ok, "{a} {op} {b} lowering: {:?}", r.diagnostics.iter().map(|d| &d.code).collect::<Vec<_>>());
+
+            let want = match op {
+                "=" | "~=" => i128::from(a == b),
+                "!=" => i128::from(a != b),
+                "<" => i128::from(a < b),
+                "<=" => i128::from(a <= b),
+                ">" => i128::from(a > b),
+                ">=" => i128::from(a >= b),
+                _ => unreachable!(),
+            };
+            let cbor = dir.join(format!("v_{a}_{b}_{}.cbor", op.trim_matches(|c: char| !c.is_ascii_alphanumeric())));
+            std::fs::write(&cbor, r.cbor.as_ref().unwrap()).unwrap();
+            let out = Command::new(&qnir).arg("--eval-cbor").arg(&cbor).output().expect("run qnir");
+            let rust = String::from_utf8_lossy(&out.stdout).to_string();
+            assert_eq!(outcome_of(&rust), "SUCCESS", "{a} {op} {b} rust: {rust}");
+            assert_eq!(last_scalar(&rust), Some(want), "{a} {op} {b} rust value: {rust}");
+
+            if let Some(mut cmd) = py.as_ref().map(|_| Command::new("python")) {
+                let o = cmd
+                    .arg(&script)
+                    .arg("--eval-cbor")
+                    .arg(&cbor)
+                    .output()
+                    .expect("run qnir_ref.py");
+                let pyout = String::from_utf8_lossy(&o.stdout).to_string();
+                assert_eq!(outcome_of(&pyout), "SUCCESS", "{a} {op} {b} python: {pyout}");
+                assert_eq!(last_scalar(&pyout), Some(want), "{a} {op} {b} python value: {pyout}");
+            }
+            checked += 1;
+        }
+    }
+    assert_eq!(checked, 28);
+    let _ = std::fs::remove_dir_all(&dir);
+}

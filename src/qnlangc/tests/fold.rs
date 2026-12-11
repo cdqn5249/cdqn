@@ -169,7 +169,7 @@ fn qchem_pair_fold_fallback_stays_byte_stable() {
     assert_eq!(r.sha256, sha256::hex16(&sha256::sha256(r.cbor.as_ref().unwrap())));
     // T108: tuple `Q(metric_dot)` now contracts element-wise (FIELD/MUL/ADD),
     // so the Qchem envelope grows from 1975 B / d8b59865b7481f81 / b_hat 156.
-    assert_eq!(r.sha256, "a8edfcfce33945af");
+    assert_eq!(r.sha256, "96b71ae4c5960360");
     assert_eq!(r.bytes, 2231);
     assert_eq!(r.b_hat, Some(180));
 }

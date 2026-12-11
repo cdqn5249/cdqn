@@ -611,7 +611,7 @@ impl<'a> Emitter<'a> {
     }
     fn emit_bool_sub_const(&mut self, a: u64, v: i64) -> u64 {
         let c = self.emit_bool_const(v);
-        self.emit_bool_arith(6, a, c)
+        self.emit_bool_arith(6, c, a)
     }
     /// Raw CMP sign: -1 if a < b, 0 if equal, +1 if a > b.
     fn emit_signed_cmp(&mut self, a: u64, b: u64) -> u64 {
