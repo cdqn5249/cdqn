@@ -2,8 +2,8 @@
 layout: default
 title: Qexpr — Content-Addressed Expression DAG (Layer 3 Symbolic Container)
 description: Layer 3 specification — the content-addressed expression DAG with hash-consing and six canonical node classes
-version: 1.4.1
-updated: 2026-11-18
+version: 1.4.2
+updated: 2026-12-11
 author: Christophe Duy Quang Nguyen
 license: Scaling Source License (SSL) 1.0
 license_file: LICENSE.md
@@ -54,8 +54,8 @@ terms_used:
 | Field | Specification |
 |---|---|
 | **Document Title** | Qexpr — Content-Addressed Expression DAG: Layer 3 Symbolic Container |
-| **Version** | 1.4.1 |
-| **Last Updated** | 2026-11-18 |
+| **Version** | 1.4.2 |
+| **Last Updated** | 2026-12-11 |
 | **Author** | Christophe Duy Quang Nguyen |
 | **License** | [Scaling Source License (SSL) 1.0](https://github.com/cdqn5249/cdqn/blob/main/LICENSE.md) |
 | **Status** | Canonical Specification — Layer 3 Structural Container ({% include term.html id="complexity-degree" text="Complexity Degree 2" %}) |
@@ -65,6 +65,10 @@ terms_used:
 ## Revision Record (v1.4.1)
 
 Under **Axiom 13** this is a new versioned artifact; the v1.3.0 and v1.4.0 Review Integration Records and all prior tables are preserved verbatim. §2.2 fixes the strict bottom-up canonicalization pipeline (recursive `OP_BYPASS` / `qm` `z_min` normal form bounded by `D_max`/`N_max`, associative `OP_FOLD` flattening, bytewise `σ_sym` sort over child digests, root `OP_BYPASS` contraction) that must precede `H(α)`. §4.6 binds the specification-level Newman's-lemma confluence certificate of `OP_BYPASS` to DCC anchor `DCC_ANCHOR_BYPASS_CONFLUENCE_v1`, and §4.6.2 binds `OP_SATURATE`'s hashing-generation tag and comparator version to the Step-6 `QO-28` artifact discipline. No new term includes are introduced.
+
+## Revision Record (v1.4.2)
+
+Under **Axiom 13** this is a new versioned artifact; the v1.4.1 record, the v1.3.0/v1.4.0 Review Integration Records, all diagrams, and every prior section are preserved verbatim. This amendment adds §5.4, formalizing the **Common Hardware & Memory Middle Layer**: a vendor-neutral lowering stratum shared across CPUs, GPUs, TPUs, NPUs, FPGAs, DSPs, custom ASICs, and near-memory/PIM accelerators, sitting between this Layer 3 container and Layer 0/1 physical execution with no new layer (abstractionLayers §2/§5 boundaries unchanged). It specifies the universal cross-chip compute intersection, the unified memory and explicit-transfer contract under `simemp.md` §4.4, and the portable-default rule with `DCCProfile`-gated driver specialization behind Structural Indirection (§4.3) and Stage-1 Calibration Benchmark receipts. The addition is architectural specification only: it changes no `QnIR`/`QnLang` candidate implementation, and both remain `[PENDING]`. No new term includes are introduced; the added text is plain Markdown/backticks only.
 
 ## Normative References
 
@@ -452,6 +456,14 @@ Variable-time operations leak secret cryptographic keys and algorithmic state vi
 
 ### 5.3. Invariance Mandate
 SoC-specific lowering is permissible if, and only if, the transformation is an **algebraic isomorphism**. Lowering passes that introduce floating-point approximations, mantissa truncations, or non-deterministic rounding are intercepted by the gateway and rejected, protecting {% include term.html id="existential-invariant" text="Existential Invariants" %}.
+
+### 5.4. Common Hardware & Memory Middle Layer **[v1.4.2 — CANDIDATE]**
+
+Between this Layer 3 container and Layer 0/1 physical execution (abstractionLayers §2; no new layer is introduced) sits a vendor-neutral **Common Hardware & Memory Middle Layer**: the shared lowering stratum through which every portable `QnIR`/`Qexpr` artifact reaches heterogeneous substrates — CPUs, GPUs, TPUs, NPUs, FPGAs, DSPs, custom ASICs, and near-memory/PIM accelerators. Portable `QnIR`/`HCA-Collapse` lowering remains the default everywhere; what follows constrains what that shared stratum may assume, never what a specific device may additionally offer.
+
+1. **Universal Cross-Chip Compute Intersection.** The portable intersection is exactly five families: (a) bounded pure fixed-width scalar/vector ALU operations; (b) bounded contractions and MAC folds (`OP_FOLD`, `Q(metric_dot)`); (c) explicit capability-matched fixed-function primitives (crypto/hash/CORDIC-class accelerators) admitted only as declared `DCCProfile` capabilities; (d) target-declared control mode — reducible `BR`/`JMP` control where the target supports branching, otherwise static bounded DAG/pipeline lowering with the absence of branching declared in the profile; and (e) bounded command/completion receipts (the Causal Arrow) closing every device interaction within a declared budget. Anything outside this intersection is a specialization under rule 3, never portable semantics.
+2. **Unified Memory & Explicit Transfer Contract.** All heterogeneous substrates (coherent caches, GPU/TPU/NPU scratchpads, FPGA BRAM, HBM/DRAM, CXL pools, PIM banks) sit under the `simemp.md` §4.4 seven-tier hierarchy (`tau_reg` through `tau_remote`) with **zero implicit coherence assumptions**: no tier silently mirrors another. Linear container ownership (`Q(array)`/`Q(table)`, affine moves at `OP_CALL`/`OP_RET`) maps to explicit tier-transfer/DMA descriptors metered by `(tau_U, tau_t, beta_bus)` from the declared telemetry envelope, so placement and movement are priced, receipted transitions — never ambient side effects of execution.
+3. **Portable Default vs `DCCProfile`-Bound Specialization.** Portable lowering is the default. Hardware-specific optimizations and driver code (MMIO, DMA rings, vendor tile/intrinsic bindings) are permitted **only** as explicit `DCCProfile`-gated `qnlangc` target modules wrapped behind Structural Indirection (`simemp.md` §4.3) and backed by Stage-1 Calibration Benchmark receipts. Pure compute kernels must match the portable `QnIR` reference under Observational Determinism (`H_pub` equality, `simemp.md` §7): a specialization that cannot reproduce the portable output commitment bit-for-bit is not an optimization of this layer — it is a different, separately gated profile. This section is architectural specification only and changes no current `QnIR`/`QnLang` candidate implementation; both remain `[PENDING]`.
 
 ---
 
