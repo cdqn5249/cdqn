@@ -2,7 +2,7 @@
 //! hardcoded 37/54-chunk emit templates with (1) a dynamic instruction-word
 //! builder (`build_words`: framed block header + CONST/ADD/EMIT/HALT words
 //! assembled from AST binds into a variable-length word array, padded to
-//! cap(48) with the true count in slot 47) and (2) a multi-byte CBOR framer
+//! len 44 with the true count in slot 43) and (2) a multi-byte CBOR framer
 //! (`frame_envelope`: shortest-form heads incl. info 24/25, Text keys,
 //! big-endian word packing for the key-6 stream, empty Array(0) keys).
 //! Existing Stage-1 seed files are imported byte-identical (pins unchanged).
@@ -334,4 +334,140 @@ fn dynemit_lit_zero_byte_exact() {
 fn dynemit_add34_byte_exact() {
     // nodes[1]/[2] measured from the stage1_emit_add34 driver trace (T158).
     run_case("add34", (3342336, 3407992), "Q(3)+Q(4)", 428, 54, 44, 6, 7);
+}
+
+// T165: negated literal (INT_NEG imm tag 2) — bind packs lv=90 (48+42),
+// sign bit 8, tg='x' (120): (90<<16)|(1<<8)|120.
+#[test]
+fn dynemit_neg42_byte_exact() {
+    run_case("neg42", (5898616, 23134306), "-Q(42)", 291, 37, 36, 4, -42);
+}
+
+// T165: both operands zero — bind_a emitted at `+` (lv=48, tg=0), bind_b
+// at `;` (lv=48, tg='x').
+#[test]
+fn dynemit_add00_byte_exact() {
+    run_case("add00", (3145728, 3145848), "Q(0)+Q(0)", 412, 52, 44, 6, 0);
+}
+
+// T165: asymmetric zero — first operand zero imm, second nonzero.
+#[test]
+fn dynemit_add04_byte_exact() {
+    run_case("add04", (3145728, 3407992), "Q(0)+Q(4)", 420, 53, 44, 6, 4);
+}
+
+fn parse_bhat(out: &str) -> u64 {
+    for l in out.lines() {
+        if let Some(rest) = l.trim().strip_prefix("B_hat = ") {
+            if let Ok(v) = rest.trim().parse() {
+                return v;
+            }
+        }
+    }
+    panic!("no B_hat in {out}");
+}
+
+/// T165 end-to-end wiring driver: byte array -> `pipeline::lex_all` ->
+/// `pipeline::parse_all` -> `dynemit::build_words` -> `frame_envelope`.
+fn driver_src_e2e(word_len: usize) -> String {
+    let mut codes: Vec<u64> = vec![0];
+    codes.extend("0->x; a->b;;".bytes().map(|b| b as u64));
+    codes.push(0);
+    while codes.len() < 16 {
+        codes.push(0);
+    }
+    codes.truncate(16);
+    let mut s = String::new();
+    s.push_str("Q(dcc) d;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\n");
+    s.push_str(&format!(
+        "Q(use) pipeline : \"pipeline.qnl\" @ sha-256:{};\n",
+        stage1_pin("pipeline.qnl")
+    ));
+    s.push_str(&format!(
+        "Q(use) dynemit : \"dynemit.qnl\" @ sha-256:{};\n",
+        stage1_pin("dynemit.qnl")
+    ));
+    s.push_str("Q(type) TT : u64;\nQ(anchor) zz : Q(0) : TT;\n");
+    s.push_str("Q(arr_new)<u64, cap(16)> -> arr : Q(array)<u64, cap(16)>;\n");
+    let mut prev = "arr".to_string();
+    for (i, c) in codes.iter().enumerate() {
+        s.push_str(&format!(
+            "Q(store)({prev}, Q({c})) -> b{i} : Q(array)<u64, cap(16)>;\n"
+        ));
+        prev = format!("b{i}");
+    }
+    s.push_str(&format!(
+        "pipeline::lex_all({prev}) -> toks : Q(array)<u64, cap(16)>;\n"
+    ));
+    s.push_str("pipeline::parse_all(toks) -> nodes : Q(array)<u64, cap(16)>;\n");
+    s.push_str("dynemit::build_words(nodes) -> words : Q(array)<u64, cap(48)>;\n");
+    s.push_str("dynemit::frame_envelope(words) -> outb : Q(array)<u64, cap(64)>;\n");
+    for i in 0..word_len {
+        s.push_str(&format!("Q(arr_get)(outb, Q({i})) -> g{i} : u64;\n"));
+        s.push_str(&format!("g{i} + Q(0) -> t{i} : u64;\n"));
+    }
+    s.push_str("Q(drop)(outb);\n");
+    s.push_str("emit receipt;\n");
+    s
+}
+
+// T165 end-to-end pipeline -> dynemit wiring on `Q(0)->x:T;` (283 B).
+// Parity split (documented): full Python *driver* parity for
+// lex_all/parse_all is covered by `stage2_pipeline_seed`, and for the
+// dynemit stages by the five synthetic cases above (both artifacts);
+// this case asserts lower DP B_hat == QnIR B_hat (40710 post-T164
+// per-site counting), Rust driver byte-exactness, and re-execution of
+// the emitted envelope in both artifacts — keeping this binary and the
+// full suite inside their calibrated caps.
+#[test]
+fn dynemit_pipeline_e2e_lit_zero_byte_exact() {
+    assert!(qnir_cmd().exists(), "qnir binary required");
+    let d = setup("e2e");
+    let text = driver_src_e2e(36);
+    let driver = d.join("driver.qnl");
+    std::fs::write(&driver, &text).unwrap();
+    let p = modules::load_program(&driver).unwrap();
+
+    assert!(gates::check(&p, &text).is_empty(), "e2e driver gates");
+    let ok5 = lower::lower_with_target(&p, &text, "qir-enc-5");
+    assert!(
+        ok5.ok,
+        "e2e qir-enc-5: {:?}",
+        ok5.diagnostics.iter().map(|x| &x.code).collect::<Vec<_>>()
+    );
+    // Measured post-T164: DP == QnIR == 40710; 45000 is the honest bound.
+    let dp_bhat = ok5.b_hat.unwrap();
+    assert!(dp_bhat <= 45000, "e2e B_hat budget (DP={dp_bhat})");
+
+    let cbor = d.join("driver.cbor");
+    std::fs::write(&cbor, ok5.cbor.as_ref().unwrap()).unwrap();
+    let rust = qnir_out(&cbor, 4000000);
+    assert!(rust.contains("outcome: SUCCESS"), "e2e rust: {rust}");
+    assert_eq!(parse_bhat(&rust), dp_bhat, "e2e lower DP B_hat != QnIR B_hat");
+
+    let reference = reference_cbor("Q(0)", 283);
+    let vals = extract_prog0_gets(&rust);
+    assert_eq!(vals.len(), 36, "e2e extracted word count");
+    let mut emitted: Vec<u8> = Vec::new();
+    for &v in &vals {
+        emitted.extend_from_slice(&v.to_be_bytes());
+    }
+    emitted.truncate(283);
+    assert_eq!(emitted, reference, "e2e dynemit bytes equal qnlangc reference");
+
+    let emitted_cbor = d.join("emitted.cbor");
+    std::fs::write(&emitted_cbor, &emitted).unwrap();
+    let rr = qnir_out(&emitted_cbor, 100000);
+    assert!(rr.contains("outcome: SUCCESS"), "e2e rust emitted: {rr}");
+    assert!(rr.contains("Work(E) = 36 U"), "e2e rust emitted work: {rr}");
+    assert!(rr.contains("n = 4"), "e2e rust emitted n: {rr}");
+    assert_eq!(last_scalar_i128(&rr), Some(0), "e2e emitted value");
+    if let Some(pr) = python_out(&emitted_cbor, 100000) {
+        assert!(pr.contains("outcome: SUCCESS"), "e2e python emitted: {pr}");
+        assert!(pr.contains("Work(E) = 36 U"), "e2e python emitted work: {pr}");
+        assert_eq!(last_scalar_i128(&pr), Some(0), "e2e python emitted value");
+        assert_eq!(key_lines(&rr), key_lines(&pr), "e2e emitted envelope parity");
+    }
+
+    let _ = std::fs::remove_dir_all(&d);
 }
