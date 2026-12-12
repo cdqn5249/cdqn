@@ -2,8 +2,8 @@
 layout: default
 title: CDQN Documentation Portal
 description: Root documentation portal and provisional architectural thesis for the CDQN project and SIMEMP constraints.
-version: 1.14.4
-updated: 2026-12-11
+version: 1.14.5
+updated: 2026-12-13
 author: Christophe Duy Quang Nguyen
 license: Scaling Source License (SSL) 1.0
 license_file: LICENSE.md
@@ -84,8 +84,8 @@ Copyright (c) 2026 Christophe Duy Quang Nguyen. All rights reserved.
 | Field | Specification |
 |---|---|
 | **Portal Title** | CDQN Documentation Portal |
-| **Version** | 1.14.4 |
-| **Last Updated** | 2026-12-11 (Bao Loc, Vietnam) |
+| **Version** | 1.14.5 |
+| **Last Updated** | 2026-12-13 (Bao Loc, Vietnam) |
 | **Author** | Christophe Duy Quang Nguyen |
 | **License** | [Scaling Source License (SSL) 1.0](https://github.com/cdqn5249/cdqn/blob/main/LICENSE.md) |
 | **Status** | Canonical Architectural Portal — Milestone 2 [LAUNCHING] (QnIR [PENDING]; QnLang [PENDING]) |
@@ -142,6 +142,16 @@ Copyright (c) 2026 Christophe Duy Quang Nguyen. All rights reserved.
 | Change | Sections | Provenance | Status |
 |---|---|---|---|
 | 1. §2 implementation evidence refreshed to the verified Alpha-complete baseline (`src/qnir` 84/84, `src/qnir-py` 84/84 corpus with digests unchanged, `src/qnlangc` 157/157 incl. nested `Q(loop)`/`Q(fold)` and linear `OP_CALL` container arguments/returns; Stage-1 bounded `0..99`, signed literals, and single-digit `+`) with `[PENDING]` retained | §2 progress paragraph; front matter + Document Metadata bumped to v1.14.4 / 2026-12-11 | T144–T152 seals | CANDIDATE |
+
+---
+
+## Revision Record (v1.14.5)
+
+**Source:** the T158–T170 verified candidate-code baseline at `b175d52` (Stage-2 modular seed `pipeline.qnl`/`dynemit.qnl` with multi-statement dynamic CBOR emission and `OP_MUL`, exact `{0, 1}` comparison folding, per-site `B_hat` parity, and lossless QnIR store-encoding memoization; specification sync in `docs/qnlang.md` draft.12). **Decision:** a purely additive update per **Axiom 13** — all prior records, the milestone diagram, and all math content are preserved verbatim; the only in-place correction is the §2 implementation-evidence refresh enumerated below, recorded here. This portal is rendered by `docs/_layouts/default.html`, whose MathJax 3 pipeline processes dollar-delimited inline math and double-dollar display math; bare currency amounts remain written without a dollar sign so the pipeline cannot misparse them. `terms_used` unchanged: distinct `term.html` include ids == `terms_used` entries (**53 == 53**), zero new glossary slugs, QnIR and QnLang remain **[PENDING]**.
+
+| Change | Sections | Provenance | Status |
+|---|---|---|---|
+| 1. §2 implementation evidence refreshed to the verified current state (`src/qnir` 84/84 + `src/qnir-py` 84/84 with digests unchanged and lossless T166 store-encoding memoization, `src/qnlangc` 181/181 incl. exact `{0, 1}` comparison folding (T160), per-site `B_hat` parity (T164), `pipeline.qnl` `OP_CALL` container stages (T158), `dynemit.qnl` multi-statement dynamic CBOR emitter (T162/T165/T168), and `OP_MUL` (T169)) with `[PENDING]` retained | §2 progress paragraph; front matter + Document Metadata bumped to v1.14.5 / 2026-12-13 | T158–T170 seals | CANDIDATE |
 
 ---
 
@@ -217,7 +227,7 @@ Development proceeds through consecutive emergence milestones toward an operatio
 
 **CD vs. Layer Note:** The `CD k` labels in the status rows above mirror the Complexity Degree stratification defined in [`docs/abstractionLayers.md`]({{ '/abstractionLayers.html' | relative_url }}) (§5): they index structural composition depth, not layer numbers. The five domain specifications (Qs, Qlog, Qphy, Qchem, Qbio) are orthogonal vertical projections across the execution core (Layers 1 to 3) whose artifacts carry open-ended CD $n$ labels (rendered as plain `CD n` inside the ASCII diagram); they are not additional layers above the Layer 3 execution ceiling.
 
-**Milestone 2 implementation progress (additive, `[PENDING]` retained; evidence refreshed v1.14.4).** Execution/language evidence has advanced without promoting either specification: QnIR v0.3 Step 6.1 (Containers, `qir-enc-3`), Step 6.2 (Calls, `qir-enc-4`), and Step 6.3a (Bootstrap Primitives — fixed-width bitwise, governed `Q_HASH`, and SCC-additive `bhat`, `qir-enc-5`; see [`docs/qnir_bootstrap.md`]({{ '/qnir_bootstrap.html' | relative_url }})) are implemented and differentially verified across the Rust artifact (`84/84` tests) and the Python reference implementation (`84/84` golden corpus; `E = 5a438424…15da`, K/C/B/F27/F6 digests unchanged). The `dcc_loop_1` / `qir-prof-loop-1` profile (trip ceiling 8; [`docs/dcc_profile.md`]({{ '/dcc_profile.html' | relative_url }})) is registered in both QnIR artifacts and wired in QnLang, and linear `Q(array)`/`Q(table)` arguments and returns cross `OP_CALL`/`OP_RET` by the `rtag = 2` move convention (`docs/qnir_calls.md` §8.2.1). Step 6.3b (`OP_SATURATE` / `SAT_*`) is retained provisionally as a Layer-3 `Q(rsi)` compile-time transform with `qir-enc-5` as the safe fallback and `P_gap = UNRESOLVED` pending multi-host calibration (`docs/boc.md` §2.3, Axiom 13). QnLang Rung-0 Milestone 2 has achieved Stage 0 completion: `src/qnlangc/` is a Rust seed with the explicit three-part `Checker` → `Exposer` → `Compiler` pipeline, 14 gates, `R12'` dual-channel diagnostics, and `qir-enc-5` lowering over `.qnl` source files (`157/157` tests; Rust/Python `--eval-cbor` parity incl. multi-block `Q(match)`/`Q(load)`/`Q(loop)`/`Q(fold)` `BR`/`JMP` lowering under `trip_ceiling > 1`, nested loops/folds, and linear container calls); `src/qnlangc-stage1/` covers bounded multi-digit literals `0..99`, signed literals `-Q(0)`/`-Q(1)`/`-Q(42)`, and bounded single-digit `Q(a)+Q(b)`. **QnIR and QnLang remain `[PENDING]`** — no promotion is claimed.
+**Milestone 2 implementation progress (additive, `[PENDING]` retained; evidence refreshed v1.14.5).** Execution/language evidence has advanced without promoting either specification: QnIR v0.3 Step 6.1 (Containers, `qir-enc-3`), Step 6.2 (Calls, `qir-enc-4`), and Step 6.3a (Bootstrap Primitives — fixed-width bitwise, governed `Q_HASH`, and SCC-additive `bhat`, `qir-enc-5`; see [`docs/qnir_bootstrap.md`]({{ '/qnir_bootstrap.html' | relative_url }})) are implemented and differentially verified across the Rust artifact (`84/84` tests) and the Python reference implementation (`84/84` golden corpus; `E = 5a438424…15da`, K/C/B/F27/F6 digests unchanged; lossless store-encoding memoization in both artifacts (T166) leaves P1, traces, and digests bit-identical). The `dcc_loop_1` / `qir-prof-loop-1` profile (trip ceiling 8; [`docs/dcc_profile.md`]({{ '/dcc_profile.html' | relative_url }})) is registered in both QnIR artifacts and wired in QnLang, and linear `Q(array)`/`Q(table)` arguments and returns cross `OP_CALL`/`OP_RET` by the `rtag = 2` move convention (`docs/qnir_calls.md` §8.2.1). Step 6.3b (`OP_SATURATE` / `SAT_*`) is retained provisionally as a Layer-3 `Q(rsi)` compile-time transform with `qir-enc-5` as the safe fallback and `P_gap = UNRESOLVED` pending multi-host calibration (`docs/boc.md` §2.3, Axiom 13). QnLang Rung-0 Milestone 2 has achieved Stage 0 completion: `src/qnlangc/` is a Rust seed with the explicit three-part `Checker` → `Exposer` → `Compiler` pipeline, 14 gates, `R12'` dual-channel diagnostics, and `qir-enc-5` lowering over `.qnl` source files (`181/181` tests; Rust/Python `--eval-cbor` parity incl. multi-block `Q(match)`/`Q(load)`/`Q(loop)`/`Q(fold)` `BR`/`JMP` lowering under `trip_ceiling > 1`, nested loops/folds, and linear container calls); `src/qnlangc-stage1/` covers bounded multi-digit literals `0..99`, signed literals `-Q(0)`/`-Q(1)`/`-Q(42)`, genuine `OP_ADD` byte-exact emission, and `OP_MUL` (`*`); the Stage-2 modular seed (`pipeline.qnl` container stages and `dynemit.qnl` multi-statement dynamic CBOR emitter, ≤3 statements) is byte-exact end to end. Comparison booleans are exact `{0, 1}` (T160) and lower `B_hat` equals QnIR `B_hat` including fold-internal calls (T164). **QnIR and QnLang remain `[PENDING]`** — no promotion is claimed.
 
 ---
 
