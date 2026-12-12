@@ -1,0 +1,337 @@
+//! T162: Stage-2 dynamic general emitter — `dynemit.qnl` replaces the
+//! hardcoded 37/54-chunk emit templates with (1) a dynamic instruction-word
+//! builder (`build_words`: framed block header + CONST/ADD/EMIT/HALT words
+//! assembled from AST binds into a variable-length word array, padded to
+//! cap(48) with the true count in slot 47) and (2) a multi-byte CBOR framer
+//! (`frame_envelope`: shortest-form heads incl. info 24/25, Text keys,
+//! big-endian word packing for the key-6 stream, empty Array(0) keys).
+//! Existing Stage-1 seed files are imported byte-identical (pins unchanged).
+
+use qnlangc::{gates, lower, modules, parser};
+use std::path::PathBuf;
+use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+const ROOT: &str = env!("CARGO_MANIFEST_DIR");
+const PIN_TYPES_CRLF: &str = "be1e5d8919845ffdd5d3ab80576edb6a33df05855a1b8c5218ec7c6253865b0e";
+const PIN_LEXER_LF: &str = "9dc8d381575769986d54eada3f0f548cebedc9e0193c71a740bbeca6aa5f6ec2";
+const PIN_PARSER_LF: &str = "d32da3274ada2791d294ac017384ef8f00c48a952f87b0d447aa4cf3d9a4ca64";
+const PIN_EMIT_LF: &str = "af1df81a784e26da22626d734b75581dc311e30855cbae7cd57ed537d571484e";
+const PIN_PIPELINE_LF: &str = "f334a21c4dfa1c7ccc8693b7b9a1546bef5fb28a122e1d693a752a1e11530d9c";
+const PIN_CBOR: &str = "67e02e4228d062926c353bbfb44af4798b42f27417cb46cfa72669770a34e766";
+
+static COUNTER: AtomicU64 = AtomicU64::new(0);
+
+fn stage1(name: &str) -> PathBuf {
+    PathBuf::from(ROOT).join("../qnlangc-stage1").join(name)
+}
+
+fn repo_path(rel: &str) -> PathBuf {
+    PathBuf::from(ROOT).join("../..").join(rel)
+}
+
+fn normalized(bytes: &[u8]) -> Vec<u8> {
+    let mut buf = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'\r' && i + 1 < bytes.len() && bytes[i + 1] == b'\n' {
+            i += 1;
+        }
+        buf.push(bytes[i]);
+        i += 1;
+    }
+    buf
+}
+
+fn lf_hex(bytes: &[u8]) -> String {
+    qnlangc::sha256::hex(&qnlangc::sha256::sha256(&normalized(bytes)))
+}
+
+fn raw_hex(bytes: &[u8]) -> String {
+    qnlangc::sha256::hex(&qnlangc::sha256::sha256(bytes))
+}
+
+fn key_lines(out: &str) -> Vec<String> {
+    out.lines()
+        .filter(|l| {
+            l.starts_with("B_hat")
+                || l.starts_with("outcome:")
+                || l.starts_with("Work(E)")
+                || l.starts_with("n = ")
+                || l.starts_with("final P1")
+        })
+        .map(|l| l.trim().to_string())
+        .collect()
+}
+
+fn trace_lines(out: &str) -> Vec<String> {
+    out.lines()
+        .filter(|l| l.starts_with("trace["))
+        .map(|l| l.trim().to_string())
+        .collect()
+}
+
+fn python_cmd() -> Option<Command> {
+    for exe in ["python", "python3"] {
+        let mut c = Command::new(exe);
+        c.arg("--version");
+        if c.output().map(|o| o.status.success()).unwrap_or(false) {
+            return Some(Command::new(exe));
+        }
+    }
+    None
+}
+
+fn qnir_cmd() -> PathBuf {
+    let rel = repo_path("src/qnir/target/release/qnir.exe");
+    if rel.exists() {
+        return rel;
+    }
+    let dbg = repo_path("src/qnir/target/debug/qnir.exe");
+    if dbg.exists() {
+        return dbg;
+    }
+    repo_path("src/qnir/target/release/qnir")
+}
+
+fn qnir_out(cbor: &PathBuf, budget: u32) -> String {
+    let o = Command::new(qnir_cmd())
+        .arg("--eval-cbor")
+        .arg(cbor)
+        .arg("--budget")
+        .arg(budget.to_string())
+        .output()
+        .expect("run qnir");
+    String::from_utf8_lossy(&o.stdout).to_string()
+}
+
+fn python_out(cbor: &PathBuf, budget: u32) -> Option<String> {
+    let script = repo_path("src/qnir-py/qnir_ref.py");
+    let (Some(mut cmd), true) = (python_cmd(), script.exists()) else {
+        return None;
+    };
+    let o = cmd
+        .arg(&script)
+        .arg("--eval-cbor")
+        .arg(cbor)
+        .arg("--budget")
+        .arg(budget.to_string())
+        .output()
+        .expect("run qnir_ref.py");
+    Some(String::from_utf8_lossy(&o.stdout).to_string())
+}
+
+/// Extract the framed envelope bytes from the driver's sequential
+/// `ARR_GET(bytes, Q(i))` reads (entry program, `prog=0`), in order.
+fn extract_prog0_gets(out: &str) -> Vec<u64> {
+    let mut vals = Vec::new();
+    for line in out.lines() {
+        if line.starts_with("trace[") && line.contains("prog=0") && line.contains("op=ARR_GET") {
+            if let Some(pos) = line.find(" out=") {
+                let v = line[pos + 5..].split_whitespace().next().unwrap_or("");
+                if let Ok(n) = v.parse::<u64>() {
+                    vals.push(n);
+                }
+            }
+        }
+    }
+    vals
+}
+
+fn last_scalar_i128(out: &str) -> Option<i128> {
+    let mut last = None;
+    for line in out.lines() {
+        if !line.starts_with("trace[") {
+            continue;
+        }
+        if let Some(pos) = line.find(" out=") {
+            let val = line[pos + 5..].split_whitespace().next().unwrap_or("");
+            if let Ok(n) = val.parse::<i128>() {
+                last = Some(n);
+            }
+        }
+    }
+    last
+}
+
+fn reference_cbor(expr: &str, expected_len: usize) -> Vec<u8> {
+    let src = format!(
+        "Q(dcc) d;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\nQ(type) T : u64;\nQ(anchor) z : Q(0) : T;\n{}->x:T; emit receipt;\n",
+        expr
+    );
+    let p = parser::parse_source(&src).unwrap();
+    let ok = lower::lower_with_target(&p, &src, "qir-enc-5");
+    assert!(
+        ok.ok,
+        "reference lowering: {:?}",
+        ok.diagnostics.iter().map(|x| &x.code).collect::<Vec<_>>()
+    );
+    let bytes = ok.cbor.as_ref().unwrap().clone();
+    assert_eq!(bytes.len(), expected_len, "reference envelope length");
+    bytes
+}
+
+fn stage1_pin(name: &str) -> String {
+    lf_hex(&std::fs::read(stage1(name)).unwrap())
+}
+
+/// Copy the Stage-1 seed into a unique temp dir. The module loader hashes
+/// raw file bytes: `types.qnl` stays CRLF (pinned over CRLF bytes), the
+/// rest are LF-normalized (pinned over LF digests; runbook §5).
+fn setup(tag: &str) -> PathBuf {
+    let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+    let d = std::env::temp_dir().join(format!(
+        "qnlangc-stage2-dynemit-{}-{}-{}",
+        std::process::id(),
+        tag,
+        n
+    ));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    for f in ["types.qnl", "cbor.qnl"] {
+        std::fs::copy(stage1(f), d.join(f)).unwrap();
+    }
+    for f in ["lexer.qnl", "parser.qnl", "emit.qnl", "pipeline.qnl", "dynemit.qnl"] {
+        let data = normalized(&std::fs::read(stage1(f)).unwrap());
+        std::fs::write(d.join(f), data).unwrap();
+    }
+    d
+}
+
+/// Synthetic parser-format binds (`nodes[1]`, `nodes[2]`), exactly as
+/// `pipeline::parse_all` emits them (measured from Stage-1 driver traces,
+/// T158): the dynemit stages' input contract is the bind array, and the
+/// lex/parse stages themselves are covered by `stage2_pipeline_seed`.
+/// Feeding binds directly keeps executed-step counts (and therefore the
+/// quadratic per-step store-hash cost in both QnIR artifacts) within the
+/// calibrated test caps.
+fn driver_src(binds: (u64, u64), word_len: usize) -> String {
+    let mut s = String::new();
+    s.push_str("Q(dcc) d;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\n");
+    s.push_str(&format!(
+        "Q(use) dynemit : \"dynemit.qnl\" @ sha-256:{};\n",
+        stage1_pin("dynemit.qnl")
+    ));
+    s.push_str("Q(type) TT : u64;\nQ(anchor) zz : Q(0) : TT;\n");
+    s.push_str("Q(arr_new)<u64, cap(16)> -> arr : Q(array)<u64, cap(16)>;\n");
+    let mut prev = "arr".to_string();
+    for (i, c) in [0u64, binds.0, binds.1].iter().enumerate() {
+        s.push_str(&format!(
+            "Q(store)({prev}, Q({c})) -> b{i} : Q(array)<u64, cap(16)>;\n"
+        ));
+        prev = format!("b{i}");
+    }
+    s.push_str(&format!(
+        "dynemit::build_words({prev}) -> words : Q(array)<u64, cap(48)>;\n"
+    ));
+    s.push_str("dynemit::frame_envelope(words) -> outb : Q(array)<u64, cap(64)>;\n");
+    for i in 0..word_len {
+        s.push_str(&format!("Q(arr_get)(outb, Q({i})) -> g{i} : u64;\n"));
+        s.push_str(&format!("g{i} + Q(0) -> t{i} : u64;\n"));
+    }
+    s.push_str("Q(drop)(outb);\n");
+    s.push_str("emit receipt;\n");
+    s
+}
+
+fn run_case(
+    tag: &str,
+    binds: (u64, u64),
+    expr: &str,
+    len: usize,
+    word_len: usize,
+    work: u64,
+    n_insn: u64,
+    expect: i128,
+) {
+    assert!(qnir_cmd().exists(), "qnir binary required");
+    let d = setup(tag);
+    let text = driver_src(binds, word_len);
+    let driver = d.join("driver.qnl");
+    std::fs::write(&driver, &text).unwrap();
+    let p = modules::load_program(&driver).unwrap();
+
+    assert!(gates::check(&p, &text).is_empty(), "driver gates ({tag})");
+    let ok5 = lower::lower_with_target(&p, &text, "qir-enc-5");
+    assert!(
+        ok5.ok,
+        "qir-enc-5 ({tag}): {:?}",
+        ok5.diagnostics.iter().map(|x| &x.code).collect::<Vec<_>>()
+    );
+    // Measured B_hat = 13308 (lit) / 13668 (add), DP == executed; 20000 is
+    // the smallest round bound above the measured maximum.
+    assert!(ok5.b_hat.unwrap() <= 20000, "B_hat budget ({tag})");
+
+    let cbor = d.join("driver.cbor");
+    std::fs::write(&cbor, ok5.cbor.as_ref().unwrap()).unwrap();
+
+    let rust = qnir_out(&cbor, 4000000);
+    assert!(rust.contains("outcome: SUCCESS"), "rust ({tag}): {rust}");
+    assert_eq!(key_lines(&rust).len(), 5, "rust summary lines ({tag})");
+
+    if let Some(py) = python_out(&cbor, 4000000) {
+        assert!(py.contains("outcome: SUCCESS"), "python ({tag}): {py}");
+        assert_eq!(key_lines(&rust), key_lines(&py), "Rust/Python summary parity ({tag})");
+        assert_eq!(trace_lines(&rust), trace_lines(&py), "Rust/Python trace parity ({tag})");
+    }
+
+    let reference = reference_cbor(expr, len);
+    let vals = extract_prog0_gets(&rust);
+    assert_eq!(vals.len(), word_len, "extracted word count ({tag})");
+    let mut emitted: Vec<u8> = Vec::new();
+    for &v in &vals {
+        emitted.extend_from_slice(&v.to_be_bytes());
+    }
+    emitted.truncate(len);
+    assert_eq!(emitted, reference, "dynemit bytes equal qnlangc reference ({tag})");
+
+    let emitted_cbor = d.join("emitted.cbor");
+    std::fs::write(&emitted_cbor, &emitted).unwrap();
+    let rr = qnir_out(&emitted_cbor, 100000);
+    assert!(rr.contains("outcome: SUCCESS"), "rust emitted ({tag}): {rr}");
+    assert!(rr.contains(&format!("Work(E) = {work} U")), "rust emitted work ({tag}): {rr}");
+    assert!(rr.contains(&format!("n = {n_insn}")), "rust emitted n ({tag}): {rr}");
+    assert_eq!(last_scalar_i128(&rr), Some(expect), "emitted value ({tag})");
+    if let Some(pr) = python_out(&emitted_cbor, 100000) {
+        assert!(pr.contains("outcome: SUCCESS"), "python emitted ({tag}): {pr}");
+        assert!(pr.contains(&format!("Work(E) = {work} U")), "python emitted work ({tag}): {pr}");
+        assert_eq!(last_scalar_i128(&pr), Some(expect), "python emitted value ({tag})");
+        assert_eq!(key_lines(&rr), key_lines(&pr), "emitted envelope parity ({tag})");
+    }
+
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn dynemit_is_pure_library_and_existing_pins_untouched() {
+    let d = setup("lib");
+    let lib_path = d.join("dynemit.qnl");
+    let src = std::fs::read_to_string(&lib_path).unwrap();
+    let p = modules::load_program(&lib_path).unwrap();
+    assert!(gates::check(&p, &src).is_empty(), "dynemit library gates");
+    assert!(!src.contains("emit receipt"), "pure Library: zero top-level emit");
+    assert_eq!(lf_hex(&std::fs::read(stage1("lexer.qnl")).unwrap()), PIN_LEXER_LF);
+    assert_eq!(lf_hex(&std::fs::read(stage1("parser.qnl")).unwrap()), PIN_PARSER_LF);
+    assert_eq!(lf_hex(&std::fs::read(stage1("emit.qnl")).unwrap()), PIN_EMIT_LF);
+    assert_eq!(lf_hex(&std::fs::read(stage1("pipeline.qnl")).unwrap()), PIN_PIPELINE_LF);
+    assert_eq!(raw_hex(&std::fs::read(stage1("cbor.qnl")).unwrap()), PIN_CBOR);
+    let types_raw = std::fs::read(stage1("types.qnl")).unwrap();
+    assert!(
+        raw_hex(&types_raw) == PIN_TYPES_CRLF || lf_hex(&types_raw) == PIN_TYPES_CRLF,
+        "types.qnl content changed"
+    );
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn dynemit_lit_zero_byte_exact() {
+    // nodes[1] = (48<<16)|120 (bind for `0` at `;`, tg='x'), nodes[2] =
+    // second-statement bind (measured, T158 trace).
+    run_case("lit0", (3145848, 23134306), "Q(0)", 283, 36, 36, 4, 0);
+}
+
+#[test]
+fn dynemit_add34_byte_exact() {
+    // nodes[1]/[2] measured from the stage1_emit_add34 driver trace (T158).
+    run_case("add34", (3342336, 3407992), "Q(3)+Q(4)", 428, 54, 44, 6, 7);
+}
