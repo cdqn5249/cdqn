@@ -7,8 +7,8 @@ use std::process::Command;
 
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 const PIN_TYPES: &str = "be1e5d8919845ffdd5d3ab80576edb6a33df05855a1b8c5218ec7c6253865b0e";
-const PIN_LEXER: &str = "9dc8d381575769986d54eada3f0f548cebedc9e0193c71a740bbeca6aa5f6ec2";
-const PIN_PARSER: &str = "d32da3274ada2791d294ac017384ef8f00c48a952f87b0d447aa4cf3d9a4ca64";
+const PIN_LEXER: &str = "b768079d5be004d8f77269d37b5d51eeee76b43597b037c3fd2ff3a454fe9cc3";
+const PIN_PARSER: &str = "bfc13d1acf441263b4ebcaf66e41069165e05988bfd890a066cdc6b9000a8ba3";
 
 fn stage1(name: &str) -> PathBuf {
     PathBuf::from(ROOT).join("../qnlangc-stage1").join(name)
@@ -139,13 +139,20 @@ fn plus_guards_emit_no_bind_on_signed_or_double_plus() {
 
     let minus: u64 = 2 << 32;
     let plus: u64 = 14 << 32;
+    let mul: u64 = 15 << 32;
     let arrow: u64 = 3 << 32;
     let semi: u64 = 4 << 32;
     let ident_x: u64 = 120;
     let dig = |c: u64| (1u64 << 32) | c;
-    let cases: [(&str, Vec<u64>); 2] = [
+    // T169: the same guards generalize to `*` (signed first operand,
+    // double operator, and mixed `3+4*5` — the second operator finds
+    // plusd already set, so gplus/top is 0 and the transition invalidates).
+    let cases: [(&str, Vec<u64>); 5] = [
         ("signed_first", vec![minus, dig(51), plus, dig(52), arrow, ident_x, semi]),
         ("double_plus", vec![dig(51), plus, dig(52), plus, dig(53), arrow, ident_x, semi]),
+        ("signed_first_mul", vec![minus, dig(51), mul, dig(52), arrow, ident_x, semi]),
+        ("double_mul", vec![dig(51), mul, dig(52), mul, dig(53), arrow, ident_x, semi]),
+        ("mixed_plus_mul", vec![dig(51), plus, dig(52), mul, dig(53), arrow, ident_x, semi]),
     ];
     for (label, toks) in cases {
         let src = plus_guard_driver(&toks);
@@ -161,6 +168,75 @@ fn plus_guards_emit_no_bind_on_signed_or_double_plus() {
         let o = Command::new(&qnir).arg("--eval-cbor").arg(&cbor).arg("--budget").arg("100000").output().expect("run qnir");
         let rust = String::from_utf8_lossy(&o.stdout).to_string();
         assert!(rust.contains("outcome: SUCCESS"), "{label} must emit no bind: {rust}");
+        let script = repo_path("src/qnir-py/qnir_ref.py");
+        if let Some(mut cmd) = python_cmd() {
+            let po = cmd.arg(&script).arg("--eval-cbor").arg(&cbor).arg("--budget").arg("100000").output().expect("run qnir_ref.py");
+            let py = String::from_utf8_lossy(&po.stdout).to_string();
+            assert!(py.contains("outcome: SUCCESS"), "{label} python: {py}");
+            assert_eq!(key_lines(&rust), key_lines(&py), "{label} parity");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+// T169: op-kind bits ride bind_a (the bind emitted at the operator token,
+// tg==0): `+` sets bit 9 (512), `*` sets bit 10 (1024), the other bit 0.
+// bind_b (at `;`) and literal binds keep bits 9-10 = 0. The diff-index
+// trap on a len-1 array makes any wrong bit fail the run.
+fn op_kind_driver(tokens: &[u64], shift: u64, expect: u64) -> String {
+    let mut stores = String::from("Q(arr_new)<u64, cap(16)> -> ts : Q(array)<u64, cap(16)>;\nQ(store)(ts, Q(0)) -> t0 : Q(array)<u64, cap(16)>;\n");
+    let mut prev = "t0".to_string();
+    for (i, tok) in tokens.iter().enumerate() {
+        let next = format!("t{}", i + 1);
+        stores.push_str(&format!("Q(store)({}, Q({})) -> {} : Q(array)<u64, cap(16)>;\n", prev, tok, next));
+        prev = next;
+    }
+    let last = format!("t{}", tokens.len() + 1);
+    stores.push_str(&format!("Q(store)({}, Q(0)) -> {} : Q(array)<u64, cap(16)>;\n", prev, last));
+    let hi = tokens.len() + 2;
+    format!(
+        "Q(dcc) d;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\nQ(use) parser : \"parser.qnl\" @ sha-256:{PIN_PARSER};\nQ(type) TT : u64;\nQ(anchor) zz : Q(0) : TT;\n{stores}Q(fold) {last} over [Q(1)..<Q({hi})] init(Q(arr_set)(Q(arr_new)<u64, cap(16)>, Q(0), Q(0))) as (pacc, j) {{\n  Q(arr_get)(pacc, Q(0)) -> pst : u64;\n  Q(arr_get)(pacc, Q(arr_len)(pacc) - Q(1)) -> plast : u64;\n  Q(arr_get)({last}, j) -> ptok : u64;\n  parser::parse_step(pst, ptok) -> pret : u64;\n  Q(bshl)(Q(bshr)(pret, Q(32)), Q(32)) -> nst : u64;\n  Q(band)(pret, Q(4294967295)) -> pout : u64;\n  (pout != Q(0)) -> pzero : u64;\n  pzero * pzero -> pnz : u64;\n  Q(1) - pnz -> pskip : u64;\n  Q(arr_len)(pacc) -> plen : u64;\n  plen * pnz -> pap : u64;\n  (plen - Q(1)) * pskip -> prp : u64;\n  pap + prp -> pidx : u64;\n  pout * pnz -> pkept : u64;\n  plast * pskip -> pheld : u64;\n  pkept + pheld -> pval : u64;\n  Q(arr_set)(pacc, pidx, pval) -> pnext1 : Q(array)<u64, cap(16)>;\n  Q(arr_set)(pnext1, Q(0), nst) -> pnext : Q(array)<u64, cap(16)>;\n  Q(drop)(pnext);\n  -> pnext\n}} -> nodes : Q(array)<u64, cap(16)>;\nQ(arr_get)(nodes, Q(1)) -> v1 : u64;\nQ(bshr)(v1, Q({shift})) -> vb : u64;\nQ(band)(vb, Q(1)) -> bitv : u64;\nQ({expect}) -> want : u64;\n(bitv != want) -> diff : u64;\ndiff * Q(1000000) -> bigidx : u64;\nQ(arr_get)({last}, bigidx) -> rv : u64;\nQ(drop)({last});\nQ(drop)(nodes);\nemit receipt;\n"
+    )
+}
+
+#[test]
+fn op_kind_bits_on_bind_a() {
+    let d = std::env::temp_dir().join(format!("qnlangc-stage1-parser-{}-opkind", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    std::fs::copy(stage1("parser.qnl"), d.join("parser.qnl")).unwrap();
+    std::fs::copy(stage1("types.qnl"), d.join("types.qnl")).unwrap();
+    let qnir = qnir_cmd();
+    assert!(qnir.exists(), "qnir binary required for op-kind assertions");
+
+    let plus: u64 = 14 << 32;
+    let mul: u64 = 15 << 32;
+    let arrow: u64 = 3 << 32;
+    let semi: u64 = 4 << 32;
+    let ident_x: u64 = 120;
+    let dig = |c: u64| (1u64 << 32) | c;
+    let plus_toks = vec![dig(51), plus, dig(52), arrow, ident_x, semi];
+    let mul_toks = vec![dig(51), mul, dig(52), arrow, ident_x, semi];
+    let cases: [(&str, Vec<u64>, u64, u64); 4] = [
+        ("plus_bit9", plus_toks.clone(), 9, 1),
+        ("plus_bit10", plus_toks, 10, 0),
+        ("mul_bit10", mul_toks.clone(), 10, 1),
+        ("mul_bit9", mul_toks, 9, 0),
+    ];
+    for (label, toks, shift, expect) in cases {
+        let src = op_kind_driver(&toks, shift, expect);
+        let root = d.join(format!("{label}.qnl"));
+        std::fs::write(&root, &src).unwrap();
+        let prog = modules::load_program(&root).unwrap();
+        let ds = gates::check(&prog, &src);
+        assert!(ds.is_empty(), "{label} gates: {:?}", ds.iter().map(|x| x.channel_a()).collect::<Vec<_>>());
+        let r = lower::lower_with_target(&prog, &src, "qir-enc-5");
+        assert!(r.ok, "{label} lowering: {:?}", r.diagnostics.iter().map(|x| &x.code).collect::<Vec<_>>());
+        let cbor = d.join(format!("{label}.cbor"));
+        std::fs::write(&cbor, r.cbor.as_ref().unwrap()).unwrap();
+        let o = Command::new(&qnir).arg("--eval-cbor").arg(&cbor).arg("--budget").arg("100000").output().expect("run qnir");
+        let rust = String::from_utf8_lossy(&o.stdout).to_string();
+        assert!(rust.contains("outcome: SUCCESS"), "{label} must hold bit {shift}={expect}: {rust}");
         let script = repo_path("src/qnir-py/qnir_ref.py");
         if let Some(mut cmd) = python_cmd() {
             let po = cmd.arg(&script).arg("--eval-cbor").arg(&cbor).arg("--budget").arg("100000").output().expect("run qnir_ref.py");
@@ -194,7 +270,7 @@ fn array_lexer_parser_driver_succeeds_in_rust_and_python() {
     assert!(gates::check(&p, &fixture).is_empty(), "driver gates");
     let ok5 = lower::lower_with_target(&p, &fixture, "qir-enc-5");
     assert!(ok5.ok, "qir-enc-5: {:?}", ok5.diagnostics.iter().map(|x| &x.code).collect::<Vec<_>>());
-    assert_eq!(ok5.b_hat, Some(20272));
+    assert_eq!(ok5.b_hat, Some(20944));
     let bad4 = lower::lower_with_target(&p, &fixture, "qir-enc-4");
     assert!(!bad4.ok, "bitwise rows require qir-enc-5");
     assert!(bad4.diagnostics.iter().any(|x| x.code == "E_TARGET_MISMATCH"));
@@ -212,8 +288,8 @@ fn array_lexer_parser_driver_succeeds_in_rust_and_python() {
             .expect("run qnir");
         let out = String::from_utf8_lossy(&o.stdout).to_string();
         assert!(out.contains("outcome: SUCCESS"), "rust: {out}");
-        assert!(out.contains("B_hat = 20272"), "rust: {out}");
-        assert!(out.contains("final P1 = bd8d02506054d397949b26225523eded1931595ce42db615221ac8b4abad632b"), "rust: {out}");
+        assert!(out.contains("B_hat = 20944"), "rust: {out}");
+        assert!(out.contains("final P1 = 7fe0a24ac2d72687f68bd6a72407be31c2aad91837940a133ad232846f3682cb"), "rust: {out}");
         Some(out)
     } else {
         eprintln!("SKIP rust parity: {} not built", qnir.display());

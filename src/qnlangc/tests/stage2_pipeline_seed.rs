@@ -16,8 +16,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 const PIN_TYPES_CRLF: &str = "be1e5d8919845ffdd5d3ab80576edb6a33df05855a1b8c5218ec7c6253865b0e";
-const PIN_LEXER_LF: &str = "9dc8d381575769986d54eada3f0f548cebedc9e0193c71a740bbeca6aa5f6ec2";
-const PIN_PARSER_LF: &str = "d32da3274ada2791d294ac017384ef8f00c48a952f87b0d447aa4cf3d9a4ca64";
+const PIN_LEXER_LF: &str = "b768079d5be004d8f77269d37b5d51eeee76b43597b037c3fd2ff3a454fe9cc3";
+const PIN_PARSER_LF: &str = "bfc13d1acf441263b4ebcaf66e41069165e05988bfd890a066cdc6b9000a8ba3";
 const PIN_EMIT_LF: &str = "af1df81a784e26da22626d734b75581dc311e30855cbae7cd57ed537d571484e";
 const PIN_CBOR: &str = "67e02e4228d062926c353bbfb44af4798b42f27417cb46cfa72669770a34e766";
 

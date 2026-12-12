@@ -2,7 +2,7 @@ Q(dcc) d;
 Q(kappa) dyadic;
 Q(domain) Qm;
 Q(mode) L0;
-Q(use) lexer : "lexer.qnl" @ sha-256:9dc8d381575769986d54eada3f0f548cebedc9e0193c71a740bbeca6aa5f6ec2;
+Q(use) lexer : "lexer.qnl" @ sha-256:b768079d5be004d8f77269d37b5d51eeee76b43597b037c3fd2ff3a454fe9cc3;
 Q(arr_new)<u8, cap(10)> -> arr : Q(array)<u8, cap(10)>;
 Q(store)(arr, Q(0)) -> b0 : Q(array)<u8, cap(10)>;
 Q(store)(b0, Q(97)) -> b1 : Q(array)<u8, cap(10)>;

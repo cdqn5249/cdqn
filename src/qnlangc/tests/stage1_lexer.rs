@@ -62,7 +62,7 @@ fn key_lines(out: &str) -> Vec<String> {
 }
 
 const PINNED_TYPES: &str = "be1e5d8919845ffdd5d3ab80576edb6a33df05855a1b8c5218ec7c6253865b0e";
-const PINNED_LEXER: &str = "9dc8d381575769986d54eada3f0f548cebedc9e0193c71a740bbeca6aa5f6ec2";
+const PINNED_LEXER: &str = "b768079d5be004d8f77269d37b5d51eeee76b43597b037c3fd2ff3a454fe9cc3";
 
 const SCALAR_DRIVER: &str = "Q(dcc) d;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\nQ(use) lexer : \"lexer.qnl\" @ sha-256:{PIN};\nQ(97) + (Q(32) * Q(256)) -> q0 : u64;\nQ(45) + (Q(62) * Q(256)) -> q1 : u64;\nQ(33) + (Q(91) * Q(256)) -> q2 : u64;\nQ(57) + (Q(59) * Q(256)) -> q3 : u64;\nlexer::lex2(q0) -> k1 : u64;\nlexer::lex2(q1) -> k2 : u64;\nlexer::lex2(q2) -> k3 : u64;\nlexer::lex2(q3) -> k4 : u64;\nk1 + k2 -> s1 : u64;\ns1 + k3 -> s2 : u64;\ns2 + k4 -> total : u64;\nemit receipt;\n";
 
@@ -95,7 +95,7 @@ fn scalar_token_classification_succeeds_in_rust_and_python() {
     let p = modules::load_program(&d.join("driver.qnl")).unwrap();
     let r = lower::lower_with_target(&p, &src, "qir-enc-5");
     assert!(r.ok, "lowering: {:?}", r.diagnostics.iter().map(|x| &x.code).collect::<Vec<_>>());
-    assert_eq!(r.b_hat, Some(2780));
+    assert_eq!(r.b_hat, Some(2908));
     let cbor_path = d.join("driver.cbor");
     std::fs::write(&cbor_path, r.cbor.as_ref().unwrap()).unwrap();
 
@@ -149,7 +149,7 @@ fn array_lexer_driver_succeeds_in_rust_and_python() {
     assert!(gates::check(&p, &fixture).is_empty(), "caller gate diagnostics");
     let ok5 = lower::lower_with_target(&p, &fixture, "qir-enc-5");
     assert!(ok5.ok, "qir-enc-5: {:?}", ok5.diagnostics.iter().map(|x| &x.code).collect::<Vec<_>>());
-    assert_eq!(ok5.b_hat, Some(7488));
+    assert_eq!(ok5.b_hat, Some(7776));
     let bad4 = lower::lower_with_target(&p, &fixture, "qir-enc-4");
     assert!(!bad4.ok, "bitwise rows must not be admitted without qir-enc-5");
     assert!(bad4.diagnostics.iter().any(|x| x.code == "E_TARGET_MISMATCH"));
@@ -167,8 +167,8 @@ fn array_lexer_driver_succeeds_in_rust_and_python() {
             .expect("run qnir");
         let out = String::from_utf8_lossy(&o.stdout).to_string();
         assert!(out.contains("outcome: SUCCESS"), "rust: {out}");
-        assert!(out.contains("B_hat = 7488"), "rust: {out}");
-        assert!(out.contains("final P1 = b1f6872ec2cd6e00f341aa108ae753510c4bb93203503655fe72cab29e7780d2"), "rust: {out}");
+        assert!(out.contains("B_hat = 7776"), "rust: {out}");
+        assert!(out.contains("final P1 = 95b033bc8d657bb111d1e14f7f0878e3745c4a944b2a730d40cf9fe11b17294d"), "rust: {out}");
         Some(out)
     } else {
         eprintln!("SKIP rust parity: {} not built", qnir.display());
@@ -202,7 +202,7 @@ const NUM: u64 = 1u64 << 32;
 /// past the len-1 array and traps with EXPRESSION_TOO_COMPLEX.
 #[test]
 fn lex2_returns_exact_packed_tokens_for_all_classes() {
-    let cases: [(&str, u64, u64, u64); 26] = [
+    let cases: [(&str, u64, u64, u64); 27] = [
         ("space", 32, 32, 0),
         ("newline", 10, 32, 0),
         ("tab", 9, 32, 0),
@@ -229,6 +229,7 @@ fn lex2_returns_exact_packed_tokens_for_all_classes() {
         ("dash_alone", 45, 32, 2 << 32),
         ("gt_alone", 62, 32, 0),
         ("plus", 43, 52, 14 << 32),
+        ("star", 42, 52, 15 << 32),
     ];
 
     let d = temp_dir("values");

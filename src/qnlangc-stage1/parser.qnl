@@ -28,6 +28,8 @@ Q(pattern) parse_step(st : u64, tok : u64) -> u64 ![may_emit(receipt)] {
   Q(band)(Q(bshr)(Q(32), tk), Q(1)) -> iscolon : u64;
   Q(band)(Q(bshr)(Q(4), tk), Q(1)) -> isminus : u64;
   Q(band)(Q(bshr)(Q(16384), tk), Q(1)) -> isplus : u64;
+  Q(band)(Q(bshr)(Q(32768), tk), Q(1)) -> ismul : u64;
+  isplus + ismul -> isop : u64;
 
   Q(band)(Q(bshr)(Q(1), ph), Q(1)) -> p0 : u64;
   Q(band)(Q(bshr)(Q(2), ph), Q(1)) -> p1 : u64;
@@ -62,10 +64,10 @@ Q(pattern) parse_step(st : u64, tok : u64) -> u64 ![may_emit(receipt)] {
   gplus0 * nss -> gplus1 : u64;
   gplus1 * ale9 -> gplus2 : u64;
   gplus2 * npd -> gplus : u64;
-  isplus * gplus -> tplusr : u64;
+  isop * gplus -> tplusr : u64;
   dig2pos * npd -> dig2cond : u64;
   dig2raw * plusd -> dig2late : u64;
-  isplus * (Q(1) - tplusr) -> badplus : u64;
+  isop * (Q(1) - tplusr) -> badplus : u64;
   Q(1) - isnum -> nisnum : u64;
   plusp * nisnum -> pendbad0 : u64;
   pendbad0 * nz -> pendbad : u64;
@@ -122,7 +124,9 @@ Q(pattern) parse_step(st : u64, tok : u64) -> u64 ![may_emit(receipt)] {
   ssign * Q(256) -> bindsign : u64;
   ewsh + tg -> bind0 : u64;
   bind0 + bindsign -> bind : u64;
-  plusd * Q(512) -> bindplus : u64;
+  isplus * Q(512) -> bk9 : u64;
+  ismul * Q(1024) -> bk10 : u64;
+  bk9 + bk10 -> bindplus : u64;
   bind + bindplus -> bind2 : u64;
   t3s + t5s -> emitflag : u64;
   emitflag + tplusr -> emitflag2 : u64;

@@ -7,8 +7,8 @@ use std::process::Command;
 
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 const PIN_TYPES: &str = "be1e5d8919845ffdd5d3ab80576edb6a33df05855a1b8c5218ec7c6253865b0e";
-const PIN_LEXER: &str = "9dc8d381575769986d54eada3f0f548cebedc9e0193c71a740bbeca6aa5f6ec2";
-const PIN_PARSER: &str = "d32da3274ada2791d294ac017384ef8f00c48a952f87b0d447aa4cf3d9a4ca64";
+const PIN_LEXER: &str = "b768079d5be004d8f77269d37b5d51eeee76b43597b037c3fd2ff3a454fe9cc3";
+const PIN_PARSER: &str = "bfc13d1acf441263b4ebcaf66e41069165e05988bfd890a066cdc6b9000a8ba3";
 const PIN_EMIT: &str = "af1df81a784e26da22626d734b75581dc311e30855cbae7cd57ed537d571484e";
 const PIN_CBOR: &str = "67e02e4228d062926c353bbfb44af4798b42f27417cb46cfa72669770a34e766";
 
@@ -337,7 +337,9 @@ fn run_variant(v: &Variant) {
     // (54-slot template + rank-swap selection); literal drivers measure
     // <= 26372. Cap raised 27000 -> 31000 to the smallest honest bound
     // above the measured maximum (T145 had raised 25000 -> 27000).
-    assert!(ok5.b_hat.unwrap() <= 31000, "B_hat budget");
+    // T169: parser generic-op generalization (ismul/isop) adds ~800 to ADD
+    // drivers (measured 31592); cap raised 31000 -> 32000.
+    assert!(ok5.b_hat.unwrap() <= 32000, "B_hat budget");
 
     let cbor = d.join("driver.cbor");
     std::fs::write(&cbor, ok5.cbor.as_ref().unwrap()).unwrap();
@@ -399,7 +401,9 @@ fn run_add_variant(fixture: &str, add_expr: &str, add_len: usize, expect: u64) {
     // (54-slot template + rank-swap selection); literal drivers measure
     // <= 26372. Cap raised 27000 -> 31000 to the smallest honest bound
     // above the measured maximum (T145 had raised 25000 -> 27000).
-    assert!(ok5.b_hat.unwrap() <= 31000, "B_hat budget");
+    // T169: parser generic-op generalization (ismul/isop) adds ~800 to ADD
+    // drivers (measured 31592); cap raised 31000 -> 32000.
+    assert!(ok5.b_hat.unwrap() <= 32000, "B_hat budget");
 
     let cbor = d.join("driver.cbor");
     std::fs::write(&cbor, ok5.cbor.as_ref().unwrap()).unwrap();

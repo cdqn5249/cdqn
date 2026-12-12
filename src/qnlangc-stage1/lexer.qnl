@@ -39,6 +39,9 @@ Q(pattern) lex2(q : u64) -> u64 ![may_emit(receipt)] {
   Q(bshr)(Q(8796093022208), lp) -> splus : u64;
   Q(band)(splus, Q(1)) -> plusb : u64;
   h0 * plusb -> plus : u64;
+  Q(bshr)(Q(4398046511104), lp) -> sstar : u64;
+  Q(band)(sstar, Q(1)) -> starb : u64;
+  h0 * starb -> star : u64;
   Q(bshr)(Q(4611686018427387904), lc) -> sgt : u64;
   Q(band)(sgt, Q(1)) -> gtb : u64;
   hc0 * gtb -> gt : u64;
@@ -106,7 +109,9 @@ Q(pattern) lex2(q : u64) -> u64 ![may_emit(receipt)] {
   t20 + t21 -> t22 : u64;
   plus * Q(14) -> t23 : u64;
   t22 + t23 -> t24 : u64;
-  t24 + isdig -> tag : u64;
+  star * Q(15) -> t25 : u64;
+  t24 + t25 -> t26 : u64;
+  t26 + isdig -> tag : u64;
 
   isdig + islet -> pc : u64;
   pc * p -> payload : u64;

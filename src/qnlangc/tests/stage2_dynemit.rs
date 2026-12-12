@@ -14,10 +14,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 const PIN_TYPES_CRLF: &str = "be1e5d8919845ffdd5d3ab80576edb6a33df05855a1b8c5218ec7c6253865b0e";
-const PIN_LEXER_LF: &str = "9dc8d381575769986d54eada3f0f548cebedc9e0193c71a740bbeca6aa5f6ec2";
-const PIN_PARSER_LF: &str = "d32da3274ada2791d294ac017384ef8f00c48a952f87b0d447aa4cf3d9a4ca64";
+const PIN_LEXER_LF: &str = "b768079d5be004d8f77269d37b5d51eeee76b43597b037c3fd2ff3a454fe9cc3";
+const PIN_PARSER_LF: &str = "bfc13d1acf441263b4ebcaf66e41069165e05988bfd890a066cdc6b9000a8ba3";
 const PIN_EMIT_LF: &str = "af1df81a784e26da22626d734b75581dc311e30855cbae7cd57ed537d571484e";
-const PIN_PIPELINE_LF: &str = "f334a21c4dfa1c7ccc8693b7b9a1546bef5fb28a122e1d693a752a1e11530d9c";
+const PIN_PIPELINE_LF: &str = "38a735c1c1f9fdc244878b3ba91a6d2f4189cddeb73f79a11ec98bc4d1183b75";
 const PIN_CBOR: &str = "67e02e4228d062926c353bbfb44af4798b42f27417cb46cfa72669770a34e766";
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -408,6 +408,33 @@ fn dynemit_mixed_byte_exact() {
         48,
         7,
         4,
+    );
+}
+
+// T169: OP_MUL pair — bind_a carries is_mul at bit 10 (1024) with tg=0;
+// reference encodes opcode 7 where ADD uses 5, otherwise identical shape.
+#[test]
+fn dynemit_mul34_byte_exact() {
+    run_case("mul34", &[3343360, 3407992], "Q(3)*Q(4)", 428, 54, 44, 6, 12);
+}
+
+#[test]
+fn dynemit_mul00_byte_exact() {
+    run_case("mul00", &[3146752, 3145848], "Q(0)*Q(0)", 412, 52, 44, 6, 0);
+}
+
+// T169: mixed literal + MUL statements (3 binds, pad-64 frame).
+#[test]
+fn dynemit_mixed_mul_byte_exact() {
+    run_case(
+        "mixedmul",
+        &[3474465, 3343360, 3407970],
+        "Q(5)->a:T; Q(3)*Q(4)->b:T;",
+        500,
+        63,
+        48,
+        7,
+        12,
     );
 }
 
