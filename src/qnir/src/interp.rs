@@ -30,7 +30,7 @@ use crate::insn::{decode_envelope, op_name, token_type_name, Intent};
 use crate::sha256::sha256;
 use crate::value::{dec_value, enc_value, normalize_zoom, skip_value, w, words_of, Value, WordReader};
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 // ------------------------------------------ artifact-wave parameters (P5–P8)
 // Declared by the corpus preamble; §2.6's own receipt vocabulary for the
@@ -1126,6 +1126,16 @@ struct Machine<'a> {
     fatal_selected: Option<[u64; 5]>,
     /// §7.2 governed container values, keyed by (static id, instance id).
     containers: HashMap<(u64, u64), containers::Container>,
+    /// T166: memoized immutable per-(sid, iid) store entry encodings
+    /// `(is_container, entry CBOR bytes)` for `config_p2`'s store segment.
+    /// Entries are pure functions of immutable minted values (containers
+    /// are clone-on-write, never mutated in place; moves re-key via the
+    /// is-container flag check), so cached bytes are bit-identical to
+    /// recomputation and P1 is unchanged.
+    store_enc: BTreeMap<(u64, u64), (bool, Vec<u8>)>,
+    /// T166: memoized pool row encodings keyed by the full token field
+    /// tuple (state/tier transitions miss and recompute once).
+    pool_enc: HashMap<(u64, u64, u64, u64, u64, u64, u64), Vec<u8>>,
     /// qir-enc-4 key-9 callee block streams (§8.2).
     callee_blocks: Vec<Vec<ExecBlock>>,
     callee_sids: Vec<Vec<Vec<Option<u64>>>>,
@@ -1402,6 +1412,8 @@ impl<'a> Machine<'a> {
             pending_miss: None,
             fatal_selected: None,
             containers: HashMap::new(),
+            store_enc: BTreeMap::new(),
+            pool_enc: HashMap::new(),
             callee_blocks,
             callee_sids,
             callee_live,
@@ -1421,40 +1433,67 @@ impl<'a> Machine<'a> {
     /// The canonical configuration encoding (P2: §2.2's ten components in
     /// the table's order; a value inside CBOR rides as the byte string of
     /// its §2.6 word encoding).
-    fn config_p2(&self, pc: (u64, u64)) -> Vec<u8> {
-        let mut store_ids: Vec<(u64, u64)> = self.store.keys().copied().collect();
-        store_ids.sort();
-        let store_c: Vec<Cbor> = store_ids
-            .iter()
-            .map(|&(sid, iid)| {
-                Cbor::Array(vec![
-                    Cbor::UInt(sid),
-                    Cbor::UInt(iid),
-                    Cbor::Bytes(
-                        self.containers
-                            .get(&(sid, iid))
-                            .map(|c| c.canonical_bytes())
-                            .unwrap_or_else(|| enc_value(&self.store[&(sid, iid)])),
-                    ),
-                ])
-            })
-            .collect();
-        let mut pool_sorted: Vec<&Token> = self.pool.iter().collect();
-        pool_sorted.sort_by_key(|t| full_id(t));
-        let pool_c: Vec<Cbor> = pool_sorted
-            .iter()
-            .map(|t| {
-                Cbor::Array(vec![
-                    Cbor::UInt(t.birth),
-                    Cbor::UInt(t.block),
-                    Cbor::UInt(t.index),
-                    Cbor::UInt(t.serial),
-                    Cbor::UInt(t.ttype),
-                    Cbor::UInt(t.tier),
-                    Cbor::UInt(t.state),
-                ])
-            })
-            .collect();
+    fn config_p2(&mut self, pc: (u64, u64)) -> Vec<u8> {
+        // T166: store/pool segments assembled from memoized per-entry
+        // encodings (immutable minted values; container moves re-key and
+        // are caught by the is-container flag). Byte-identical to encoding
+        // the rebuilt nested Cbor lists: an array segment is its head plus
+        // the concatenation of its encoded entries.
+        let mut store_seg = Vec::new();
+        let mut pool_seg = Vec::new();
+        {
+            let Machine {
+                store_enc,
+                pool_enc,
+                containers,
+                store,
+                pool,
+                ..
+            } = self;
+            let mut store_ids: Vec<(u64, u64)> = store.keys().copied().collect();
+            store_ids.sort();
+            store_seg.extend_from_slice(&cbor::head(4, store_ids.len() as u64));
+            for &(sid, iid) in &store_ids {
+                let key = (sid, iid);
+                let is_cont = containers.contains_key(&key);
+                let needs = match store_enc.get(&key) {
+                    Some((c, _)) => *c != is_cont,
+                    None => true,
+                };
+                if needs {
+                    let vb = if is_cont {
+                        containers[&key].canonical_bytes()
+                    } else {
+                        enc_value(&store[&key])
+                    };
+                    let ent = cbor::encode(&Cbor::Array(vec![
+                        Cbor::UInt(sid),
+                        Cbor::UInt(iid),
+                        Cbor::Bytes(vb),
+                    ]));
+                    store_enc.insert(key, (is_cont, ent));
+                }
+                store_seg.extend_from_slice(&store_enc[&key].1);
+            }
+            let mut pool_sorted: Vec<&Token> = pool.iter().collect();
+            pool_sorted.sort_by_key(|t| full_id(t));
+            pool_seg.extend_from_slice(&cbor::head(4, pool_sorted.len() as u64));
+            for t in pool_sorted {
+                let fld = (t.birth, t.block, t.index, t.serial, t.ttype, t.tier, t.state);
+                let row = pool_enc.entry(fld).or_insert_with(|| {
+                    cbor::encode(&Cbor::Array(vec![
+                        Cbor::UInt(t.birth),
+                        Cbor::UInt(t.block),
+                        Cbor::UInt(t.index),
+                        Cbor::UInt(t.serial),
+                        Cbor::UInt(t.ttype),
+                        Cbor::UInt(t.tier),
+                        Cbor::UInt(t.state),
+                    ]))
+                });
+                pool_seg.extend_from_slice(row);
+            }
+        }
         // T115: component 2 carries the current block instance's bound
         // arguments as `[static id, instance id]` pairs in declared order.
         // Empty (every frozen vector) reproduces the committed bytes exactly.
@@ -1464,41 +1503,47 @@ impl<'a> Machine<'a> {
                 .map(|(s, i)| Cbor::Array(vec![Cbor::UInt(*s), Cbor::UInt(*i)]))
                 .collect(),
         );
-        let comps = Cbor::Array(vec![
-            Cbor::Array(vec![Cbor::UInt(pc.0), Cbor::UInt(pc.1)]),
-            if self.frames.is_empty() {
-                active // depth 0: canonical active_args
-            } else {
-                Cbor::Array(vec![
-                    active,                              // active_args
-                    Cbor::Bytes(self.stack_root.clone()), // parent_stack_root
-                ])
-            },
-            Cbor::Array(store_c),
-            Cbor::Array(pool_c),
+        let env_c = if self.frames.is_empty() {
+            active // depth 0: canonical active_args
+        } else {
             Cbor::Array(vec![
-                Cbor::UInt(self.acc.charged),
-                Cbor::UInt(self.acc.reserved),
-                Cbor::UInt(self.acc.refunded),
-            ]),
-            Cbor::UInt(self.clock),
-            Cbor::UInt(self.step),
-            Cbor::Array(vec![Cbor::UInt(self.halt.0), Cbor::UInt(self.halt.1)]),
-            Cbor::Array(self.receipts.clone()),
-            Cbor::Array(
-                self.versions
-                    .iter()
-                    .map(|v| Cbor::Text(v.clone()))
-                    .collect(),
-            ),
-        ]);
-        cbor::encode(&comps)
+                active,                              // active_args
+                Cbor::Bytes(self.stack_root.clone()), // parent_stack_root
+            ])
+        };
+        let mut out = cbor::head(4, 10);
+        out.extend_from_slice(&cbor::encode(&Cbor::Array(vec![
+            Cbor::UInt(pc.0),
+            Cbor::UInt(pc.1),
+        ])));
+        out.extend_from_slice(&cbor::encode(&env_c));
+        out.extend_from_slice(&store_seg);
+        out.extend_from_slice(&pool_seg);
+        out.extend_from_slice(&cbor::encode(&Cbor::Array(vec![
+            Cbor::UInt(self.acc.charged),
+            Cbor::UInt(self.acc.reserved),
+            Cbor::UInt(self.acc.refunded),
+        ])));
+        out.extend_from_slice(&cbor::encode(&Cbor::UInt(self.clock)));
+        out.extend_from_slice(&cbor::encode(&Cbor::UInt(self.step)));
+        out.extend_from_slice(&cbor::encode(&Cbor::Array(vec![
+            Cbor::UInt(self.halt.0),
+            Cbor::UInt(self.halt.1),
+        ])));
+        out.extend_from_slice(&cbor::encode(&Cbor::Array(self.receipts.clone())));
+        out.extend_from_slice(&cbor::encode(&Cbor::Array(
+            self.versions
+                .iter()
+                .map(|v| Cbor::Text(v.clone()))
+                .collect(),
+        )));
+        out
     }
 
     /// The P1 state root (draft.32, F-G0-1): the SHA-256 (exact 32 bytes)
     /// of the canonical configuration encoding P2 — the P2 pre-image is
     /// retained in-memory per F15 and never substituted for the digest.
-    fn state_root(&self, pc: (u64, u64)) -> Vec<u8> {
+    fn state_root(&mut self, pc: (u64, u64)) -> Vec<u8> {
         sha256(&self.config_p2(pc)).to_vec()
     }
 
@@ -3812,7 +3857,7 @@ mod draft32_tests {
             callees: Vec::new(),
         };
         let profile = bhat::golden_profile();
-        let m = Machine::new(
+        let mut m = Machine::new(
             &[],
             &intent,
             Vec::new(),

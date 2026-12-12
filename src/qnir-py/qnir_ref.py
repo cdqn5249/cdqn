@@ -24,6 +24,7 @@ Usage:
     python3 qnir_ref.py <path to docs/qnir_goldens.md>
 """
 
+import bisect
 import hashlib
 import json
 import os
@@ -1310,6 +1311,17 @@ class Machine:
         self.step_receipt_ids = []  # the ordinals the current transition emitted
         self.store = {}             # (static id, instance id) -> value
         self.containers = {}        # (static id, instance id) -> Container
+        # T166: lossless memoization of the immutable store/pool encodings
+        # that config_root re-derives every step. Entries are pure
+        # functions of immutable (sid, iid) instances (containers are
+        # clone-on-write and never mutated in place; moves re-key the same
+        # object and invalidate via the is-container flag check below), so
+        # cached bytes are bit-identical to recomputation. P1 unchanged.
+        self._store_entry_cache = {}   # (sid, iid) -> (is_container, entry CBOR bytes)
+        self._store_keys_sorted = []   # sorted (sid, iid) keys, insorted at mint
+        self._pool_row_cache = {}      # token field tuple -> row CBOR bytes
+        self._pool_tid_keys = [tid(t) for t in sorted(self.pool, key=tid)]
+        self._pool_tokens_sorted = sorted(self.pool, key=tid)
         self.callees = []           # [(blocks, sids, interior_bh)]
         self.callee_arg_sids = []
         self.callee_live = []       # T127: peak simultaneously live ids per callee
@@ -1399,38 +1411,69 @@ class Machine:
         self.back_edges = sorted({(s, d) for (s, d) in edges if d in dom[s]})
 
     # ------------------------------------------------ configuration + records
-    def config_root(self, pc):
-        """The P1 state root (draft.32, F-G0-1): the SHA-256 (exact 32
-        bytes) of the canonical configuration encoding P2 — the P2
-        pre-image is retained in-memory per F15 and never substituted for
-        the digest."""
-        store_c = [[s, i, self.containers[(s, i)].canonical_bytes()
-                    if (s, i) in self.containers else enc_value(v)]
-                   for (s, i), v in sorted(self.store.items(), key=lambda kv: kv[0])]
-        pool_c = [[t["birth"], t["block"], t["index"], t["serial"], t["type"],
-                   t["tier"], t["state"]]
-                  for t in sorted(self.pool, key=tid)]
-        return hashlib.sha256(self.config_p2_bytes(pc, store_c, pool_c)).digest()
+    def _store_segment(self):
+        # T166: CBOR array of [sid, iid, value-bytes] entries in sorted
+        # (sid, iid) order, assembled from memoized per-entry encodings.
+        # Byte-identical to encoding the rebuilt nested lists: immutable
+        # entries are encoded once; container moves are caught by the
+        # is-container flag (a popped key recomputes as enc_value).
+        parts = []
+        cache = self._store_entry_cache
+        containers = self.containers
+        for key in self._store_keys_sorted:
+            is_cont = key in containers
+            ent = cache.get(key)
+            if ent is None or ent[0] != is_cont:
+                s, i = key
+                vb = containers[key].canonical_bytes() if is_cont else enc_value(self.store[key])
+                ent = (is_cont, cbor_encode([s, i, vb]))
+                cache[key] = ent
+            parts.append(ent[1])
+        return _cbor_head(4, len(parts)) + b"".join(parts)
 
-    def p2_now(self, pc):
-        store_c = [[s, i, self.containers[(s, i)].canonical_bytes()
-                    if (s, i) in self.containers else enc_value(v)]
-                   for (s, i), v in sorted(self.store.items(), key=lambda kv: kv[0])]
-        pool_c = [[t["birth"], t["block"], t["index"], t["serial"], t["type"],
-                   t["tier"], t["state"]] for t in sorted(self.pool, key=tid)]
-        return self.config_p2_bytes(pc, store_c, pool_c)
+    def _pool_segment(self):
+        # T166: CBOR array of token rows sorted by tid, rows memoized by
+        # their full field tuple (state/tier transitions recompute once).
+        parts = []
+        cache = self._pool_row_cache
+        for t in self._pool_tokens_sorted:
+            fld = (t["birth"], t["block"], t["index"], t["serial"],
+                   t["type"], t["tier"], t["state"])
+            row = cache.get(fld)
+            if row is None:
+                row = cbor_encode(list(fld))
+                cache[fld] = row
+            parts.append(row)
+        return _cbor_head(4, len(parts)) + b"".join(parts)
 
-    def config_p2_bytes(self, pc, store_c, pool_c):
+    def _config_p2_now(self, pc):
         # T115: component 2 carries the current block instance's bound
         # arguments as [static id, instance id] pairs; empty reproduces the
         # committed bytes exactly.
         active = [[s, i] for (s, i) in self.active_args]
         env_c = active if not self.frames else [active, self.stack_root]
-        comps = [list(pc), env_c, store_c, pool_c,
-                 [self.acc["charged"], self.acc["reserved"], self.acc["refunded"]],
-                 self.clock, self.step, [self.halt[0], self.halt[1]],
-                 list(self.receipts), list(self.versions)]
-        return cbor_encode(comps)
+        return (_cbor_head(4, 10)
+                + cbor_encode(list(pc))
+                + cbor_encode(env_c)
+                + self._store_segment()
+                + self._pool_segment()
+                + cbor_encode([self.acc["charged"], self.acc["reserved"],
+                               self.acc["refunded"]])
+                + cbor_encode(self.clock)
+                + cbor_encode(self.step)
+                + cbor_encode([self.halt[0], self.halt[1]])
+                + cbor_encode(list(self.receipts))
+                + cbor_encode(list(self.versions)))
+
+    def config_root(self, pc):
+        """The P1 state root (draft.32, F-G0-1): the SHA-256 (exact 32
+        bytes) of the canonical configuration encoding P2 — the P2
+        pre-image is retained in-memory per F15 and never substituted for
+        the digest."""
+        return hashlib.sha256(self._config_p2_now(pc)).digest()
+
+    def p2_now(self, pc):
+        return self._config_p2_now(pc)
 
     def emit(self, pc, decoded, charged, refunded, events, io_ids, pre, post):
         """One transition record: the fourteen fields of §2.6's F5 list, in
@@ -1450,7 +1493,10 @@ class Machine:
         return self.acc["reserved"] - self.acc["charged"] - self.acc["refunded"]
 
     def mint(self, sid, value):
-        self.store[(sid, self.next_iid)] = value
+        key = (sid, self.next_iid)
+        if key not in self.store:
+            bisect.insort(self._store_keys_sorted, key)
+        self.store[key] = value
         self.current[sid] = self.next_iid
         self.next_iid += 1
 
@@ -1506,6 +1552,10 @@ class Machine:
                "state": ST_OUT}
         self.next_serial += 1
         self.pool.append(tok)
+        _k = tid(tok)
+        _i = bisect.bisect_left(self._pool_tid_keys, _k)
+        self._pool_tid_keys.insert(_i, _k)
+        self._pool_tokens_sorted.insert(_i, tok)
         return tok
 
     # ------------------------------------------------------------- the run
@@ -1639,6 +1689,9 @@ class Machine:
                 from_sid, iid = transfer[1]
                 if (from_sid, iid) in self.containers:
                     self.containers[(f["ret_sid"], iid)] = self.containers.pop((from_sid, iid))
+                    self._store_entry_cache.pop((from_sid, iid), None)
+                if (f["ret_sid"], iid) not in self.store:
+                    bisect.insort(self._store_keys_sorted, (f["ret_sid"], iid))
                 self.store[(f["ret_sid"], iid)] = 0
                 self.current[f["ret_sid"]] = iid
                 prog = f.get("ret_prog", 0)
@@ -1760,6 +1813,8 @@ class Machine:
         iid = self.next_iid
         self.next_iid += 1
         self.containers[(sid, iid)] = c
+        if (sid, iid) not in self.store:
+            bisect.insort(self._store_keys_sorted, (sid, iid))
         self.store[(sid, iid)] = 0   # opaque integer handle at this instance
         self.current[sid] = iid
 
@@ -1975,6 +2030,9 @@ class Machine:
         for csid, iid, callee_sid in moves:
             if (csid, iid) in self.containers:
                 self.containers[(callee_sid, iid)] = self.containers.pop((csid, iid))
+                self._store_entry_cache.pop((csid, iid), None)
+            if (callee_sid, iid) not in self.store:
+                bisect.insort(self._store_keys_sorted, (callee_sid, iid))
             self.store[(callee_sid, iid)] = 0
             self.current[callee_sid] = iid
         ret_bound = ins["rets"][0][2] if ins["rets"] and ins["rets"][0][0] == "scalar" else 0

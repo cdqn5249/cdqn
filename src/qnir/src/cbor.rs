@@ -30,7 +30,7 @@ impl fmt::Display for CborError {
     }
 }
 
-fn head(major: u8, n: u64) -> Vec<u8> {
+pub(crate) fn head(major: u8, n: u64) -> Vec<u8> {
     let m = major << 5;
     if n < 24 {
         vec![m | n as u8]
