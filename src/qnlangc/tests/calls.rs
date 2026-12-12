@@ -162,3 +162,149 @@ fn qir_enc4_rejects_bootstrap_calls_and_targets_stay_explicit() {
     assert!(r.ok, "pure calls are admitted under qir-enc-4: {:?}", r.diagnostics.iter().map(|d| &d.code).collect::<Vec<_>>());
     assert_eq!(r.b_hat, Some(92));
 }
+
+// T164: a callee calling a helper inside an unrolled Q(fold) emits one
+// OP_CALL site per iteration (4 here). lower.rs must count the helper's
+// folded interior per emitted site (mirroring QnIR callee_calls over
+// decoded blocks), not once per AST node: exact lower B_hat == QnIR B_hat
+// under both targets, with Rust==Python parity and exact result 154
+// (bump(v) = v+36 over [1,2,3,4] -> 37+38+39+40).
+const FOLD_CALL: &str = "Q(pattern) bump(x : u64) -> u64 ![may_emit(receipt)] {\n  x + Q(1) -> r1 : u64;\n  r1 + Q(2) -> r2 : u64;\n  r2 + Q(3) -> r3 : u64;\n  r3 + Q(4) -> r4 : u64;\n  r4 + Q(5) -> r5 : u64;\n  r5 + Q(6) -> r6 : u64;\n  r6 + Q(7) -> r7 : u64;\n  r7 + Q(8) -> r8 : u64;\n  -> r8\n}\nQ(pattern) wrap4(a : Q(array)<u64,cap(4)>) -> u64 ![may_emit(receipt)] {\n  Q(fold) a over [Q(0)..<Q(4)] init(Q(0)) as (acc, i) {\n    Q(arr_get)(a, i) -> v : u64;\n    bump(v) -> h : u64;\n    acc + h -> s : u64;\n    -> s\n  } -> total : u64;\n  Q(drop)(a);\n  -> total\n}\nQ(arr_new)<u64, cap(4)> -> arr : Q(array)<u64, cap(4)>;\nQ(store)(arr, Q(1)) -> a1 : Q(array)<u64, cap(4)>;\nQ(store)(a1, Q(2)) -> a2 : Q(array)<u64, cap(4)>;\nQ(store)(a2, Q(3)) -> a3 : Q(array)<u64, cap(4)>;\nQ(store)(a3, Q(4)) -> a4 : Q(array)<u64, cap(4)>;\nwrap4(a4) -> out : u64;\nout + Q(0) -> total : u64;\nemit receipt;\n";
+
+fn parse_bhat(out: &str) -> u64 {
+    for l in out.lines() {
+        if let Some(rest) = l.trim().strip_prefix("B_hat = ") {
+            if let Ok(v) = rest.trim().parse() {
+                return v;
+            }
+        }
+    }
+    panic!("no B_hat in {out}");
+}
+
+fn last_scalar(out: &str) -> Option<i128> {
+    let mut last = None;
+    for line in out.lines() {
+        if !line.starts_with("trace[") {
+            continue;
+        }
+        if let Some(pos) = line.find(" out=") {
+            let val = line[pos + 5..].split_whitespace().next().unwrap_or("");
+            if let Ok(n) = val.parse::<i128>() {
+                last = Some(n);
+            }
+        }
+    }
+    last
+}
+
+fn fold_call_dir(label: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "qnlangc-t164-{}-{}-{}",
+        label,
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn fold_internal_calls_count_per_site_in_b_hat() {
+    let qnir = qnir_cmd();
+    assert!(qnir.exists(), "qnir binary required");
+    let script = repo_path("src/qnir-py/qnir_ref.py");
+    for target in ["qir-enc-5", "qir-enc-4"] {
+        let src = format!("{}{}", HEAD, FOLD_CALL);
+        let p = parser::parse_source(&src).unwrap();
+        assert!(
+            gates::check(&p, &src).is_empty(),
+            "{target} gates: {:?}",
+            gates::check(&p, &src).iter().map(|d| &d.code).collect::<Vec<_>>()
+        );
+        let r = lower::lower_with_target(&p, &src, target);
+        assert!(
+            r.ok,
+            "{target} lowering: {:?}",
+            r.diagnostics.iter().map(|d| &d.code).collect::<Vec<_>>()
+        );
+        let dp_bhat = r.b_hat.expect("b_hat");
+
+        let dir = fold_call_dir(target);
+        let cbor = dir.join("p.cbor");
+        std::fs::write(&cbor, r.cbor.as_ref().unwrap()).unwrap();
+        let run = |cmd: &mut Command| {
+            let o = cmd
+                .arg("--eval-cbor")
+                .arg(&cbor)
+                .arg("--budget")
+                .arg("100000")
+                .output()
+                .expect("eval");
+            String::from_utf8_lossy(&o.stdout).to_string()
+        };
+        let rust = run(&mut Command::new(&qnir));
+        assert!(rust.contains("outcome: SUCCESS"), "{target} rust: {rust}");
+        assert_eq!(parse_bhat(&rust), dp_bhat, "{target} lower DP B_hat != QnIR B_hat");
+        assert_eq!(last_scalar(&rust), Some(154), "{target} rust result");
+
+        if python_cmd().is_some() && script.exists() {
+            let py = run(&mut Command::new("python").arg(&script));
+            assert!(py.contains("outcome: SUCCESS"), "{target} python: {py}");
+            assert_eq!(key_lines(&rust), key_lines(&py), "{target} Rust/Python parity");
+            assert_eq!(last_scalar(&py), Some(154), "{target} python result");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[test]
+fn tight_budget_rejects_fold_internal_calls_at_true_b_hat() {
+    // Measure the true (per-site) B_hat of the unbounded program, then
+    // declare a budget 120 U below it: below the true wrap4 budget charge
+    // (rejected now) but above the old AST-once count (which accepted).
+    let src = format!("{}{}", HEAD, FOLD_CALL);
+    let p = parser::parse_source(&src).unwrap();
+    let r = lower::lower_with_target(&p, &src, "qir-enc-5");
+    assert!(r.ok, "unbounded lowering: {:?}", r.diagnostics.iter().map(|d| &d.code).collect::<Vec<_>>());
+    let true_total = r.b_hat.expect("b_hat");
+    let budget = true_total - 120;
+    let budgeted = FOLD_CALL.replace(
+        "wrap4(a : Q(array)<u64,cap(4)>) -> u64 ![may_emit(receipt)]",
+        &format!("wrap4(a : Q(array)<u64,cap(4)>) -> u64 ![budget({budget} U), may_emit(receipt)]"),
+    );
+    assert_ne!(budgeted, FOLD_CALL, "budget annotation must be substituted");
+    let bsrc = format!("{}{}", HEAD, budgeted);
+    let bp = parser::parse_source(&bsrc).unwrap();
+    let br = lower::lower_with_target(&bp, &bsrc, "qir-enc-5");
+    assert!(
+        br.diagnostics.iter().any(|d| d.code == "E_SMAX_OR_BUDGET"),
+        "tight budget must reject at true B_hat: {:?}",
+        br.diagnostics.iter().map(|d| &d.code).collect::<Vec<_>>()
+    );
+    assert!(!br.ok, "budget-exceeded lowering must not succeed");
+    assert!(br.cbor.is_none(), "no envelope may be produced");
+
+    // CLI parity: the binary refuses and writes no envelope file.
+    let dir = fold_call_dir("budget");
+    let file = dir.join("p.qnl");
+    std::fs::write(&file, &bsrc).unwrap();
+    let cbor = dir.join("p.cbor");
+    let exe = PathBuf::from(env!("CARGO_BIN_EXE_qnlangc"));
+    let out = Command::new(&exe)
+        .arg("--emit-qir")
+        .arg(&file)
+        .arg("--target")
+        .arg("qir-enc-5")
+        .arg("-o")
+        .arg(&cbor)
+        .output()
+        .unwrap();
+    assert!(!out.status.success(), "CLI must reject over-budget program");
+    assert!(!cbor.exists(), "no envelope may be written");
+    let _ = std::fs::remove_dir_all(&dir);
+}

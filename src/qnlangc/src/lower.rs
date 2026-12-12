@@ -326,6 +326,10 @@ struct Emitter<'a> {
     store_idx: HashMap<String, u64>,
     next_store_idx: u64,
     call_targets: Vec<u64>,
+    /// T164: per-emitted-site OP_CALL cids recorded during the current
+    /// callee's emission (mirrors QnIR `callee_calls` over decoded blocks);
+    /// taken into `direct[]` after each callee interior is emitted.
+    cur_direct: Vec<u64>,
     /// Declared byte bound of each emitted instruction (only tag 37 is non-zero).
     hash_bnds: Vec<u64>,
     /// True only for the explicitly selected `qir-enc-5` target.
@@ -1050,6 +1054,8 @@ impl<'a> Emitter<'a> {
                             }
                             if !self.in_callee {
                                 self.call_targets.push(cid);
+                            } else {
+                                self.cur_direct.push(cid);
                             }
                             return Some(self.emit(OP_CALL, &ops));
                         }
@@ -2251,7 +2257,6 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
     let mut callee_ids = HashMap::new();
     let callables: Vec<&TopDecl> = p.tops.iter().filter(|t| matches!(t.kind,
         TopKind::Pattern { .. } | TopKind::Workflow { .. } | TopKind::Falsify { .. })).collect();
-    let call_names: Vec<String> = callables.iter().filter_map(|t| callee_name(t)).collect();
     let ordered: Vec<&TopDecl> = topo_order_callables(p, &callables);
     let cycle = ordered.len() != callables.len();
     let ordered: Vec<&TopDecl> = if cycle { callables.clone() } else { ordered };
@@ -2262,7 +2267,7 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
     let mut em = Emitter {
         p, norm: &norm, erased: erased.clone(), words: Vec::new(), op_tags: Vec::new(),
         opcodes: 0, refs: HashMap::new(), types: HashMap::new(), next_id: n_callees, callee_ids, store_idx: HashMap::new(),
-        next_store_idx: 0, call_targets: Vec::new(), hash_bnds: Vec::new(), bootstrap,
+        next_store_idx: 0, call_targets: Vec::new(), cur_direct: Vec::new(), hash_bnds: Vec::new(), bootstrap,
         trip_ceiling: dcc_prof.trip_ceiling,
         in_callee: false, segments: Vec::new(), diags: Vec::new(),
         blocks: vec![BlockOut::default()], cur: 0, pending_targets: Vec::new(),
@@ -2301,7 +2306,6 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
     let mut callee_block_counts: Vec<usize> = Vec::new();
     let mut callee_interiors: Vec<u64> = Vec::new();
     let mut direct: Vec<Vec<usize>> = Vec::new();
-    let call_names: Vec<String> = ordered.iter().filter_map(|t| callee_name(t)).collect();
     for t in &ordered {
         let t: &TopDecl = *t;
         let (name, params, ret_ty, body) = match &t.kind {
@@ -2376,10 +2380,12 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
             callee_interiors.push(interior);
             callee_block_counts.push(em.blocks.len());
             let callee_stream = em.block_stream();
-            // T37c: direct OP_CALL targets inside this callee (by ordered callee_id).
-            let mut called_ptops: Vec<usize> = Vec::new();
-            if let Some(b) = callee_body(t) { collect_calls(p, b, &call_names, &mut called_ptops); }
-            direct.push(called_ptops);
+            // T164: direct OP_CALL targets inside this callee, counted per
+            // emitted site (unrolled fold/loop bodies emit one OP_CALL per
+            // iteration), mirroring QnIR `callee_calls` over decoded blocks.
+            // The previous AST walk (`collect_calls`) counted each syntactic
+            // call once, undercounting `B_hat` for fold-internal calls.
+            direct.push(std::mem::take(&mut em.cur_direct).into_iter().map(|c| c as usize).collect());
             em.blocks = entry_blocks;
             em.cur = entry_cur;
             em.pending_targets = entry_pending;
