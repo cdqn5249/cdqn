@@ -136,6 +136,9 @@ pub struct Insn {
     pub refs: Vec<u64>,
     pub targets: Vec<u64>,
     pub addr: Option<u64>,
+    /// T180: callee id for `OP_CALL` (tag 30), decoded for in-DP interior
+    /// folding in `bhat.rs`; `None` for every other tag.
+    pub callee: Option<u64>,
 }
 
 #[derive(Clone, Debug)]
@@ -227,6 +230,7 @@ pub fn dec_insn_gated(r: &mut WordReader, allow_ext: bool) -> Result<Insn, Strin
     let mut refs = Vec::new();
     let mut targets = Vec::new();
     let mut addr = None;
+    let mut callee = None;
     match tag {
         OP_CONST => {
             dec_value(r)?; // imm
@@ -353,7 +357,7 @@ pub fn dec_insn_gated(r: &mut WordReader, allow_ext: bool) -> Result<Insn, Strin
         OP_CALL if allow_ext => {
             // qir-enc-4: 30, cnt(callee_id), cnt(argc), argc×ref,
             // cnt(retc), retc×bnd, ext  (§8.3).
-            r.next("instruction")?; // callee_id
+            callee = Some(r.next("instruction")?); // callee_id (T180)
             let argc = r.take_count("call argument count")?;
             for _ in 0..argc { refs.push(r.next("instruction")?); }
             let retc = r.take_count("call return count")?;
@@ -385,6 +389,7 @@ pub fn dec_insn_gated(r: &mut WordReader, allow_ext: bool) -> Result<Insn, Strin
         refs,
         targets,
         addr,
+        callee,
     })
 }
 

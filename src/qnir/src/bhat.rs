@@ -216,13 +216,26 @@ pub fn charge_ins(profile: &Profile, ins: &crate::insn::Insn) -> u64 {
     }
 }
 
+/// T180: `charge_ins` plus the in-DP folded callee interior for `OP_CALL`
+/// sites — `fold[cid]` is the extra charge priced per traversal of the
+/// site (the callee's folded interior minus the gateway, computed
+/// bottom-up by the caller). Non-call instructions price unchanged.
+fn charge_ins_f(profile: &Profile, ins: &crate::insn::Insn, fold: &[u64]) -> u64 {
+    let base = charge_ins(profile, ins);
+    if ins.tag == crate::insn::OP_CALL {
+        base + ins.callee.and_then(|c| fold.get(c as usize)).copied().unwrap_or(0)
+    } else {
+        base
+    }
+}
+
 /// Walk a block's instructions: the sum of charges up to the terminator,
 /// and the terminator's descriptor (§3.4's unrolling model).
-fn block_charge_and_flow(blocks: &[Block], profile: &Profile, bid: usize) -> (u64, Term) {
+fn block_charge_and_flow(blocks: &[Block], profile: &Profile, bid: usize, fold: &[u64]) -> (u64, Term) {
     let b = &blocks[bid];
     let mut total = 0u64;
     for (k, ins) in b.insns.iter().enumerate() {
-        total += charge_ins(profile, ins);
+        total += charge_ins_f(profile, ins, fold);
         match ins.tag {
             OP_BR => {
                 return (
@@ -259,6 +272,7 @@ struct Ctx<'a> {
     profile: &'a Profile,
     be_index: HashMap<(usize, usize), usize>,
     memo: HashMap<(usize, Vec<u32>), Option<u64>>,
+    fold: &'a [u64],
 }
 
 /// An edge traversal either exceeds the declared trip ceiling (Refused —
@@ -287,10 +301,10 @@ fn step_edge(ctx: &Ctx, src: usize, tgt: usize, rem: &[u32]) -> Edge {
 /// T179: charge of a block's terminator (latch) instruction — the first
 /// `BR`/`JMP`/`HALT`/`CLOAD`/`OP_RET` — so a pruned-edge maximal prefix can
 /// exclude exactly the latch charge (§3.4 draft.8.3.3).
-fn terminator_charge(blocks: &[Block], profile: &Profile, bid: usize) -> u64 {
+fn terminator_charge(blocks: &[Block], profile: &Profile, bid: usize, fold: &[u64]) -> u64 {
     for ins in &blocks[bid].insns {
         match ins.tag {
-            OP_BR | OP_JMP | OP_HALT | OP_CLOAD | 31 => return charge_ins(profile, ins),
+            OP_BR | OP_JMP | OP_HALT | OP_CLOAD | 31 => return charge_ins_f(profile, ins, fold),
             _ => {}
         }
     }
@@ -319,8 +333,8 @@ fn val(ctx: &mut Ctx, bid: usize, rem: &[u32]) -> Option<u64> {
     // re-entered while its own value is still undecided lies on a closed loop,
     // and a closed loop is not a ceiling-bounded path.
     ctx.memo.insert(key.clone(), None);
-    let (total, term) = block_charge_and_flow(ctx.blocks, ctx.profile, bid);
-    let latch = terminator_charge(ctx.blocks, ctx.profile, bid);
+    let (total, term) = block_charge_and_flow(ctx.blocks, ctx.profile, bid, ctx.fold);
+    let latch = terminator_charge(ctx.blocks, ctx.profile, bid, ctx.fold);
     let v = match term {
         Term::Halt => Some(total),
         Term::Jmp { target } => match step_edge(ctx, bid, target, rem) {
@@ -363,14 +377,14 @@ fn in_block_continue(ctx: &mut Ctx, bid: usize, from_idx: usize, rem: &[u32]) ->
     let mut total = 0u64;
     for k in from_idx..b.insns.len() {
         let ins = &b.insns[k];
-        total += charge_ins(ctx.profile, ins);
+        total += charge_ins_f(ctx.profile, ins, ctx.fold);
         match ins.tag {
             OP_HALT => return Some(total),
             OP_JMP => {
                 let tgt = ins.targets[0] as usize;
                 return match step_edge(ctx, bid, tgt, rem) {
                     // T179 maximal prefix: ends before the latch charge.
-                    Edge::Refused => Some(total - charge_ins(ctx.profile, ins)),
+                    Edge::Refused => Some(total - charge_ins_f(ctx.profile, ins, ctx.fold)),
                     Edge::Go(nr) => val(ctx, tgt, &nr).map(|v| total + v),
                 };
             }
@@ -378,11 +392,11 @@ fn in_block_continue(ctx: &mut Ctx, bid: usize, from_idx: usize, rem: &[u32]) ->
                 let t = ins.targets[0] as usize;
                 let f = ins.targets[1] as usize;
                 let a = match step_edge(ctx, bid, t, rem) {
-                    Edge::Refused => Some(total - charge_ins(ctx.profile, ins)),
+                    Edge::Refused => Some(total - charge_ins_f(ctx.profile, ins, ctx.fold)),
                     Edge::Go(nr) => val(ctx, t, &nr).map(|v| total + v),
                 };
                 let b2 = match step_edge(ctx, bid, f, rem) {
-                    Edge::Refused => Some(total - charge_ins(ctx.profile, ins)),
+                    Edge::Refused => Some(total - charge_ins_f(ctx.profile, ins, ctx.fold)),
                     Edge::Go(nr) => val(ctx, f, &nr).map(|v| total + v),
                 };
                 return join(a, b2);
@@ -409,7 +423,15 @@ fn in_block_continue(ctx: &mut Ctx, bid: usize, from_idx: usize, rem: &[u32]) ->
 /// or when the state graph has no ceiling-bounded path to an exit (including
 /// irreducible cycles). `None` is an admission refusal at the gate — it is
 /// never flattened to the gateway charge alone.
+/// `b_hat` with no in-DP callee folding (empty `fold`): `OP_CALL` sites
+/// price at their base charge only.
 pub fn b_hat(blocks: &[Block], profile: &Profile) -> Option<u64> {
+    b_hat_fold(blocks, profile, &[])
+}
+
+/// T180: `b_hat` with in-DP `OP_CALL` interior folding — `fold[cid]` is
+/// priced at every traversal of a site calling callee `cid`.
+pub fn b_hat_fold(blocks: &[Block], profile: &Profile, fold: &[u64]) -> Option<u64> {
     let n = blocks.len();
 
     // Pre-dominator structural gate: an empty program, or a block count above
@@ -456,6 +478,7 @@ pub fn b_hat(blocks: &[Block], profile: &Profile) -> Option<u64> {
         profile,
         be_index,
         memo: HashMap::new(),
+        fold,
     };
     val(&mut ctx, 0, &entry_rem).map(|v| profile.gateway + v)
 }
@@ -482,11 +505,11 @@ enum SccTerm {
     Cload(usize, usize),
 }
 
-fn scc_flow(blocks: &[Block], profile: &Profile, bid: usize) -> (u64, SccTerm) {
+fn scc_flow(blocks: &[Block], profile: &Profile, bid: usize, fold: &[u64]) -> (u64, SccTerm) {
     let b = &blocks[bid];
     let mut total = 0u64;
     for (k, i) in b.insns.iter().enumerate() {
-        total += charge_ins(profile, i);
+        total += charge_ins_f(profile, i, fold);
         match i.tag {
             crate::insn::OP_BR => {
                 return (total, SccTerm::Branch(i.targets[0] as usize, i.targets[1] as usize))
@@ -681,6 +704,7 @@ struct Local<'a> {
     target: usize,
     be: HashMap<(usize, usize), usize>,
     memo: HashMap<(usize, Vec<u32>), Option<Exits>>,
+    fold: &'a [u64],
 }
 
 impl<'a> Local<'a> {
@@ -707,11 +731,11 @@ impl<'a> Local<'a> {
             return v.clone();
         }
         self.memo.insert(key.clone(), None);
-        let (total, term) = scc_flow(self.blocks, self.profile, bid);
+        let (total, term) = scc_flow(self.blocks, self.profile, bid, self.fold);
         // T179: pruned in-SCC edges price the maximal prefix as a terminal
         // (Halt-keyed) exit: before the latch charge for JMP/BR, after the
         // CLOAD charge for a pruned miss edge.
-        let latch = terminator_charge(self.blocks, self.profile, bid);
+        let latch = terminator_charge(self.blocks, self.profile, bid, self.fold);
         let out = match term {
             SccTerm::Halt => Some(singleton(Exit::Halt, total)),
             SccTerm::Jmp(t) => {
@@ -763,7 +787,7 @@ impl<'a> Local<'a> {
         let mut total = 0u64;
         for k in from..self.blocks[bid].insns.len() {
             let i = &self.blocks[bid].insns[k];
-            total += charge_ins(self.profile, i);
+            total += charge_ins_f(self.profile, i, self.fold);
             match i.tag {
                 crate::insn::OP_HALT => return Some(singleton(Exit::Halt, total)),
                 crate::insn::OP_JMP => {
@@ -771,7 +795,7 @@ impl<'a> Local<'a> {
                     return if self.in_scc(t) {
                         match self.step(bid, t, rem) {
                             Some(r) => self.val(t, &r).map(|m| add_prefix(m, total)),
-                            None => Some(singleton(Exit::Halt, total - charge_ins(self.profile, i))),
+                            None => Some(singleton(Exit::Halt, total - charge_ins_f(self.profile, i, self.fold))),
                         }
                     } else {
                         Some(singleton(Exit::To(self.comp[t]), total))
@@ -783,7 +807,7 @@ impl<'a> Local<'a> {
                     let a = if self.in_scc(t) {
                         match self.step(bid, t, rem) {
                             Some(r) => self.val(t, &r).map(|m| add_prefix(m, total)),
-                            None => Some(singleton(Exit::Halt, total - charge_ins(self.profile, i))),
+                            None => Some(singleton(Exit::Halt, total - charge_ins_f(self.profile, i, self.fold))),
                         }
                     } else {
                         Some(singleton(Exit::To(self.comp[t]), total))
@@ -791,7 +815,7 @@ impl<'a> Local<'a> {
                     let b = if self.in_scc(f) {
                         match self.step(bid, f, rem) {
                             Some(r) => self.val(f, &r).map(|m| add_prefix(m, total)),
-                            None => Some(singleton(Exit::Halt, total - charge_ins(self.profile, i))),
+                            None => Some(singleton(Exit::Halt, total - charge_ins_f(self.profile, i, self.fold))),
                         }
                     } else {
                         Some(singleton(Exit::To(self.comp[f]), total))
@@ -844,7 +868,13 @@ pub fn scc_dp_states(blocks: &[Block], profile: &Profile) -> u128 {
 /// The SCC-additive admission bound of §9.4; `None` is a refusal. T124 adds
 /// the reducibility gate: an irreducible or multi-entry cyclic SCC refuses
 /// here instead of yielding an optimistic finite bound.
+/// `bhat_scc` with no in-DP callee folding (empty `fold`).
 pub fn bhat_scc(blocks: &[Block], profile: &Profile) -> Option<u64> {
+    bhat_scc_fold(blocks, profile, &[])
+}
+
+/// T180: `bhat_scc` with in-DP `OP_CALL` interior folding (see `b_hat_fold`).
+pub fn bhat_scc_fold(blocks: &[Block], profile: &Profile, fold: &[u64]) -> Option<u64> {
     let n = blocks.len();
     if n == 0 || n as u128 > profile.s_max as u128 {
         return None;
@@ -888,6 +918,7 @@ pub fn bhat_scc(blocks: &[Block], profile: &Profile) -> Option<u64> {
             target: c,
             be: be_index,
             memo: HashMap::new(),
+            fold,
         };
         let rem = vec![profile.trip_ceiling; local_be[c].len()];
         let mut best: Option<Exits> = None;
@@ -929,6 +960,7 @@ mod tests {
                 refs: vec![],
                 targets: vec![target],
                 addr: None,
+                callee: None,
             }],
         }
     }
@@ -942,6 +974,7 @@ mod tests {
                 refs: vec![],
                 targets: vec![],
                 addr: None,
+                callee: None,
             }],
         }
     }
@@ -998,6 +1031,7 @@ mod tests {
                 refs: vec![],
                 targets: vec![true_b, false_b],
                 addr: None,
+                callee: None,
             }],
         }
     }

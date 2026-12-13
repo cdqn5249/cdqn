@@ -1312,10 +1312,8 @@ class Machine:
         # bound of the F27 fixture mode (test-only validator-defect
         # injection, §4.4) — never a conformance path.
         bh_fn = b_hat_scc if env["enc"] == "qir-enc-5" else b_hat
-        self.BH = (b_inject if b_inject is not None
-                   else bh_fn(self.blocks, profile["gateway"],
-                              lambda ins: ins_charge(ins, profile),
-                              profile["trip_ceiling"], profile["s_max"]))
+        # T180: computed after the callee loop with in-DP folding (below).
+        self.BH = b_inject
         self.prog_root = hashlib.sha256(envelope_bytes).digest()
         self.pool = [{"birth": 0, "block": 0, "index": 0, "serial": k,
                       "type": t, "tier": TIER_S, "state": ST_OUT}
@@ -1387,32 +1385,46 @@ class Machine:
             # Mirrors Rust `peak_live_values`.
             self.callee_live.append(max(frame_live_values(cb, arity),
                                         max((b.get("arity", 0) for b in cb), default=0)))
-            self.callees.append((cb, sids, bh_fn(cb, profile["gateway"],
-                                                lambda i: ins_charge(i, profile),
-                                                profile["trip_ceiling"], profile["s_max"]) or 0,
-                                 words_of(rec[3])))
-        if b_inject is None and self.callees:
-            # T36(b): instruction-decoded compositional B_hat in reverse
-            # topological order over key-9 callees (docs/qnir_calls.md §8.4).
-            # No raw-word scanning; no gateway double-count; no caller-only scan.
+            self.callees.append((cb, sids, 0, words_of(rec[3])))
+        # T180: callee interiors folded INSIDE the DP at OP_CALL sites,
+        # computed bottom-up (descending cid; nested targets are higher
+        # ids under K6a). Mirrors Rust interp.rs. No post-DP flat sum;
+        # gateway B_hat (self.BH) and the runtime reserve are one value.
+        if self.callees:
             gateway = profile["gateway"]
             n = len(self.callees)
             folded = [0] * n
             for cid in range(n - 1, -1, -1):
-                t = self.callees[cid][2]
-                for blk in self.callees[cid][0]:
-                    for ins in blk["instrs"]:
-                        if ins["op"] == "OP_CALL":
-                            nested = ins["callee_id"]
-                            if nested > cid and nested < n:
-                                t += max(0, folded[nested] - gateway)
-                folded[cid] = t
-            for blk in self.blocks:
-                for ins in blk["instrs"]:
+                extra = [max(0, folded[j] - gateway) if j > cid else 0 for j in range(n)]
+
+                def charge_f(ins, extra=extra):
+                    base = ins_charge(ins, profile)
                     if ins["op"] == "OP_CALL":
-                        cid = ins["callee_id"]
-                        if cid < n:
-                            self.BH += max(0, folded[cid] - gateway)
+                        cj = ins["callee_id"]
+                        if cj < len(extra):
+                            base += extra[cj]
+                    return base
+
+                cb = self.callees[cid][0]
+                interior = bh_fn(cb, gateway, charge_f,
+                                 profile["trip_ceiling"], profile["s_max"]) or 0
+                folded[cid] = interior
+                self.callees[cid] = (cb, self.callees[cid][1], interior,
+                                     self.callees[cid][3])
+            fold_entry = [max(0, f - gateway) for f in folded]
+        else:
+            fold_entry = []
+        if self.BH is None:
+            def charge_e(ins):
+                base = ins_charge(ins, profile)
+                if ins["op"] == "OP_CALL":
+                    cj = ins["callee_id"]
+                    if cj < len(fold_entry):
+                        base += fold_entry[cj]
+                return base
+
+            self.BH = bh_fn(self.blocks, profile["gateway"], charge_e,
+                            profile["trip_ceiling"], profile["s_max"])
         self.stack_root = hashlib.sha256(b"\x02").digest()
         self.frames = []            # frame dicts for OP_CALL/OP_RET
         self.active_args = []       # T115: [(sid, iid)] of the current block
@@ -1431,6 +1443,13 @@ class Machine:
         edges = block_graph(self.blocks)
         dom = dominators(len(self.blocks), edges)
         self.back_edges = sorted({(s, d) for (s, d) in edges if d in dom[s]})
+        # T180: per-program back-edge sets (prog 0 = entry, i+1 = callee i)
+        # so callee interior loops are ceiling-checked too. Mirrors Rust.
+        self.back_edges_by_prog = [set(self.back_edges)]
+        for cb, _sids, _bh, _w in self.callees:
+            ce = block_graph(cb)
+            cd = dominators(len(cb), ce)
+            self.back_edges_by_prog.append({(s, d) for (s, d) in ce if d in cd[s]})
 
     # ------------------------------------------------ configuration + records
     def _store_segment(self):
@@ -1624,7 +1643,7 @@ class Machine:
                 ceiling_hit = False
                 if ins["op"] == "JMP":
                     try:
-                        self.check_ceiling(pc, ins["target"], 0)
+                        self.check_ceiling(prog, pc, ins["target"], 0)
                     except Rejection:
                         ceiling_hit = True
                 elif ins["op"] == "BR":
@@ -1639,9 +1658,9 @@ class Machine:
                                      r == 1 if cc == 4 else r >= 0)
                         tgt, slot = (ins["true_blk"], 1) if take_true else (ins["false_blk"], 0)
                         try:
-                            self.check_ceiling(pc, tgt, slot)
+                            self.check_ceiling(prog, pc, tgt, slot)
                         except Rejection:
-                            ceiling_hit = True
+                            ceiling_hit = True  # run-loop peek: prog in scope
                 if ceiling_hit:
                     self.cause = "trip ceiling exceeded"
                     return self.rejection("EXPRESSION_TOO_COMPLEX", pc, decoded, pre)
@@ -1800,9 +1819,9 @@ class Machine:
             self.mint(ins["sid"], v)
             return None
         # On miss: check trip ceiling on fallback edge (slot 0) before birthing token (F25)
-        self.check_ceiling(pc, ins["fallback"], 0)
-        if (pc[0], ins["fallback"]) in self.back_edges:
-            site = (pc[0], pc[1], 0)
+        self.check_ceiling(self._current_prog, pc, ins["fallback"], 0)
+        if (pc[0], ins["fallback"]) in self.back_edges_by_prog[self._current_prog]:
+            site = (self._current_prog, pc[0], pc[1], 0)
             self.traversals[site] = self.traversals.get(site, 0) + 1
         tok = self.birth(TOKEN_TYPES_REV["STATUS_LOOKUP_MISS"], pc)
         tok["tier"] = TIER_O
@@ -2006,7 +2025,7 @@ class Machine:
                 raise Rejection("EXPRESSION_TOO_COMPLEX")
             self.mint(self._sid(pc), v)
             return None
-        self.check_ceiling(pc, ins["fallback"], 0)
+        self.check_ceiling(self._current_prog, pc, ins["fallback"], 0)
         tok = self.birth(TOKEN_TYPES_REV["STATUS_LOOKUP_MISS"], pc)
         tok["tier"] = TIER_O
         events.append([1, tid(tok)])
@@ -2208,20 +2227,20 @@ class Machine:
         take = {0: r < 0, 1: r <= 0, 2: r == 0, 3: r != 0, 4: r > 0, 5: r >= 0}[cc]
         tgt = ins["true_blk"] if take else ins["false_blk"]
         slot = 1 if take else 0
-        self.check_ceiling(pc, tgt, slot)
-        self.traversals[(pc[0], pc[1], slot)] = \
-            self.traversals.get((pc[0], pc[1], slot), 0) + 1
+        self.check_ceiling(self._current_prog, pc, tgt, slot)
+        self.traversals[(self._current_prog, pc[0], pc[1], slot)] = \
+            self.traversals.get((self._current_prog, pc[0], pc[1], slot), 0) + 1
         return ("br", tgt, ins["true_refs"] if take else ins["false_refs"])
 
     def do_JMP(self, ins, pc, events, io_ids):
-        self.check_ceiling(pc, ins["target"], 0)
-        self.traversals[(pc[0], pc[1], 0)] = \
-            self.traversals.get((pc[0], pc[1], 0), 0) + 1
+        self.check_ceiling(self._current_prog, pc, ins["target"], 0)
+        self.traversals[(self._current_prog, pc[0], pc[1], 0)] = \
+            self.traversals.get((self._current_prog, pc[0], pc[1], 0), 0) + 1
         return ("jmp", ins["target"], ins["refs"])
 
-    def check_ceiling(self, pc, tgt, slot):
-        if (pc[0], tgt) in self.back_edges:
-            site = (pc[0], pc[1], slot)
+    def check_ceiling(self, prog, pc, tgt, slot):
+        if (pc[0], tgt) in self.back_edges_by_prog[prog]:
+            site = (prog, pc[0], pc[1], slot)
             if self.traversals.get(site, 0) + 1 > self.profile["trip_ceiling"]:
                 # T115: match the Rust artifact's declared cause text.
                 raise Rejection("EXPRESSION_TOO_COMPLEX", "trip ceiling exceeded")

@@ -1096,7 +1096,9 @@ struct Machine<'a> {
     profile: &'a Profile,
     bh: Option<u64>,
     versions: [String; 3],
-    back_edges: std::collections::BTreeSet<(usize, usize)>,
+    /// T180: per-program back-edge sets, indexed by prog (0 = entry,
+    /// i+1 = callee i) — callee interior loops are ceiling-checked too.
+    back_edges: Vec<std::collections::BTreeSet<(usize, usize)>>,
     store: HashMap<(u64, u64), Value>,
     current: HashMap<u64, u64>,
     pool: Vec<Token>,
@@ -1121,7 +1123,7 @@ struct Machine<'a> {
     last_tag: u64,
     boundaries: Vec<(u64, Acc)>,
     per_class: Vec<(&'static str, u64, u64)>,
-    traversals: HashMap<(u64, u64, u64), u64>,
+    traversals: HashMap<(usize, u64, u64, u64), u64>,
     pending_miss: Option<(Token, u64)>,
     fatal_selected: Option<[u64; 5]>,
     /// §7.2 governed container values, keyed by (static id, instance id).
@@ -1202,6 +1204,7 @@ impl<'a> Machine<'a> {
         let mut callee_arg_sids: Vec<Vec<Vec<u64>>> = Vec::new();
         let mut callee_live: Vec<u64> = Vec::new();
         let mut callee_bh: Vec<u64> = Vec::new();
+        let mut callee_ib: Vec<Vec<crate::insn::Block>> = Vec::new();
         let mut callee_words: Vec<Vec<u64>> = Vec::new();
         let mut callee_arg_sigs: Vec<Vec<BoundSig>> = Vec::new();
         let mut callee_ret_sigs: Vec<Vec<BoundSig>> = Vec::new();
@@ -1243,13 +1246,9 @@ impl<'a> Machine<'a> {
                     callee_live.push(live);
                     // T118: a key-9 callee stream declares no block count in
                     // the envelope; decode every block, not just block 0.
-                    let ib = insn::decode_stream_to_end(b, true)?;
-                    let cbh = if intent.enc == "qir-enc-5" {
-                        bhat::bhat_scc(&ib, profile)
-                    } else {
-                        bhat::b_hat(&ib, profile)
-                    };
-                    callee_bh.push(cbh.unwrap_or(0));
+                    // T180: callee interiors are computed bottom-up after
+                    // this loop (descending cid) with in-DP folding.
+                    callee_ib.push(insn::decode_stream_to_end(b, true)?);
                     callee_arg_sigs.push(arg_sigs);
                     callee_ret_sigs.push(ret_sigs);
                     callee_blocks.push(cb);
@@ -1309,7 +1308,10 @@ impl<'a> Machine<'a> {
             // (arity recorded in callee_arity; stream already arity-bound.)
             let _ = callee_arity.get(i);
         }
-        let bes = back_edge_set(&blocks);
+        let bes: Vec<std::collections::BTreeSet<(usize, usize)>> = std::iter::once(&blocks)
+            .chain(callee_blocks.iter())
+            .map(|bs| back_edge_set(bs))
+            .collect();
         let pool: Vec<Token> = intent
             .pool
             .iter()
@@ -1324,51 +1326,39 @@ impl<'a> Machine<'a> {
                 state: STATE_OUTSTANDING,
             })
             .collect();
-        // T36(b): instruction-decoded compositional B_hat in reverse topological
-        // order over key-9 callees. Under K6a (callee_id > caller_id inside a
-        // callee) scanning callees from high id to low id computes each callee
-        // after all of its nested targets. No raw-word scanning; no gateway
-        // double-count.
-        fn callee_calls(eblocks: &[ExecBlock]) -> Vec<usize> {
-            let mut out = Vec::new();
-            for eb in eblocks {
-                for ins in &eb.insns {
-                    if let Exec::Call { callee, .. } = &ins.op {
-                        out.push(*callee as usize);
-                    }
-                }
-            }
-            out
-        }
-        let folded_vec: Vec<u64> = {
-            let n = callee_bh.len();
-            let mut f = vec![0u64; n];
-            for cid in (0..n).rev() {
-                let mut t = callee_bh[cid];
-                for nested in callee_calls(&callee_blocks[cid]) {
-                    if nested > cid && nested < n {
-                        t += f[nested].saturating_sub(profile.gateway);
-                    }
-                }
-                f[cid] = t;
-            }
-            f
-        };
-        let computed_bh = b_inject.or_else(|| {
-            let admission = if intent.enc == "qir-enc-5" {
-                bhat::bhat_scc(&intent.blocks, profile)
+        // T180: compositional B_hat with callee interiors folded INSIDE
+        // the DP at OP_CALL sites, computed bottom-up (descending cid;
+        // nested targets have higher ids under K6a). `folded_vec[cid]` is
+        // the callee's own DP value (gateway included), exactly the former
+        // `callee_bh`: the frame reserve at OP_CALL is unchanged in form.
+        // No post-DP flat summation remains; gateway B_hat and the runtime
+        // reserve (`bh`) are the same computed value.
+        let n_cal = callee_ib.len();
+        let mut folded_vec = vec![0u64; n_cal];
+        for cid in (0..n_cal).rev() {
+            let fold_extra: Vec<u64> = (0..n_cal)
+                .map(|j| if j > cid { folded_vec[j].saturating_sub(profile.gateway) } else { 0 })
+                .collect();
+            let v = if intent.enc == "qir-enc-5" {
+                bhat::bhat_scc_fold(&callee_ib[cid], profile, &fold_extra)
             } else {
-                bhat::b_hat(&intent.blocks, profile)
+                bhat::b_hat_fold(&callee_ib[cid], profile, &fold_extra)
             };
+            folded_vec[cid] = v.unwrap_or(0);
+        }
+        let callee_bh = folded_vec.clone();
+        let computed_bh = b_inject.or_else(|| {
+            let fold_extra: Vec<u64> = folded_vec
+                .iter()
+                .map(|v| v.saturating_sub(profile.gateway))
+                .collect();
             // T115: `None` is an admission refusal (§3.4), never a bound of 0
             // (the pre-T115 `unwrap_or(0)` diverged from the Python artifact).
-            let mut b = admission?;
-            for cid in callee_calls(&blocks) {
-                if cid < folded_vec.len() {
-                    b += folded_vec[cid].saturating_sub(profile.gateway);
-                }
+            if intent.enc == "qir-enc-5" {
+                bhat::bhat_scc_fold(&intent.blocks, profile, &fold_extra)
+            } else {
+                bhat::b_hat_fold(&intent.blocks, profile, &fold_extra)
             }
-            Some(b)
         });
         Ok(Machine {
             blocks,
@@ -1713,7 +1703,7 @@ impl<'a> Machine<'a> {
             // "trip ceiling exceeded", not fuel exhaustion.
             if self.escrow_open {
                 let ceiling_hit = match &ins.op {
-                    Exec::Jmp { target, .. } => self.check_ceiling(pc, *target, 0).is_err(),
+                    Exec::Jmp { target, .. } => self.check_ceiling(prog, pc, *target, 0).is_err(),
                     Exec::Br { cc, cond, t, f, .. } => {
                         match self.ref_int(*cond) {
                             Ok(r) => {
@@ -1726,7 +1716,7 @@ impl<'a> Machine<'a> {
                                     _ => r >= 0,
                                 };
                                 let (tgt, slot) = if take_true { (*t, 1u64) } else { (*f, 0u64) };
-                                self.check_ceiling(pc, tgt, slot).is_err()
+                                self.check_ceiling(prog, pc, tgt, slot).is_err()
                             }
                             Err(_) => false,
                         }
@@ -2092,9 +2082,9 @@ impl<'a> Machine<'a> {
                     self.mint(sid, v);
                     Ok(None)
                 } else {
-                    self.check_ceiling(pc, *fallback, 0)?;
-                    if self.back_edges.contains(&(pc.0 as usize, *fallback as usize)) {
-                        *self.traversals.entry((pc.0, pc.1, 0)).or_insert(0) += 1;
+                    self.check_ceiling(prog, pc, *fallback, 0)?;
+                    if self.back_edges[prog].contains(&(pc.0 as usize, *fallback as usize)) {
+                        *self.traversals.entry((prog, pc.0, pc.1, 0)).or_insert(0) += 1;
                     }
                     // §2.5: the miss status token; the declared Tier O rides
                     // the token's tier word (P6)
@@ -2205,14 +2195,14 @@ impl<'a> Machine<'a> {
                 };
                 let (tgt, args) = if take_true { (*t, t_args.clone()) } else { (*f, f_args.clone()) };
                 let slot = if take_true { 1u64 } else { 0u64 };
-                self.check_ceiling(pc, tgt, slot)?;
-                *self.traversals.entry((pc.0, pc.1, slot)).or_insert(0) += 1;
+                self.check_ceiling(prog, pc, tgt, slot)?;
+                *self.traversals.entry((prog, pc.0, pc.1, slot)).or_insert(0) += 1;
                 self.bind_edge_args(prog, tgt, &args)?;
                 Ok(Some(Transfer::To { target: tgt, args }))
             }
             Exec::Jmp { target, args } => {
-                self.check_ceiling(pc, *target, 0)?;
-                *self.traversals.entry((pc.0, pc.1, 0)).or_insert(0) += 1;
+                self.check_ceiling(prog, pc, *target, 0)?;
+                *self.traversals.entry((prog, pc.0, pc.1, 0)).or_insert(0) += 1;
                 self.bind_edge_args(prog, *target, args)?;
                 Ok(Some(Transfer::To { target: *target, args: args.clone() }))
             }
@@ -2332,7 +2322,7 @@ impl<'a> Machine<'a> {
                     return Ok(None);
                 }
                 // miss: F25 trip-ceiling site (src_blk, src_idx, 0)
-                self.check_ceiling(pc, *fallback, 0)?;
+                self.check_ceiling(prog, pc, *fallback, 0)?;
                 let tok = self.birth_token(TT_STATUS_LOOKUP_MISS, pc, self.step + 1, TIER_O);
                 events.push((1, tid(&tok)));
                 _ = io_ids;
@@ -2549,9 +2539,9 @@ impl<'a> Machine<'a> {
         }
     }
 
-    fn check_ceiling(&self, pc: (u64, u64), tgt: u64, slot: u64) -> Result<(), FatalErr> {
-        if self.back_edges.contains(&(pc.0 as usize, tgt as usize)) {
-            let site = (pc.0, pc.1, slot);
+    fn check_ceiling(&self, prog: usize, pc: (u64, u64), tgt: u64, slot: u64) -> Result<(), FatalErr> {
+        if self.back_edges[prog].contains(&(pc.0 as usize, tgt as usize)) {
+            let site = (prog, pc.0, pc.1, slot);
             let n = *self.traversals.get(&site).unwrap_or(&0);
             if n + 1 > self.profile.trip_ceiling as u64 {
                 return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: Cow::Borrowed("trip ceiling exceeded") });

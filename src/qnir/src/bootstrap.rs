@@ -26,7 +26,7 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 fn ins(tag: u64, targets: &[u64]) -> Insn {
-    Insn { tag, ext: 0, refs: Vec::new(), targets: targets.to_vec(), addr: None }
+    Insn { tag, ext: 0, refs: Vec::new(), targets: targets.to_vec(), addr: None, callee: None }
 }
 fn blk(id: u64, insns: Vec<Insn>) -> Block {
     Block { id, insns }
