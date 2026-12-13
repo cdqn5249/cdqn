@@ -541,10 +541,11 @@ def decode_stream(stream, n_blocks, allow_ext=False, callee=False):
         arity = ws[i + 1]
         i += 2
         arg_bnds = []
-        # T149: container signatures admitted only at a callee's block 0.
-        allow_container = callee and not blocks
+        # T149/T188: container signatures admitted at a callee's block 0
+        # and on intra-frame block arguments (blocks >= 0, entry and
+        # callee streams), per §8.2.1 as amended at draft.36.8.
         for _ in range(arity):
-            if allow_container:
+            if allow_ext and i < end and ws[i] == 2:
                 sig, i = dec_bound_sig(ws, i, end, True)
             else:
                 if i + 1 > end:
@@ -1549,6 +1550,12 @@ class Machine:
             self.active_args = []
             return
         values = [self.read(r) for r in refs]
+        # T188: snapshot governed instances BEFORE minting (simultaneous
+        # transfer for self-loops); COW registration preserves sources.
+        governed = []
+        for r in refs:
+            iid = self.current.get(r)
+            governed.append(self.containers.get((r, iid)) if iid is not None else None)
         bnds = self._cur_blocks[target]["arg_bnds"]
         tsids = self._cur_arg_sids[target]
         if len(values) != len(bnds) or len(tsids) != len(values):
@@ -1557,8 +1564,14 @@ class Machine:
         # profile's `f_max`, for entry and callee blocks alike.
         if len(values) > self.profile["f_max"]:
             raise Rejection("EXPRESSION_TOO_COMPLEX")
-        for v, sig in zip(values, bnds):
+        for v, c, sig in zip(values, governed, bnds):
             if sig[0] == "container":
+                if c is None:
+                    raise Rejection("EXPRESSION_TOO_COMPLEX")
+                self._check_container_sig(c, sig)
+                continue
+            if c is not None:
+                # T188: a governed container never binds as scalar 0.
                 raise Rejection("EXPRESSION_TOO_COMPLEX")
             _, rtag, b = sig
             if rtag == 1:
@@ -1571,9 +1584,11 @@ class Machine:
             else:
                 raise Rejection("EXPRESSION_TOO_COMPLEX")
         self.active_args = []
-        for sid, v in zip(tsids, values):
+        for sid, v, c in zip(tsids, values, governed):
             self.mint(sid, v)
             self.active_args.append((sid, self.current[sid]))
+            if c is not None:
+                self.containers[(sid, self.current[sid])] = c
 
     def read(self, sid):
         iid = self.current.get(sid)

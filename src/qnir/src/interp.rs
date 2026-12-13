@@ -533,19 +533,21 @@ fn validate_exec_edges(blocks: &[ExecBlock], n_blocks: usize) -> Result<(), Stri
 /// Execution decode of the committed instruction stream: per block its id,
 /// argument signature, instruction count, and instructions with every
 /// operand kept (the transition relation consumes them all).
-fn decode_exec_stream(stream: &[u8], max_tag: u64, callee: bool) -> Result<Vec<ExecBlock>, String> {
+fn decode_exec_stream(stream: &[u8], max_tag: u64, _callee: bool) -> Result<Vec<ExecBlock>, String> {
     let words = words_of(stream)?;
     let mut r = WordReader::new(&words);
     let mut blocks = Vec::new();
     while r.i < words.len() {
         let id = r.next("instruction")?;
         let arity = r.take_count("block argument signature")?;
-        // T149: container signatures (`rtag = 2`) are admitted only at a
-        // callee's block-0 argument signature (§8.2.1).
-        let allow_container = callee && blocks.is_empty();
+        // T149/T188: container signatures (`rtag = 2`) are admitted at
+        // callee block-0 (T149) and, per §8.2.1 as amended at draft.36.8,
+        // on intra-frame block arguments (blocks >= 0, entry and callee
+        // streams) in extension-tier streams (`max_tag >= 29`). Other rt
+        // tags keep the scalar-only path below.
         let mut arg_bnds: Vec<BoundSig> = Vec::with_capacity(arity as usize);
         for _ in 0..arity {
-            if allow_container {
+            if words.get(r.i).copied() == Some(2) && max_tag >= 29 {
                 arg_bnds.push(dec_bound_sig(&mut r, true)?);
             } else {
                 let t = r.next("instruction")?;
@@ -1568,6 +1570,18 @@ impl<'a> Machine<'a> {
     /// value is read before any target argument is minted, so a self-loop
     /// `b -> b` transfers simultaneously rather than clobbering its sources.
     fn bind_edge_args(&mut self, prog: usize, target: u64, args: &[u64]) -> Result<(), FatalErr> {
+        // T188: snapshot governed instances BEFORE any mint (simultaneous
+        // transfer for self-loops): a container source's immutable body is
+        // registered under the target instance below; the source instance
+        // is preserved (COW), never invalidated intra-frame.
+        let mut governed: Vec<Option<containers::Container>> = Vec::with_capacity(args.len());
+        for r in args {
+            let iid = self.current.get(r).copied().ok_or_else(|| FatalErr {
+                ttype: TT_EXPRESSION_TOO_COMPLEX,
+                reason: Cow::Owned(format!("undefined sid {r}")),
+            })?;
+            governed.push(self.containers.get(&(*r, iid)).cloned());
+        }
         let values: Vec<Value> = args
             .iter()
             .map(|r| self.read_value(*r))
@@ -1587,14 +1601,32 @@ impl<'a> Machine<'a> {
         if tsids.len() as u64 > self.profile.f_max {
             return Err(etc_err());
         }
-        for (v, sig) in values.iter().zip(tbnds.iter()) {
-            check_arg_value(v, sig)?;
+        // T188: validate every argument before minting any — a container
+        // target requires a governed source satisfying the signature; a
+        // scalar target rejects a governed source (never passes the opaque
+        // handle 0 as scalar zero).
+        for ((v, c), sig) in values.iter().zip(governed.iter()).zip(tbnds.iter()) {
+            match sig {
+                BoundSig::Container { .. } => {
+                    let c = c.as_ref().ok_or_else(etc_err)?;
+                    Self::check_container_sig(c, sig)?;
+                }
+                BoundSig::Scalar { .. } => {
+                    if c.is_some() {
+                        return Err(etc_err());
+                    }
+                    check_arg_value(v, sig)?;
+                }
+            }
         }
         self.active_args.clear();
         for (i, v) in values.into_iter().enumerate() {
             let sid = tsids[i];
             self.mint(sid, v);
             let iid = self.current[&sid];
+            if let Some(c) = governed[i].take() {
+                self.containers.insert((sid, iid), c);
+            }
             self.active_args.push((sid, iid));
         }
         Ok(())

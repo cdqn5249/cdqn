@@ -438,15 +438,17 @@ pub fn decode_stream_to_end(stream: &[u8], allow_ext: bool) -> Result<Vec<Block>
     Ok(blocks)
 }
 
-fn dec_one_block(r: &mut WordReader, allow_ext: bool, first_block: bool) -> Result<Block, String> {
+fn dec_one_block(r: &mut WordReader, allow_ext: bool, _first_block: bool) -> Result<Block, String> {
     let id = r.next("instruction")?;
     let arity = r.take_count("block argument signature")?;
     for _ in 0..arity {
         let t = r.next("instruction")?;
-        if t == 2 && allow_ext && first_block {
-            // T149 (§8.2.1): container signature at a callee block 0;
-            // skip subtype-determined INT_POS bound values. Position
-            // strictness beyond this walk is enforced by the exec decoder.
+        if t == 2 && allow_ext {
+            // T149/T188 (§8.2.1): container signature at a callee block 0,
+            // and on intra-frame block arguments (blocks >= 0, entry and
+            // callee streams); skip subtype-determined INT_POS bound
+            // values. Position strictness beyond this walk is enforced by
+            // the exec decoder.
             let subtype = r.next("instruction")?;
             let n = match subtype {
                 1 => 2,
@@ -494,10 +496,23 @@ pub fn validate_stream_edges(stream: &[u8], n_blocks: u64, allow_ext: bool) -> R
         let arity = r.take_count("block argument signature")?;
         for _ in 0..arity {
             let t = r.next("instruction")?;
-            if t != 1 && t != 3 {
+            if t == 2 && allow_ext {
+                // T188: intra-frame container signature; skip subtype and
+                // its subtype-determined INT_POS bound values.
+                let subtype = r.next("instruction")?;
+                let n = match subtype {
+                    1 => 2,
+                    2 => 3,
+                    _ => return Err(err("unknown container subtype")),
+                };
+                for _ in 0..n {
+                    skip_value(&mut r)?;
+                }
+            } else if t != 1 && t != 3 {
                 return Err(err("unknown result type tag"));
+            } else {
+                skip_value(&mut r)?;
             }
-            skip_value(&mut r)?;
         }
         block_arity.push(arity as u64);
         let cnt = r.take_count("instruction count")?;
