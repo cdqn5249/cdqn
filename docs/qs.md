@@ -2,8 +2,8 @@
 layout: default
 title: Qs — Quang Semantics (Constructive Relational Intent and Epistemic Grounding)
 description: Canonical specification of the constructive semantic base domain, multi-axial Clifford language frames, epistemic modal spectrum, human-agent intent contracts, and AI alignment under SIMEMP constraints.
-version: 1.3.4
-updated: 2026-12-08
+version: 1.3.5
+updated: 2026-12-13
 author: Christophe Duy Quang Nguyen
 license: Scaling Source License (SSL) 1.0
 license_file: LICENSE.md
@@ -48,8 +48,8 @@ terms_used:
 | Field | Specification |
 |---|---|
 | **Document Title** | Qs — Quang Semantics: Constructive Relational Intent and Epistemic Grounding |
-| **Version** | 1.3.4 |
-| **Last Updated** | 2026-12-08 |
+| **Version** | 1.3.5 |
+| **Last Updated** | 2026-12-13 |
 | **Author** | Christophe Duy Quang Nguyen |
 | **License** | [Scaling Source License (SSL) 1.0](https://github.com/cdqn5249/cdqn/blob/main/LICENSE.md) |
 | **Status** | Canonical Domain Specification — Category D (Local-First Base Domain) |
@@ -80,6 +80,10 @@ Under **Axiom 13** this is a new versioned artifact; the v1.3.2 record and all p
 ## Revision Record (v1.3.4)
 
 Under **Axiom 13** this is a new versioned artifact; the v1.3.3 record and all prior records and tables are preserved verbatim. This amendment resolves the verified open DeepReview v0.7 findings of `AiReviews/AiReviewQnIRv0.7_DeepReview.md`: §6.2's `RECEIPT_INTENT_PARSE_AMBIGUOUS` trigger now cites the §6 two-stage BOC tie / unresolved-evidence condition (`docs/boc.md` §6) instead of the retired scalar "BOC compliance threshold"; §5.3's cross-reference is corrected to §§2.2 and 3.3; §4.1's `RECEIPT_UNANCHORED_ASSERTION_REJECTED` and the four §6.2 parser-boundary receipts are bound to sealed Axiom-6 terminal statuses; and §6's Metering paragraph no longer defers billing attribution, since `W_gate` is fixed in `docs/simemp.md` §6. No new term includes are introduced.
+
+## Revision Record (v1.3.5)
+
+Under **Axiom 13** this is a new versioned artifact; the `Revision Record (v1.3.4)` and all prior records and tables are preserved verbatim. This amendment resolves the verified open findings of `AiReviews/AiReviewQnIRv0.8_DeepReview.md` (Part II.3 item 6 and item 7): an explicit Rung-0 vs Rung-1+ demarcation note is appended at the end of §1; §4's grounding metric is given a constructive rational/tier definition superseding the diagram's float bounds; §5.3's handle scope is re-targeted from the retired `qir-enc-1` to a future post-`qir-enc-5` extension slot; and §6's lifecycle wording is aligned with `docs/boc.md` §10 (PAUSED checkpoint record vs COMPLETED rejection receipt). No new term includes are introduced; the `terms_used` bijection is preserved exactly (29 == 29).
 
 ## Review Integration Record (v1.3.0)
 
@@ -159,6 +163,8 @@ Operational validity is verified empirically via {% include term.html id="comput
 ```
 
 ---
+
+**Rung-0 demarcation [v1.3.5].** The following constructs specified in this file remain `[CANDIDATE]` specification with no Rung-0 implementation in `qnlangc` or `src/qnir`: Clifford semantic blades and Rational Cayley Rotors (§2–§3), the §6.1 Round-Trip Paraphrase & Co-Signing Handshake as an executed protocol (its §6.2 receipts are specified, not executed), `W_verbalize` as a computed charge (declared fee only; no verbalizer runs in Rung-0 code), and `r_social` beyond its opaque-handle scoping (§5.3). The Rung-0 executable surface is the typed pipeline of §6 steps 1–4 minus the handshake step; everything named here is a Rung-1+ design target and MUST NOT be read as implemented behavior.
 
 ## 2. Vertical Abstraction Layer Projection of Qs
 
@@ -289,6 +295,8 @@ To eliminate AI hallucinations, $\mathrm{Qs}$ outlaws ungrounded assertions unde
  │    REJECTED AT THE GATEWAY! (RECEIPT_UNANCHORED_ASSERTION_REJECTED)         │
  └─────────────────────────────────────────────────────────────────────────────┘
 ```
+
+**Grounding metric correction [v1.3.5; supersedes the float bounds in the spectrum diagram above].** The diagram's `0.3 < G < 1.0` notation is retired (Axiom 10 admits no floating literals). `G` is a constructive rational quantity: the exact fraction (present-and-verified anchorage receipts over required anchorage receipts, an exact `Qm` rational) of the statement's required anchorage — L0 sensor receipts for `MODAL_EMPIRICAL`, closure receipts for `MODAL_CONSTRUCTIVE`. The tiers are discrete and total over all `G >= 0`: `G = 1` (classes 1–2); `3/10 < G < 1` (`MODAL_HYPOTHESIS`); `0 < G <= 3/10` (`MODAL_HYPOTHESIS`, weak sub-tier); absent/`∅` (`MODAL_UNANCHORED`, rejected at the gateway). `MODAL_NARRATIVE` carries no `G` (context-sealed by author identity, §4.2). `G` is never computed from parser confidence scores or neural probabilities (§4.4); an uncomputable `G` is `UNKNOWN`, never a default.
 
 ### 4.1. The Lineage Verification Mandate
 Under **Axiom 4** and **Axiom 5** ([`docs/qnPrimitive.md`]({{ '/qnPrimitive.html' | relative_url }})), a statement cannot claim empirical truth through latent probability alone.  
@@ -425,6 +433,8 @@ The full formal calculus — sequent presentation, discharge rules, and the inte
 
 **Committed form and finite bounds [v1.3.1].** Until that update, $r_{\mathrm{social}}$ is scoped strictly as an **opaque Layer-3 commitment handle** `H(α_rem)` carried in `qir-enc-1` `EXT` key `7`; no consumer may interpret its bytes or infer CTD structure from the handle itself. This subsection remains gated `[CANDIDATE / NON-PROMOTING]` until finite DEL bounds are sealed: `W_worlds_max` on the possible-worlds enumeration and `K_max` on modal update depth, with exhaustion emitting `RECEIPT_BUDGET_EXHAUSTED` and `RECEIPT_EXPRESSION_TOO_COMPLEX` respectively. The handle commits to a residual sub-DAG; it is not a new epistemic credential, and §5.1/§5.2 continue to apply unchanged.
 
+**Amendment [v1.3.5 — handle encoding slot].** The `qir-enc-1` `EXT` key 7 scoping above is superseded: no `qir-enc-1` exists in the QnIR v0.3 stack (envelope keys 0–9 are frozen/assigned under `qir-enc-2` through `qir-enc-5`). Until a versioned extension allocates it, `r_social` remains an opaque Layer-3 commitment handle carried outside the envelope key space; its eventual slot is a future post-`qir-enc-5` extension key allocated by versioned update, never key 7 of a retired encoding.
+
 ---
 
 ## 6. The Generative Candidate Pipeline (Q(rsi) Integration)
@@ -486,6 +496,8 @@ If the lexicographic comparison is **degenerate** — a tie between non-isomorph
 **Verbalization fee [v1.3.1].** Deterministic verbalization (`qir-verbalizer-1`, step 1 above) is a **pre-seal boundary transform**: it runs before the co-signature decision and is billed as a static, size-linear fee `W_verbalize(|Contract|)` inside the outer gateway fee `W_gate` fixed in `docs/simemp.md` §6 — not as an inner QnIR work posting. The charge is recorded regardless of the §6.2 outcome, including `RECEIPT_ROUNDTRIP_CONFIRMATION_REJECTED`, because the canonical read-back was produced in full before the principal could reject it.
 
 **Human wait latency [v1.3.1].** The interval between presentation of the read-back and the principal's co-signature is not unmetered ambient time: the invocation enters the `PAUSED` lifecycle state of `docs/boc.md` §10 at an **atomic checkpoint receipt**, established before the transition to `RUNNING` on co-signature. `PAUSED` is a lifecycle state and not a BOC outcome; on rejection the invocation is `ABORTED` with its checkpoint preserved, and no sealing decision is manufactured from the wait.
+
+**Lifecycle clarification [v1.3.5].** The `PAUSED` wait is recorded by an atomic checkpoint — a lifecycle checkpoint record under `docs/boc.md` §10.7, **not** a completed decision receipt (which §10.1/§10.7 forbid representing as one). Principal rejection in §6.1 instead emits the `COMPLETED` negative receipt `RECEIPT_ROUNDTRIP_CONFIRMATION_REJECTED` with sealed terminal `REJECTION_BY_GATEWAY` (§6.2 table); the invocation is `ABORTED` only in the checkpoint-lifecycle sense that no sealing decision is manufactured from the wait. The baseline wording above is superseded accordingly.
 
 ### 6.1. The Deterministic Canonical Round-Trip Paraphrase & Co-Signing Handshake [v1.3.0 — CANDIDATE]
 

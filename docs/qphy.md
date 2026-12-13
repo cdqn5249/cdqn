@@ -2,8 +2,8 @@
 layout: default
 title: Qphy — Quang Physics (Discrete Field Dynamics, Computational Thermodynamics, and Physical Entropy Accounting)
 description: Computational thermodynamics, discrete exterior field mechanics, physical Q(anchors), and the world model
-version: 1.1.2
-updated: 2026-12-08
+version: 1.1.3
+updated: 2026-12-13
 author: Christophe Duy Quang Nguyen
 license: Scaling Source License (SSL) 1.0
 license_file: LICENSE.md
@@ -51,8 +51,8 @@ terms_used:
 | Field | Specification |
 |---|---|
 | **Document Title** | Qphy — Quang Physics: Discrete Field Dynamics, Computational Thermodynamics, and Physical Entropy Accounting |
-| **Version** | 1.1.2 |
-| **Last Updated** | 2026-12-08 |
+| **Version** | 1.1.3 |
+| **Last Updated** | 2026-12-13 |
 | **Author** | Christophe Duy Quang Nguyen |
 | **License** | [Scaling Source License (SSL) 1.0](https://github.com/cdqn5249/cdqn/blob/main/LICENSE.md) |
 | **Status** | Candidate Domain Specification — Category D ({% include term.html id="complexity-degree" text="Complexity Degree 3" %}) |
@@ -94,6 +94,10 @@ Under **Axiom 13** this is a new versioned artifact; the v1.1.0 record and all p
 ## Revision Record (v1.1.2)
 
 Under **Axiom 13** this is a new versioned artifact; the `Revision Record (v1.1.1)` and all prior records are preserved verbatim. This amendment resolves the verified open DeepReview v0.7 finding of `AiReviews/AiReviewQnIRv0.7_DeepReview.md` on §7.1: swapping two homogeneous differential forms flips the orientation `σ` if and only if both degrees `p` and `q` are odd (`(-1)^{p·q} = -1`); if either factor has even degree, they commute. No rule, anchor, or committed byte changes. No new term includes are introduced.
+
+## Revision Record (v1.1.3)
+
+Under **Axiom 13** this is a new versioned artifact; the `Revision Record (v1.1.2)` and all prior records are preserved verbatim. This amendment resolves the verified open findings of `AiReviews/AiReviewQnIRv0.8_DeepReview.md` (Part II.3 items 6 and 8): §7.1 gains the `leash(...)` Rung-0 erasure clarification; §4.1 mirrors the epistemic entropy-export clarification of `docs/simemp.md` §4.2; §7.2 item 4's ceiling is renamed to logical-work wording; §6.2 states the telemetry-envelope coupling between the double leashes; and the §5 `Q(Z_bus)` row's "static leakage leak" typo is corrected. No new term includes are introduced; the `terms_used` bijection is preserved exactly (32 == 32).
 
 ## Review Integration Record (v1.1.0)
 
@@ -219,6 +223,8 @@ $$dS = dS_{\text{int}} + dS_{\text{ext}}, \quad \text{where } dS_{\text{ext}} \l
 
 Thermal noise, bus line jitter, and transmission faults maximize internal entropy ($dS_{\text{int}} \gt 0$). The system restores internal order by exporting entropy through immutable, signed {% include term.html id="receipt" text="Road Receipts" %} ($\mathcal{R}_{\mathrm{road}}$).
 
+**Amendment [v1.1.3 — epistemic export mirror].** Mirroring `docs/simemp.md` §4.2: the entropy exported by a bounded receipt is **epistemic, not thermal** — a receipt compresses audit state for an external verifier, reducing the verifier's information uncertainty about the transition it attests. The physical act of allocating, hashing, signing, and transmitting that receipt is itself irreversible Layer-0 work and **increases** internal dissipation (`dS_internal > 0`) on the emitting node; the Prigogine balance above is an accounting-structure analogy, not an identity of thermodynamic quantities, and the physical energy ledger is carried separately by the Layer-0 Hardware Telemetry Envelope (§4.2, `docs/simemp.md` §4.4).
+
 ### 4.2. Physical Calibration of the Abstract Compute Unit U
 The transition from local origin {% include term.html id="q0" text="Q(0)" %} to unit {% include term.html id="q1" text="Q(1)" %} defines the {% include term.html id="compute-unit-u" text="Abstract Compute Unit U" %}:
 - **The Landauer Bound:** At ambient temperature ($T = 300\text{ K}$), erasing one bit of physical information dissipates minimal thermodynamic work into the environment:
@@ -261,7 +267,7 @@ In $\mathrm{Qphy}$, physical constants are not hardcoded static variables. They 
  │          │ (Bekenstein-Margolus Limit) │ ceilings and discrete state quantum│
  ├──────────┼─────────────────────────────┼────────────────────────────────────┤
  │ Q(Z_bus) │ DCC_ANCHOR_MEMORY_WALL_v1   │ Calibrated via bus line capacitance│
- │          │ (Ohmic Line Dissipation)    │ impedance and static leakage leak. │
+ │          │ (Ohmic Line Dissipation)    │ impedance and static leakage current. │
  ├──────────┼─────────────────────────────┼────────────────────────────────────┤
  │ Q(gauge) │ DCC_ANCHOR_DEC_D_v1         │ Verified via discrete coboundary   │
  │          │ (Poincaré Coboundary d²≡0)  │ topological nilpotency on mesh K.  │
@@ -315,6 +321,8 @@ Autonomous agents executing in the physical world are governed by two coupled en
 
 If the computational cost of planning a path exceeds available energy budgets, execution halts, forcing lower-complexity fallback actions.
 
+**Coupling [v1.1.3].** The two leashes above are coupled only through the Layer-0 Hardware Telemetry Envelope of `docs/simemp.md` §4.4: the Internal Leash's logical work `U_op`/`U_mem` converts to physical energy via the declared coefficients, and the External Leash is satisfiable only if that converted energy (plus the trajectory's kinetic/potential terms) fits `E_battery` — concretely, `α_compute · U_op + β_bus · U_mem <= E_battery` with `α_compute`/`β_bus` the profile-fixed worst-case coefficients. No direct identity between `U` and Joules exists; the envelope inequality is the sole coupling, and both leashes MUST be checked against it at admission.
+
 ### 6.3. Symplectic Preservation and Drift-Free Trajectories
 Physical dynamical trajectories are integrated using discrete symplectic morphisms:
 - Phase space volume (Liouville's theorem) is conserved exactly.
@@ -331,14 +339,14 @@ Under the {% include term.html id="no-implicit-rule" %}, every tensor interactio
 - **Permutation-Sensitive (`DCC_SYM_NON_COMMUTATIVE`):** Operations where order dictates causality or direction (e.g., sequential time steps $S_t \otimes S_{t+\Delta t}$, non-commutative rotor sandwiches $R \vec{v} R^\dagger$). Order is strictly preserved.
 - **Graded Anti-Commutative (`DCC_SYM_ANTI_COMMUTATIVE`):** Outer products of differential forms ($\vec{u} \wedge \vec{v} = -\, \vec{v} \wedge \vec{u}$). Swapping two homogeneous differential forms multiplies by the degree factor $(-1)^{p \cdot q}$, so the sign parity flips ($\sigma \to \mathcal{I}(\sigma)$) **if and only if both degrees $p$ and $q$ are odd**; if either factor has even degree, the forms commute ($(-1)^{p \cdot q} = +1$).
 
-**Rung-0 active checks [v1.1.1].** At Rung 0, `Qphy` actively checks only the declared `Qphy<unit(...)>` unit identity (Gate 9, `E_UNIT_MISMATCH`) and the `leash(...)` telemetry bound; the DEC / simplicial structures of this section (graded cochains, the exterior derivative, and their sign conditions) are Rung-1+ design targets, deferred and not executed.
+**Rung-0 active checks [v1.1.1].** At Rung 0, `Qphy` actively checks only the declared `Qphy<unit(...)>` unit identity (Gate 9, `E_UNIT_MISMATCH`) and the `leash(...)` telemetry bound; the DEC / simplicial structures of this section (graded cochains, the exterior derivative, and their sign conditions) are Rung-1+ design targets, deferred and not executed. **[v1.1.3 clarification]** The `leash(...)` bound is **not** runtime-enforced at Rung 0: lowering treats `leash(...)` as a `0 U` pass-through/erasure identity (`docs/qnlang.md` §7.1; `docs/dcc_profile.md` §6 records it pass-through), so the only actively checked Rung-0 physical contract is unit identity; telemetry-leash enforcement is deferred with the §6.2 coupling above.
 
 ### 7.2. The Four-Axis Bounded Context Range (R_ctx)
 Physical state evaluations cannot occur across unbounded continuous space. Every physical evaluation requires an explicit Context Range:
 1. **Scale Range:** Discrete zoom window $[z_{\min}, z_{\max}]$ parameterizing lattice resolution $\delta_z(d)$.
 2. **Causal Horizon Range:** Monotonic causal index interval $[\kappa_{\mathrm{start}}, \kappa_{\mathrm{end}}]$.
 3. **Dimensional Metric Frame:** Orthogonal spacetime frame $\mathcal{D}_{\mathrm{frame}} = \{d_t, d_x, d_y, d_z\}$.
-4. **Thermodynamic Budget:** Maximum permissible Landauer work ceiling $W \le W_{\mathrm{budget}}$.
+4. **Thermodynamic Budget:** Maximum permissible logical work ceiling $W \le W_{\mathrm{budget}}$.
 
 ---
 

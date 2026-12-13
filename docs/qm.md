@@ -2,8 +2,8 @@
 layout: default
 title: Qm — Quang Mathematics (Constructive Numeric and Relational Substrate)
 description: Canonical specification of the constructive numeric, relational, and algebraic substrate
-version: 1.4.3
-updated: 2026-12-08
+version: 1.4.4
+updated: 2026-12-13
 author: Christophe Duy Quang Nguyen
 license: Scaling Source License (SSL) 1.0
 license_file: LICENSE.md
@@ -54,8 +54,8 @@ terms_used:
 | Field | Specification |
 |---|---|
 | **Document Title** | Qm — Quang Mathematics: Constructive Numeric and Relational Substrate |
-| **Version** | 1.4.3 |
-| **Last Updated** | 2026-12-08 |
+| **Version** | 1.4.4 |
+| **Last Updated** | 2026-12-13 |
 | **Author** | Christophe Duy Quang Nguyen |
 | **License** | [Scaling Source License (SSL) 1.0](https://github.com/cdqn5249/cdqn/blob/main/LICENSE.md) |
 | **Status** | Canonical Domain Specification — Category D (Local-First Base Domain) |
@@ -95,6 +95,10 @@ Under **Axiom 13** this is a new versioned artifact; the v1.4.1 record and all p
 ## Alignment Record (v1.4.3)
 
 Under **Axiom 13** this is a new versioned artifact; the `Alignment Record (v1.4.2)` and all prior records and tables are preserved verbatim. This amendment resolves the verified open DeepReview v0.7 findings of `AiReviews/AiReviewQnIRv0.7_DeepReview.md` without altering core `Qm` semantics: §5.3 corrects the zero-quotient condition of Euclidean division to `0 <= A < |B|` (a negative `A` can yield `C < 0` while `0 <= R < |B|` holds); §4.1 corrects the incremental-digit range for `k >= 1` to `κ(k)/κ(k-1) - 1` and clarifies `d_0 = q_0 ∈ ℕ_{≤ H_max}`; §5.5.I states the identity base's logarithmic height as `0` (`h(Q(1)) = 0`, distinct from the `Cons_B` chain depth `h_cons(Q(1)) = 1` of §3.6); and §5.3 distinguishes pre-dispatch gateway interception of division by origin (`REJECTION_BY_GATEWAY`) from runtime zero-divisor evaluation (`DIVISION_BY_ZERO_REJECTED`, `docs/abstractionLayers.md` §3.6 and `docs/qnir_semantics.md` §2.5). No numeric rule, tuple form, or committed vector changes. No new term includes are introduced.
+
+## Alignment Record (v1.4.4)
+
+Under **Axiom 13** this is a new versioned artifact; the `Alignment Record (v1.4.3)` and all prior records and tables are preserved verbatim except the two unbalanced-delimiter typos this record explicitly owns. This amendment resolves the verified open findings of `AiReviews/AiReviewQnIRv0.8_DeepReview.md` (Part II.3): §3.4's Form 1 collapsed residual is corrected to identically `Q(0)` (nonzero residuals are Form 2 handles, §5.7 rational pairs, or finer-quantum numerators); §4.3's `ZOOM=4` lowering is restricted to nonnegative mantissas per the frozen QnIR contract (negative dyadic leaves lower via `TUPLE` rational/sign wrapper or reject); §5.3/§5.6.III align negative factorials on the sealed `DIVISION_BY_ZERO_REJECTED` status and §5.5.III binds the indeterminate-origin receipt to `REJECTION_BY_GATEWAY` (both per `docs/abstractionLayers.md` §3.6); the §3.6/§4.3/§6 hash-equality clauses are qualified by F6/QO-24 canonical pre-image verification; and the unbalanced delimiters in §5.5.IV are corrected (the §5.5.II zoom delimiter was already balanced). No new term includes are introduced; the `terms_used` bijection is preserved exactly (35 == 35).
 
 ## Review Integration Record (v1.3.0)
 
@@ -280,6 +284,8 @@ The remainder is never discarded silently. It acts as the exact, causal input st
 
 Which form is carried is declared in the tuple's type tag; mixing forms inside one tuple is unencodable.
 
+**Amendment [v1.4.4 — Form 1 residual correction; supersedes the collapsed-residual sentence above for the current context].** Since `δ_z(d) ≤ 1` at every zoom (κ(z) ≥ 1, §3.3), the only integer in the half-open cell `[0, δ_z(d))` is `0`: a **Form 1 collapsed residual is identically `Q(0)`** (the baseline clause "when additionally `r_z = Q(0)`" was vacuous). Nonzero residuals are never carried as collapsed integers: they are carried as Form 2 commitment handles, as canonical rational pairs (§5.7), or re-expressed at a finer declared zoom quantum (§4.1 cascade) where the cleared numerator is an integer count of finer cells. §5.1–§5.2 partitions and the §6 enclosures read consistently under this correction: the §6 point interval is the Form 1 case (residual exactly `Q(0)` after expansion), and a nonzero `r_A` there denotes the rational-pair/handle residual value, not a collapsed integer.
+
 ### 3.5. Dimensional Orthogonality ({% include term.html id="dimension-d" text="Dimension d" %})
 The axis parameter $$d_k$$ ensures that metric units remain orthogonal. Remainders along dimension $$d_i$$ cannot cancel, add to, or combine with remainders along dimension $$d_j$$ ($$i \neq j$$).
 
@@ -410,6 +416,10 @@ the representation is algebraically exact.
 
 **Zoom sign and QnIR lowering [v1.4.1].** The convention `δ_z = Q(1)/κ(z)` fixes `δ_z` as a **positive** scale subdivision at zoom `z`. QnIR's binary `ZOOM=4` word denotes the exact dyadic quantity `m·2^z` (`docs/qnir_semantics.md` §2.3, frozen), while at the `Dyadic` schedule `κ(z) = 2^z` so a Qm leaf is `σ · q_{z_min} · 2^{-z_min}`. The two conventions therefore differ in sign, and a Qm dyadic leaf lowers to QnIR with the **negated** exponent `z_qnir = -z_min`: encoded as an `INT_NEG` magnitude word for `z_min > 0` and as `INT_POS 0` for `z_min = 0`, with odd mantissa `σ · q_{z_min}` — never `+z_min`. Under that negation `(σ · q_{z_min}) · 2^{z_qnir} = σ · q_{z_min} · 2^{-z_min}` reproduces the leaf exactly, so the lowering is sign-correct and lossless. `Decimal` and `Factorial` schedules are not powers of two: no exponent-only `ZOOM=4` word can denote their leaves, so those leaves lower to QnIR **exact integer / `TUPLE` rationals** (numerator and denominator as exact integer words, canonicalized under §3.6's binary radix), never to dyadic `ZOOM=4` words. This keeps the zoom sign convention uniform across schedules without asserting a false binary denotation.
 
+**Amendment [v1.4.4 — `ZOOM=4` sign restriction; supersedes the lossless claim above for the current context].** The claim that every dyadic leaf lowers losslessly with negated exponent is corrected: QnIR's frozen `ZOOM=4` contract (`docs/qnir_semantics.md` §2.3; the non-negative-mantissa restriction in `value.rs`) rejects a negative mantissa at nonzero exponent with `E_LOWERING_AMBIGUOUS`. `ZOOM=4` lowering is therefore restricted to nonnegative leaves (σ = ⊕, odd mantissa `q_{z_min}`); a negative dyadic leaf with `z_min > 0` lowers as an exact `TUPLE` rational (sign-magnitude numerator/denominator pair, §5.7) or a sign wrapper around the positive dyadic word, and MUST NOT be encoded as a negative-mantissa `ZOOM=4` word. Zero leaves are unaffected.
+
+**Amendment [v1.4.4 — hash-equality qualification; applies at §3.6, §4.3 above, and §6].** The identity clauses stating `H(A) = H(B)` if and only if `A ≡ B` are qualified: value equivalence is equality of **canonical normalized encodings**; digest equality is a content-addressing index only, subject to canonical pre-image verification under F6/QO-24 (full encoding comparison, `qir-artifact-cmp-1` collision buckets). The §6 `Rel` equivalence branch reads accordingly (both residuals collapsed and canonical encodings equal after §4.3 normalization, hashes serving as the index).
+
 ---
 
 ## 5. Elementary Morphisms (R-Algebra)
@@ -493,6 +503,8 @@ Therefore, candidate solutions in $$\mathrm{Qm}$$ inhabit a finite discrete latt
 
 This distinction is normative across the corpus: conflating bounded search failure with impossibility is a semantic drift and is rejected at gateways.
 
+**Amendment [v1.4.4 — negative-factorial terminal status].** The example above naming the negative-factorial argument of §5.6.III as a `NO_SOLUTION` case is corrected: `(−k)!` is intercepted as division by origin (§5.6.III) and records the sealed Axiom-6 terminal status `DIVISION_BY_ZERO_REJECTED` (`docs/abstractionLayers.md` §3.6 closed twelve-status set). `NO_SOLUTION` remains reserved for constructive impossibility proofs proper (for example the §5.5.IV even-root obstruction); bounded-search exhaustion remains `RECEIPT_BUDGET_EXHAUSTED` as stated.
+
 #### Terminal Rejection
 
 Attempted division by origin $$Q(0)$$ violates the DCC constraint and is intercepted deterministically at the gateway, emitting the immutable receipt `RECEIPT_DIVISION_BY_ZERO_REJECTED` with sealed Axiom-6 terminal status `REJECTION_BY_GATEWAY` and code `ERR_DIV_ZERO` for the **pre-dispatch gateway interception** (the earlier bare `REJECTED` label is not a sealed status; `docs/abstractionLayers.md` §3.6). A zero-divisor evaluated **inside the runtime** instead lifts to the sealed terminal `DIVISION_BY_ZERO_REJECTED` (`docs/qnir_semantics.md` §2.5, `DOMAIN_ERROR`), so the two paths are distinguished rather than conflated.
@@ -535,14 +547,16 @@ Under the {% include term.html id="no-implicit-rule" %}, boundary conditions are
 - **Indeterminate Origin Power ($$Q(0)^{Q(0)}$$):** An unparameterized $$0^0$$ evaluation is prohibited across gateways. Unless the calling profile carries an explicit contract (`DCC_ZERO_EXPONENT_v1`), execution halts with `RECEIPT_INDETERMINATE_ORIGIN_EXPONENT`.
 - **Negative Origin Power ($$Q(0)^{-k}$$):** Evaluating $$Q(0)^{-k} \equiv Q(1) / Q(0)^k$$ requires division by origin $$Q(0)$$, terminating immediately with `RECEIPT_DIVISION_BY_ZERO_REJECTED`.
 
+**Amendment [v1.4.4 — origin-exponent status binding].** `RECEIPT_INDETERMINATE_ORIGIN_EXPONENT` is not itself a sealed terminal status: an unparameterized `0^0` evaluation halts with sealed Axiom-6 terminal status `REJECTION_BY_GATEWAY` (`docs/abstractionLayers.md` §3.6), the indeterminate-origin receipt serving as its reason record. A profile carrying `DCC_ZERO_EXPONENT_v1` that defines the value explicitly is unaffected.
+
 #### IV. Radical Morphisms and Dimensional Promotion
 Roots are defined constructively as polynomial Diophantine equations under `OP_ROOT`:
 
 $$\sqrt[n]{A} \implies \mathrm{Find} \; X \quad \mathrm{such} \; \mathrm{that} \quad X^n - A = Q(0)$$
 
 - **Singularity of Root Zero ($$\sqrt[Q(0)]{A}$$):** Expressed as rational exponent $$A^{\frac{Q(1)}{Q(0)}}$$, extracting the $$Q(0)$$-th root requires division by origin in the exponent denominator. The gateway halts execution with `RECEIPT_DIVISION_BY_ZERO_REJECTED`.
-- **Odd Roots of Negative Scalars ($$n \in \mathcal{Q}_{\mathrm{odd}}$$$):** Because an odd number of spatial reflections preserves negative orientation ($$\ominus^n = \ominus$$), odd roots of negative quantities are algebraically closed within 1D discrete space ($$\mathcal{Q}_1$$). For example, $$\sqrt[3]{\ominus 8} = \ominus 2$$ under Terminal Exactness.
-- **Even Roots of Negative Scalars ($$n \in \mathcal{Q}_{\mathrm{even}}$$$):** In 1D scalar space, no orientation satisfies $$\sigma \otimes \sigma = \ominus$$. An attempt to compute $$\sqrt{\ominus A}$$ in 1D is intercepted by the gateway and promoted to Dimension 2 ($$d_2$$) as an oriented planar bivector blade in Clifford Geometric Algebra ($$\mathcal{C}\ell_{p,q}$$):
+- **Odd Roots of Negative Scalars ($$n \in \mathcal{Q}_{\mathrm{odd}}$$):** Because an odd number of spatial reflections preserves negative orientation ($$\ominus^n = \ominus$$), odd roots of negative quantities are algebraically closed within 1D discrete space ($$\mathcal{Q}_1$$). For example, $$\sqrt[3]{\ominus 8} = \ominus 2$$ under Terminal Exactness.
+- **Even Roots of Negative Scalars ($$n \in \mathcal{Q}_{\mathrm{even}}$$):** In 1D scalar space, no orientation satisfies $$\sigma \otimes \sigma = \ominus$$. An attempt to compute $$\sqrt{\ominus A}$$ in 1D is intercepted by the gateway and promoted to Dimension 2 ($$d_2$$) as an oriented planar bivector blade in Clifford Geometric Algebra ($$\mathcal{C}\ell_{p,q}$$):
 
 $$\sqrt{\ominus Q(1)} \implies \vec{e}_1 \wedge \vec{e}_2 \quad (\mathrm{where} \; (\vec{e}_1 \wedge \vec{e}_2)^2 = -Q(1))$$
 

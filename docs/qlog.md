@@ -2,8 +2,8 @@
 layout: default
 title: Qlog — Quang Logics (Constructive Type Theory, Pattern Verification, and Epistemic Deduction)
 description: Canonical Qlog specification — constructive type theory, inferential modes, and pattern verification
-version: 1.2.2
-updated: 2026-12-08
+version: 1.2.3
+updated: 2026-12-13
 author: Christophe Duy Quang Nguyen
 license: Scaling Source License (SSL) 1.0
 license_file: LICENSE.md
@@ -47,8 +47,8 @@ terms_used:
 | Field | Specification |
 |---|---|
 | **Document Title** | Qlog — Quang Logics: Constructive Type Theory, Pattern Verification, and Epistemic Deduction |
-| **Version** | 1.2.2 |
-| **Last Updated** | 2026-12-08 |
+| **Version** | 1.2.3 |
+| **Last Updated** | 2026-12-13 |
 | **Author** | Christophe Duy Quang Nguyen |
 | **License** | [Scaling Source License (SSL) 1.0](https://github.com/cdqn5249/cdqn/blob/main/LICENSE.md) |
 | **Status** | Candidate Domain Specification — Category D ({% include term.html id="complexity-degree" text="Complexity Degree 3" %}) |
@@ -88,6 +88,10 @@ Under **Axiom 13** this is a new versioned artifact; the v1.2.0 record and all p
 ## Revision Record (v1.2.2)
 
 Under **Axiom 13** this is a new versioned artifact; the `Revision Record (v1.2.1)` and all prior records are preserved verbatim. This amendment resolves the verified open DeepReview v0.7 findings of `AiReviews/AiReviewQnIRv0.7_DeepReview.md`: §5.2's breakeven prose is inverted to match the governing inequality (retrieval is admitted only when it is consequently faster and cheaper than direct inferential re-derivation); §6's Memory Wall Latency Harvester diagram replaces the deprecated `OP_REWRITE` alias with `OP_SATURATE`; §2.1 distinguishes the pre-dispatch gateway interception of division by origin (`REJECTION_BY_GATEWAY`) from runtime zero-divisor evaluation (`DIVISION_BY_ZERO_REJECTED`); and a Rung-0 vs. Rung-1+ demarcation note records which Qlog constructs are active in Rung-0. No new term includes are introduced.
+
+## Revision Record (v1.2.3)
+
+Under **Axiom 13** this is a new versioned artifact; the `Revision Record (v1.2.2)` and all prior records are preserved verbatim. This amendment resolves the verified open findings of `AiReviews/AiReviewQnIRv0.8_DeepReview.md` (Part II.3 items 3 and 6, item 8 in part): §2.3 gains the `Q(reuse)` Rung-0 erasure clarification; §6 gains the harvester ephemeral/advisory bound and the Rung-1+ hardware-hypothesis framing; §4.3 item 3's ceiling is renamed to logical-work wording. The v1.2.0 record row 2 `H(S_t` escaped-pipe rendering was checked and is correct Markdown table escaping inside its table cell — no change. No new term includes are introduced; the `terms_used` bijection is preserved exactly (28 == 28).
 
 ## Review Integration Record (v1.2.0)
 
@@ -161,7 +165,7 @@ A {% include term.html id="q-workflows" text="Q(workflow)" %} is a goal-directed
 | **Execution Currency** | The atomic **Road Receipt** ($\mathcal{R}_{\mathrm{road}}$). | An assembled **Chained Receipt Vector** ($\vec{\mathcal{R}}_{\mathrm{road}}$). |
 | **Optimization Target** | Optimized via {% include term.html id="q-bypass" %} and cached via {% include term.html id="q-reuse" %}. | Optimized via recursive self-optimization ({% include term.html id="qn-rsi" %}). |
 
-**Rung-0 demarcation [v1.2.2].** At Rung 0, `Q(pattern)`, `Q(workflow)`, and `Q(reuse)` are active; `Q(abduce)` and `Q(prefetch)` (specified in §6.3 and §7.2) are deferred to Rung 1+ per `docs/qnlang.md` §5.4.
+**Rung-0 demarcation [v1.2.2].** At Rung 0, `Q(pattern)`, `Q(workflow)`, and `Q(reuse)` are active; `Q(abduce)` and `Q(prefetch)` (specified in §6.3 and §7.2) are deferred to Rung 1+ per `docs/qnlang.md` §5.4. **[v1.2.3 clarification]** `Q(reuse)` at Rung 0 is a `0 U` domain-erasure identity in lowering (`docs/qnlang.md` §7.1; calibrated `reuse`/`bypass` admission is unexercised per `docs/dcc_profile.md` §6): the two-axis `Admit(Q(reuse))` predicate is fully specified but no calibrated lookup admission is executed at Rung 0, and `Q(bypass)` is likewise decoupled from calibration per `docs/simemp.md` v1.4.4.
 
 ---
 
@@ -258,7 +262,7 @@ Under the {% include term.html id="boc-policy" text="Best of Choices (BOC) Polic
 Under **Axiom 11** and **Axiom 14**, any emergent logical mode $M_{\mathrm{new}}$ must satisfy four gateway verification invariants before inclusion into $\mathcal{L}_{\mathrm{modes}}$:
 1. **Explicit DCC Contract:** Wrapped in an explicit profile contract (`DCC_LOGIC_MODE_<ID>_vN`).
 2. **Deterministic Reduction:** Operates over `Qexpr` CAE-DAGs with zero floating-point semantics.
-3. **Finite Landauer Dissipation Ceiling:** Bounded by an explicit work allocation: $W(M_{\mathrm{new}}) \le W_{\mathrm{budget}}$ in units of $U$.
+3. **Finite Logical Work Ceiling:** Bounded by an explicit work allocation: $W(M_{\mathrm{new}}) \le W_{\mathrm{budget}}$ in units of $U$.
 4. **Receipt-Emitting Totality:** Terminates unconditionally in a declared terminal receipt (`SUCCESS`, `INCONCLUSIVE`, `BUDGET_EXHAUSTED`, or `REJECTION_BY_GATEWAY`; the earlier bare `REJECTED` label is not a sealed Axiom-6 status).
 
 ---
@@ -316,6 +320,8 @@ During memory-stall windows ($\Delta t_{\mathrm{stall}}$), $\mathrm{Qlog}$ sched
 - **$\mathcal{O}(1)$ Preemption:** Background tasks yield or commit in a single clock cycle the instant data arrives on the bus, adding zero latency to primary execution.
 - **Deterministic Sandboxing:** Harvester tasks execute in read-only registers and cannot mutate sealed state.
 - **Thermal Metering:** Background execution is throttled by the local {% include term.html id="metric-envelope" %}, halting if temperature telemetry approaches hardware limits.
+
+**Amendment [v1.2.3 — harvester observability bound; supersedes the commit-timing reading above for the current context].** Background equality saturation (`OP_SATURATE`), speculative candidate auditing, and Markov transition-weight recomputation are strictly **ephemeral and advisory**: their outputs never mutate state visible to governed replay on the basis of physical bus-arrival timing or thermal throttling, preserving the Observational Determinism Invariant of `docs/simemp.md` §1 (`H(S_t | D(S_t)) = 0`). Any harvester result that is to affect governed execution MUST cross a deterministic step-count boundary as a declared, receipted input — never a same-cycle commit gated on bus data arrival. The "read-only registers / single-cycle commit" model of §6.2 is a **Rung-1+ hardware co-design hypothesis**, not a claim about commodity Layer-0 silicon; absent specialized shadow-register or transactional hardware it MUST be read as a bounded-step yield model (L1-scratchpad residency with deterministic-step preemption).
 
 ### 6.3. Deterministic Prefetch, Overlap Credit, and the Never-Feeds-Back Boundary **[v1.2.0 — CANDIDATE]**
 
