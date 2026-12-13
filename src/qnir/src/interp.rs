@@ -1231,10 +1231,13 @@ impl<'a> Machine<'a> {
                     }
                     let arity = arg_sigs.len();
                     let (csids, cargs) = make_sids(&cb, arity, arity);
-                    // T127: peak simultaneously live static ids (exact
-                    // backward liveness, draft.36.3). Mirrors Python's
-                    // `frame_live_values` / `callee_live.append`.
-                    let live = peak_live_values(&cb, &csids, &cargs);
+                    // T127/T177: peak simultaneously live static ids (exact
+                    // backward liveness, draft.36.3), folded with the largest
+                    // declared block arity so the OP_CALL backstop also covers
+                    // non-entry blocks. Mirrors Python's `frame_live_values` /
+                    // `callee_live.append`.
+                    let live = peak_live_values(&cb, &csids, &cargs)
+                        .max(cb.iter().map(|b| b.arg_bnds.len() as u64).max().unwrap_or(0));
                     callee_sids.push(csids);
                     callee_arg_sids.push(cargs);
                     callee_live.push(live);
@@ -1587,6 +1590,11 @@ impl<'a> Machine<'a> {
             (tb.arg_bnds.clone(), self.callee_arg_sids[prog - 1][target as usize].clone())
         };
         if values.len() != tbnds.len() || tsids.len() != values.len() {
+            return Err(etc_err());
+        }
+        // T177 runtime backstop: `active_args` must never exceed the
+        // profile's `f_max`, for entry and callee blocks alike.
+        if tsids.len() as u64 > self.profile.f_max {
             return Err(etc_err());
         }
         for (v, sig) in values.iter().zip(tbnds.iter()) {

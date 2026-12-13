@@ -1362,9 +1362,12 @@ class Machine:
                     if ii < len(sids[bi]):
                         ins["sid"] = sids[bi][ii]
             self.callee_arg_sids.append(arg_sids)
-            # T127: peak simultaneously live static ids (exact backward
-            # liveness, draft.36.3). Mirrors Rust `peak_live_values`.
-            self.callee_live.append(frame_live_values(cb, arity))
+            # T127/T177: peak simultaneously live static ids (exact backward
+            # liveness, draft.36.3), folded with the largest declared block
+            # arity so the OP_CALL backstop also covers non-entry blocks.
+            # Mirrors Rust `peak_live_values`.
+            self.callee_live.append(max(frame_live_values(cb, arity),
+                                        max((b.get("arity", 0) for b in cb), default=0)))
             self.callees.append((cb, sids, bh_fn(cb, profile["gateway"],
                                                 lambda i: ins_charge(i, profile),
                                                 profile["trip_ceiling"], profile["s_max"]) or 0,
@@ -1511,6 +1514,10 @@ class Machine:
         bnds = self._cur_blocks[target]["arg_bnds"]
         tsids = self._cur_arg_sids[target]
         if len(values) != len(bnds) or len(tsids) != len(values):
+            raise Rejection("EXPRESSION_TOO_COMPLEX")
+        # T177 runtime backstop: `active_args` must never exceed the
+        # profile's `f_max`, for entry and callee blocks alike.
+        if len(values) > self.profile["f_max"]:
             raise Rejection("EXPRESSION_TOO_COMPLEX")
         for v, sig in zip(values, bnds):
             if sig[0] == "container":
@@ -4020,7 +4027,7 @@ def frame_live_values(blocks, argc):
 
 
 def calls_ok_with_limits(depth, max_frame_live, c_max, f_max):
-    """T93/T123 mirror of src/qnir/src/calls.rs: full frame live-value ceiling."""
+    """T93/T123/T177 mirror of src/qnir/src/calls.rs: `max(peak, max_b arity(b))` ceiling."""
     if depth > c_max:
         return f"statically illegal - C_max exceedance ({depth} > {c_max})"
     if max_frame_live > f_max:
@@ -4128,7 +4135,11 @@ def eval_cbor(path, budget=1000):
             cb = []
         callee_blocks.append(cb)
         argc = len(rec[1]) // 32
-        max_frame_live = max(max_frame_live, max(frame_live_values(cb, argc), argc) if cb else argc)
+        # T177: the arity term covers every block (`max_b arity(b)`), not
+        # only block 0's `argc` — a non-entry block declaring
+        # `arity > f_max` binds that many `active_args` at runtime.
+        max_arity = max((b.get("arity", 0) for b in cb), default=0)
+        max_frame_live = max(max_frame_live, max(frame_live_values(cb, argc), argc, max_arity) if cb else argc)
     callee_targets = [call_targets(cb) for cb in callee_blocks]
     depth = declared_depth(call_targets(env["blocks"]), callee_targets)
     if calls_ok_with_limits(depth, max_frame_live, profile["c_max"], profile["f_max"]):

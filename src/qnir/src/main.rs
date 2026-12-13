@@ -2175,8 +2175,12 @@ fn eval_cbor(path: &str, budget: u64) {
                     Some(Cbor::Bytes(x)) => interp::dec_bound_sigs(x).map(|s| s.len() as u64).unwrap_or(0),
                     _ => 0,
                 };
+                // T177: the arity term covers every block (`max_b arity(b)`),
+                // not only block 0's `argc` — a non-entry block declaring
+                // `arity > f_max` binds that many `active_args` at runtime.
+                let max_arity = calls::max_block_arity(b, true).unwrap_or(argc);
                 max_frame_live = max_frame_live.max(
-                    calls::frame_peak_live(b, argc, max_tag).unwrap_or(argc).max(argc)
+                    calls::frame_peak_live(b, argc, max_tag).unwrap_or(argc).max(argc).max(max_arity)
                 );
             } else {
                 callee_targets.push(Vec::new());

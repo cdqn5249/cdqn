@@ -124,6 +124,45 @@ pub fn call_targets_all(stream: &[u8], allow_ext: bool) -> Result<Vec<u64>, Stri
     call_targets_inner(stream, None, allow_ext)
 }
 
+/// T177: largest declared block arity (`max_b arity(b)`) over a
+/// self-delimiting callee stream. Non-entry blocks bind that many edge
+/// arguments into `active_args` at runtime, so the static `F_max` metric
+/// must cover every block, not only block 0's `argc`. Mirrors Python's
+/// `max(b["arity"] for b in cb)` at the gateway.
+pub fn max_block_arity(stream: &[u8], allow_ext: bool) -> Result<u64, String> {
+    let words = crate::value::words_of(stream)?;
+    let mut r = crate::value::WordReader::new(&words);
+    let mut best = 0u64;
+    while r.i < words.len() {
+        r.next("block id")?;
+        let argc = r.take_count("block argument signature")?;
+        best = best.max(argc as u64);
+        for _ in 0..argc {
+            let rtag = r.next("instruction")?;
+            if rtag == 2 {
+                let subtype = r.next("instruction")?;
+                let n = match subtype {
+                    1 => 2,
+                    2 => 3,
+                    _ => return Err("unknown container subtype".to_string()),
+                };
+                for _ in 0..n {
+                    crate::value::skip_value(&mut r)?;
+                }
+            } else if rtag != 1 && rtag != 3 {
+                return Err("unknown result type tag".to_string());
+            } else {
+                crate::value::skip_value(&mut r)?;
+            }
+        }
+        let cnt = r.take_count("instruction count")?;
+        for _ in 0..cnt {
+            crate::insn::dec_insn_gated(&mut r, allow_ext)?;
+        }
+    }
+    Ok(best)
+}
+
 fn call_targets_inner(stream: &[u8], n_blocks: Option<u64>, allow_ext: bool) -> Result<Vec<u64>, String> {
     let words = crate::value::words_of(stream)?;
     let mut r = crate::value::WordReader::new(&words);
@@ -191,11 +230,14 @@ pub fn declared_depth(entry_targets: &[u64], callee_targets: &[Vec<u64>]) -> u64
     d.into_iter().max().unwrap_or(0)
 }
 
-/// T93/T127: enforce the resolved profile's declared call ceilings. `depth`
-/// is the declared call-chain length and `max_frame_live` the largest callee
-/// metric `max(peak simultaneously live, argc)` (T127 exact backward liveness
-/// — §8.3/§8.6 K6c as adjudicated at draft.36.3). `src/qnir/src/interp.rs`
-/// enforces the same profile ceilings at runtime.
+/// T93/T127/T177: enforce the resolved profile's declared call ceilings.
+/// `depth` is the declared call-chain length and `max_frame_live` the largest
+/// callee metric `max(peak simultaneously live, max_b arity(b))` (T127 exact
+/// backward liveness — §8.3/§8.6 K6c as adjudicated at draft.36.3; T177
+/// extends the arity term from block 0's `argc` to every block, since
+/// `bind_edge_args` binds `arity(b)` entries into `active_args` on entry to
+/// any block). `src/qnir/src/interp.rs` enforces the same profile ceilings
+/// at runtime.
 pub fn calls_ok_with_limits(depth: u64, max_frame_live: u64, c_max: u64, f_max: u64) -> Result<(), String> {
     if depth > c_max {
         return Err(format!("statically illegal — C_max exceedance ({} > {})", depth, c_max));
@@ -402,6 +444,24 @@ mod tests {
         words.extend_from_slice(&[5, 2, 3, 1, 1, 1, 255, 0]);
         words.extend_from_slice(&[31, 1, 4, 0]);
         assert_eq!(frame_peak_live(&words_to_stream(&words), 1, 37), Ok(3));
+    }
+
+    #[test]
+    fn t177_max_block_arity_covers_non_entry_blocks() {
+        // B0(argc=1): JMP B1(a0 x65); B1(arity=65): RET(a1). The largest
+        // declared arity is the non-entry block's 65, not block 0's argc=1.
+        let mut words = vec![0u64, 1, 1, 1, 1, 255, 1, 12, 1, 65];
+        words.extend(vec![0u64; 65]);
+        words.push(0); // trailing ext word after JMP
+        words.extend([1u64, 65]);
+        for _ in 0..65 {
+            words.extend([1u64, 1, 1, 255]);
+        }
+        words.extend([1u64, 31, 1, 1, 0]);
+        assert_eq!(max_block_arity(&words_to_stream(&words), true), Ok(65));
+        // Single-block stream: the maximum is block 0's argc itself.
+        let words1 = vec![0u64, 1, 1, 1, 1, 255, 1, 31, 1, 0, 0];
+        assert_eq!(max_block_arity(&words_to_stream(&words1), true), Ok(1));
     }
 
     #[test]
