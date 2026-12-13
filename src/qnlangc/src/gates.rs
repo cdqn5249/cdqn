@@ -7,6 +7,22 @@ use crate::diag::{Diag, Span};
 use crate::qtype::QType;
 use std::collections::{HashMap, HashSet};
 
+/// T182: path context recorded on every collected call — branch arms
+/// (`Arm`) and loop/fold bodies (`Loop`, with the body block scope and any
+/// fold binders) — driving path-sensitive affine evaluation in `check_inner`.
+#[derive(Clone, PartialEq, Eq, Debug)]
+enum CtxFrame {
+    Arm { group: u32, arm: u32, scope: usize },
+    Loop {
+        id: u32,
+        body_scope: usize,
+        binders: Vec<String>,
+        /// T182: names flowing out of the loop tail (carried versions).
+        live_out: Vec<String>,
+        tail_node: Option<NodeId>,
+    },
+}
+
 #[derive(Default)]
 struct Facts {
     /// (name, span, binder scope). De Bruijn binders are scope-local (§2.1).
@@ -28,8 +44,17 @@ struct Facts {
     /// isolates affine tracking per top/block (see `container_decl_scope`).
     containers: Vec<(String, Span, bool, usize)>,
     qprim_bounds: Vec<(String, Option<String>, Option<String>, Span)>, // core, target ty, unit, span
-    /// (name, args, span, walk scope at the call site).
-    calls: Vec<(String, Vec<NodeId>, Span, usize)>,
+    /// (name, args, span, walk scope at the call site, path context, call node).
+    calls: Vec<(String, Vec<NodeId>, Span, usize, Vec<CtxFrame>, NodeId)>,
+    /// T182: walk-time path-context stack (branch arms / loop bodies).
+    ctx_stack: Vec<CtxFrame>,
+    next_group: u32,
+    next_loop: u32,
+    /// T182: spans of bare expression statements discarding a container.
+    bare_drops: Vec<Span>,
+    /// T182: branch group id -> arm scopes by arm index (silent arms pad
+    /// branch reconciliation with the untouched base state).
+    branch_groups: HashMap<u32, Vec<usize>>,
     loads: Vec<(bool, Span)>,
     folds: Vec<(String, bool, Span)>,
     /// T140: statically declared literal fold iteration counts
@@ -235,6 +260,40 @@ fn expr_is_container(p: &Program, f: &Facts, scope: usize, id: NodeId) -> bool {
     }
 }
 
+/// T182: a bare (unbound) statement expression whose value is an owned
+/// linear container — ctor, version-producing builtin, or a user call
+/// returning a container — discards that container with no drop.
+fn bare_container_expr(p: &Program, f: &Facts, id: NodeId) -> bool {
+    match &p.node(id).kind {
+        NodeKind::Ctor { name, .. } => name == "arr_new" || name == "tbl_new",
+        NodeKind::Call { name, args } => {
+            if matches!(name.as_str(), "arr_set" | "store" | "batch") {
+                return true;
+            }
+            let fname = if name == "call" {
+                args.first().and_then(|a| match &p.node(*a).kind {
+                    NodeKind::Ident(s) => Some(s.clone()),
+                    _ => None,
+                })
+            } else {
+                Some(name.clone())
+            };
+            fname.map(|n| pattern_ret_has_container(p, f, &n)).unwrap_or(false)
+        }
+        NodeKind::Block { tail: Some(t), .. } => bare_container_expr(p, f, *t),
+        _ => false,
+    }
+}
+
+fn pattern_ret_has_container(p: &Program, f: &Facts, name: &str) -> bool {
+    p.tops.iter().any(|t| match &t.kind {
+        TopKind::Pattern { name: n, ret, .. } | TopKind::Workflow { name: n, ret, .. } => {
+            n == name && !ret.is_empty() && has_container(&resolve_type(&f.aliases, ret))
+        }
+        _ => false,
+    })
+}
+
 fn static_qprim(p: &Program, id: NodeId) -> Option<i128> {
     match &p.node(id).kind {
         NodeKind::QPrim { core, neg, .. } => {
@@ -264,6 +323,24 @@ fn new_scope(f: &mut Facts) -> usize {
     s
 }
 
+/// T182: loop/fold body tail analysis for the carried-version exemption.
+fn loop_tail_info(p: &Program, body: NodeId) -> (Vec<String>, Option<NodeId>) {
+    let tail_id = match &p.node(body).kind {
+        NodeKind::Block { tail, .. } => *tail,
+        _ => Some(body),
+    };
+    match tail_id {
+        Some(tid) => {
+            let names = match &p.node(tid).kind {
+                NodeKind::Ident(s) => vec![s.clone()],
+                _ => Vec::new(),
+            };
+            (names, Some(tid))
+        }
+        None => (Vec::new(), None),
+    }
+}
+
 fn walk(f: &mut Facts, p: &Program, id: NodeId) {
     let node = p.node(id);
     let sp = node.span;
@@ -278,12 +355,12 @@ fn walk(f: &mut Facts, p: &Program, id: NodeId) {
         }
         NodeKind::Ident(s) => {
             if matches!(s.as_str(), "wallclock" | "now" | "clock" | "elapsed" | "time") {
-                f.calls.push((format!("$wallclock:{}", s), Vec::new(), sp, f.current_scope));
+                f.calls.push((format!("$wallclock:{}", s), Vec::new(), sp, f.current_scope, f.ctx_stack.clone(), id));
             }
             if f.domains.iter().any(|d| d == "Qchem")
                 && (s == "Qs" || s == "Qlog" || s.starts_with("Qs") || s == "agent" || s == "Q(agent)")
             {
-                f.calls.push(("$domain_leak".into(), Vec::new(), sp, f.current_scope));
+                f.calls.push(("$domain_leak".into(), Vec::new(), sp, f.current_scope, f.ctx_stack.clone(), id));
             }
         }
         NodeKind::Tuple(v) => {
@@ -297,6 +374,11 @@ fn walk(f: &mut Facts, p: &Program, id: NodeId) {
             let saved = f.current_scope;
             f.current_scope = new_scope(f);
             for &x in stmts {
+                if !matches!(p.node(x).kind, NodeKind::Bind { .. })
+                    && bare_container_expr(p, f, x)
+                {
+                    f.bare_drops.push(p.node(x).span);
+                }
                 walk(f, p, x);
             }
             if let Some(x) = tail {
@@ -305,7 +387,7 @@ fn walk(f: &mut Facts, p: &Program, id: NodeId) {
             f.current_scope = saved;
         }
         NodeKind::Call { name, args } => {
-            f.calls.push((name.clone(), args.clone(), sp, f.current_scope));
+            f.calls.push((name.clone(), args.clone(), sp, f.current_scope, f.ctx_stack.clone(), id));
             if name == "zoom" {
                 f.zoom_args.push((args.clone(), sp));
             }
@@ -325,6 +407,8 @@ fn walk(f: &mut Facts, p: &Program, id: NodeId) {
             // T129: record each arm with the scope its tail resolves in —
             // a Block arm's child scope id is the next id `new_scope` will
             // mint when the arm is walked immediately after.
+            // T182: split arms are NOT affine branches — the guarded-sum
+            // lowering evaluates both arms, so consumption is sequential.
             for arm in [*t, *fb] {
                 let sc = if matches!(p.node(arm).kind, NodeKind::Block { .. }) {
                     f.next_scope
@@ -337,9 +421,21 @@ fn walk(f: &mut Facts, p: &Program, id: NodeId) {
         }
         NodeKind::Match { scrut, arms } => {
             walk(f, p, *scrut);
-            for (_, e) in arms {
+            let gid = f.next_group;
+            f.next_group += 1;
+            let mut arm_scopes: Vec<usize> = Vec::new();
+            for (ai, (_, e)) in arms.iter().enumerate() {
+                let sc = if matches!(p.node(*e).kind, NodeKind::Block { .. }) {
+                    f.next_scope
+                } else {
+                    f.current_scope
+                };
+                arm_scopes.push(sc);
+                f.ctx_stack.push(CtxFrame::Arm { group: gid, arm: ai as u32, scope: sc });
                 walk(f, p, *e);
+                f.ctx_stack.pop();
             }
+            f.branch_groups.insert(gid, arm_scopes);
         }
         NodeKind::Fold { seq, over, init, body, binders, .. } => {
             if let Some(iters) = fold_iters(p, *over) {
@@ -364,13 +460,35 @@ fn walk(f: &mut Facts, p: &Program, id: NodeId) {
             }
             walk(f, p, *seq);
             walk(f, p, *init);
+            // T182: the body is a repeating path (loop-capture + per-arm
+            // affine evaluation); binders are the fold-carried names.
+            let body_scope = if matches!(p.node(*body).kind, NodeKind::Block { .. }) {
+                f.next_scope
+            } else {
+                f.current_scope
+            };
+            let lid = f.next_loop;
+            f.next_loop += 1;
+            let (live_out, tail_node) = loop_tail_info(p, *body);
+            f.ctx_stack.push(CtxFrame::Loop { id: lid, body_scope, binders: binders.clone(), live_out, tail_node });
             walk(f, p, *body);
+            f.ctx_stack.pop();
         }
         NodeKind::Loop { trip, body } => {
             // T94: record the declared trip count so Gate 14's per-site and
             // Cartesian-product ceilings are actually checked.
             f.loops.push((*trip, sp));
+            let body_scope = if matches!(p.node(*body).kind, NodeKind::Block { .. }) {
+                f.next_scope
+            } else {
+                f.current_scope
+            };
+            let lid = f.next_loop;
+            f.next_loop += 1;
+            let (live_out, tail_node) = loop_tail_info(p, *body);
+            f.ctx_stack.push(CtxFrame::Loop { id: lid, body_scope, binders: Vec::new(), live_out, tail_node });
             walk(f, p, *body);
+            f.ctx_stack.pop();
         }
         NodeKind::Load { tbl, key, target, or_else, .. } => {
             f.loads.push((or_else.is_some(), sp));
@@ -378,7 +496,19 @@ fn walk(f: &mut Facts, p: &Program, id: NodeId) {
             walk(f, p, *tbl);
             walk(f, p, *key);
             if let Some(b) = or_else {
+                // T182: or_else is branch arm 1 (the hit fallthrough is the
+                // implicit arm 0) for path-sensitive affine evaluation.
+                let gid = f.next_group;
+                f.next_group += 1;
+                let sc = if matches!(p.node(*b).kind, NodeKind::Block { .. }) {
+                    f.next_scope
+                } else {
+                    f.current_scope
+                };
+                f.branch_groups.insert(gid, vec![usize::MAX, sc]);
+                f.ctx_stack.push(CtxFrame::Arm { group: gid, arm: 1, scope: sc });
                 walk(f, p, *b);
+                f.ctx_stack.pop();
             }
         }
         NodeKind::Binary { lhs, rhs, .. } => {
@@ -523,7 +653,7 @@ fn collect(p: &Program) -> Facts {
                 if let NodeKind::Block { tail: Some(tid), .. } = &p.node(*body).kind {
                     if let NodeKind::Ident(nm) = &p.node(*tid).kind {
                         if type_at(&f, body_scope, nm).map(|qt| has_container(qt)).unwrap_or(false) {
-                            f.calls.push(("__ret".to_string(), vec![*tid], t.span, body_scope));
+                            f.calls.push(("__ret".to_string(), vec![*tid], t.span, body_scope, f.ctx_stack.clone(), *tid));
                         }
                     }
                 }
@@ -532,6 +662,14 @@ fn collect(p: &Program) -> Facts {
             TopKind::Conjecture { name, contract, body }
             | TopKind::Falsify { name, contract, body } => {
                 push_name(&mut f, name, t.span);
+                // T182: top-level bare container expressions discard owned
+                // containers ($stmt bodies are not Block-wrapped).
+                if is_top_stmt
+                    && !matches!(p.node(*body).kind, NodeKind::Bind { .. })
+                    && bare_container_expr(p, &f, *body)
+                {
+                    f.bare_drops.push(p.node(*body).span);
+                }
                 f.current_scope = if is_top_stmt { 0 } else { new_scope(&mut f) };
                 scan_contract(&mut f, contract);
                 f.current_callee = if is_top_stmt { None } else { Some(name.clone()) };
@@ -595,6 +733,278 @@ pub fn check(p: &Program, source: &str) -> Vec<Diag> {
 /// Gate 14; every other target keeps the Cartesian product.
 pub fn check_with_target(p: &Program, source: &str, target: &str) -> Vec<Diag> {
     check_inner(p, source, target == "qir-enc-5")
+}
+
+
+/// T182: one open branch/loop frame in path-sensitive affine evaluation.
+enum AffineFrame {
+    Branch {
+        group: u32,
+        base: HashSet<(usize, String)>,
+        /// End-states of completed arms (index = arm), excluding the current arm.
+        arm_states: Vec<HashSet<(usize, String)>>,
+        /// Arm scopes aligned with `arm_states` plus the current arm last.
+        arm_scopes: Vec<usize>,
+        cur_arm: u32,
+        cur_scope: usize,
+    },
+    Loop {
+        id: u32,
+        body_scope: usize,
+        binders: Vec<String>,
+        live_out: Vec<String>,
+        tail_node: Option<NodeId>,
+        base: HashSet<(usize, String)>,
+    },
+}
+
+/// T182: path-sensitive affine state machine over the collect-recorded
+/// calls (walk order + `CtxFrame` path per call). Branch arms evaluate on
+/// isolated snapshots and reconcile at joins; loop bodies may not consume
+/// outer containers (loop-capture ban, with fold-binder and loop-carried
+/// rebind exemptions); the final consumed set feeds the missing-drop sweep.
+struct AffineState<'a> {
+    f: &'a Facts,
+    consumed: HashSet<(usize, String)>,
+    stack: Vec<AffineFrame>,
+    first_span: HashMap<(usize, String), Span>,
+    /// Keys already diagnosed inconsistent at a branch join (the final
+    /// missing-drop sweep must not double-report them).
+    inconsistent: HashSet<(usize, String)>,
+}
+
+impl<'a> AffineState<'a> {
+    fn scope_inside(&self, decl: usize, scope: usize) -> bool {
+        let mut cur = Some(decl);
+        while let Some(s) = cur {
+            if s == scope {
+                return true;
+            }
+            cur = self.f.scope_parents.get(s).copied().flatten();
+        }
+        false
+    }
+
+    fn finalize_top(&mut self, diags: &mut Vec<Diag>) {
+        match self.stack.pop().expect("finalize on nonempty stack") {
+            AffineFrame::Branch { group, base, mut arm_states, mut arm_scopes, .. } => {
+                arm_states.push(self.consumed.clone());
+                // T182: arms with no recorded calls are untouched (base);
+                // metadata scopes keep relevance alignment for padded arms.
+                if let Some(meta) = self.f.branch_groups.get(&group) {
+                    while arm_states.len() < meta.len() {
+                        arm_states.push(base.clone());
+                    }
+                    arm_scopes = meta.clone();
+                }
+                let mut keys: HashSet<(usize, String)> = base.clone();
+                for s in &arm_states {
+                    keys.extend(s.iter().cloned());
+                }
+                let mut post = base;
+                for k in &keys {
+                    // Arms whose subtree contains the declaration are the
+                    // relevant witnesses; declarations outside the branch
+                    // must agree across every arm.
+                    let decl_inside = arm_scopes.iter().any(|&sc| sc != usize::MAX && self.scope_inside(k.0, sc));
+                    let relevant: Vec<bool> = if decl_inside {
+                        arm_states.iter().zip(&arm_scopes)
+                            .filter(|(_, sc)| **sc != usize::MAX && self.scope_inside(k.0, **sc))
+                            .map(|(s, _)| s.contains(k))
+                            .collect()
+                    } else {
+                        arm_states.iter().map(|s| s.contains(k)).collect()
+                    };
+                    let all = relevant.iter().all(|&x| x);
+                    let any = relevant.iter().any(|&x| x);
+                    if all {
+                        post.insert(k.clone());
+                    } else {
+                        post.remove(k);
+                        if any {
+                            self.inconsistent.insert(k.clone());
+                            let sp = self.first_span.get(k).copied().unwrap_or(Span { line: 1, col: 1 });
+                            diags.push(Diag::new(
+                                "E_AFFINE_MISSING_DROP",
+                                sp,
+                                "governed container consumed on only some branches",
+                                "consumed on every branch or on none",
+                                format!("{} outstanding on a sibling branch", k.1),
+                                "consume the container in every arm or move consumption after the join",
+                            ));
+                        }
+                    }
+                }
+                self.consumed = post;
+            }
+            AffineFrame::Loop { body_scope, base, .. } => {
+                // Keep loop-external state; retain consumptions of
+                // containers declared inside the loop (for the sweep) and
+                // captured attempts (already diagnosed; avoid a duplicate
+                // missing-drop from the sweep).
+                let mut post = base.clone();
+                for k in self.consumed.iter() {
+                    if self.scope_inside(k.0, body_scope) || !base.contains(k) {
+                        post.insert(k.clone());
+                    }
+                }
+                self.consumed = post;
+            }
+        }
+    }
+
+    fn adjust(&mut self, ctx: &[CtxFrame], diags: &mut Vec<Diag>) {
+        // Common prefix by frame identity (branch group / loop id).
+        let mut common = 0usize;
+        while common < self.stack.len() && common < ctx.len() {
+            let m = matches!(
+                (&self.stack[common], &ctx[common]),
+                (AffineFrame::Branch { group: g1, .. }, CtxFrame::Arm { group: g2, .. }) if g1 == g2
+            ) || matches!(
+                (&self.stack[common], &ctx[common]),
+                (AffineFrame::Loop { id: l1, .. }, CtxFrame::Loop { id: l2, .. }) if l1 == l2
+            );
+            if m {
+                common += 1;
+            } else {
+                break;
+            }
+        }
+        while self.stack.len() > common {
+            self.finalize_top(diags);
+        }
+        // Arm transition inside a surviving branch frame.
+        if common > 0 {
+            if let (Some(AffineFrame::Branch { base, arm_states, arm_scopes, cur_arm, cur_scope, .. }), CtxFrame::Arm { arm, scope, .. }) =
+                (self.stack.last_mut(), &ctx[common - 1])
+            {
+                if *arm != *cur_arm {
+                    while arm_states.len() < *cur_arm as usize {
+                        arm_states.push(base.clone());
+                        arm_scopes.push(usize::MAX);
+                    }
+                    arm_states.push(self.consumed.clone());
+                    self.consumed = base.clone();
+                    *cur_arm = *arm;
+                    *cur_scope = *scope;
+                    arm_scopes.push(*scope);
+                }
+            }
+        }
+        // Push frames for the remaining ctx suffix.
+        while self.stack.len() < ctx.len() {
+            match &ctx[self.stack.len()] {
+                CtxFrame::Arm { group, arm, scope } => {
+                    let base = self.consumed.clone();
+                    self.stack.push(AffineFrame::Branch {
+                        group: *group,
+                        arm_states: vec![base.clone(); *arm as usize],
+                        arm_scopes: {
+                            let mut v = vec![usize::MAX; *arm as usize];
+                            v.push(*scope);
+                            v
+                        },
+                        base,
+                        cur_arm: *arm,
+                        cur_scope: *scope,
+                    });
+                }
+                CtxFrame::Loop { id, body_scope, binders, live_out, tail_node } => {
+                    self.stack.push(AffineFrame::Loop {
+                        id: *id,
+                        body_scope: *body_scope,
+                        binders: binders.clone(),
+                        live_out: live_out.clone(),
+                        tail_node: *tail_node,
+                        base: self.consumed.clone(),
+                    });
+                }
+            }
+        }
+    }
+
+    /// T182 loop-capture test for a consuming call under the innermost
+    /// loop frame: outer containers (declared outside the innermost loop
+    /// body) may not be consumed per-iteration — except fold binders and
+    /// loop-carried rebinds (direct `Bind` of the same name in the body).
+    fn captured(&self, key: &(usize, String), call_id: NodeId, parent: &HashMap<NodeId, NodeId>, prog: &Program, version_producing: bool) -> bool {
+        let frame = self.stack.iter().rev().find_map(|fr| match fr {
+            AffineFrame::Loop { body_scope, binders, live_out, tail_node, .. } => {
+                Some((*body_scope, binders, live_out, *tail_node))
+            }
+            AffineFrame::Branch { .. } => None,
+        });
+        let Some((body_scope, binders, live_out, tail_node)) = frame else { return false };
+        if binders.contains(&key.1) {
+            return false;
+        }
+        if self.scope_inside(key.0, body_scope) {
+            return false;
+        }
+        // T182 carried-version exemption (version-producing ops only):
+        // `arr_set`/`store`/`batch` results flowing into the loop tail (or
+        // rebound under the same name) form the legitimate builder chain;
+        // drops and user-call moves never qualify.
+        if version_producing {
+            if tail_node == Some(call_id) {
+                return false;
+            }
+            if let Some(&pid) = parent.get(&call_id) {
+                if let NodeKind::Bind { target, value, .. } = &prog.node(pid).kind {
+                    if *value == call_id && (target == &key.1 || live_out.contains(target)) {
+                        return false;
+                    }
+                }
+            }
+        }
+        true
+    }
+
+    fn note_consume(&mut self, key: (usize, String), sp: Span) {
+        self.first_span.entry(key.clone()).or_insert(sp);
+        self.consumed.insert(key);
+    }
+}
+
+/// T182: child -> parent links over the arena (canonical child fields).
+fn parent_map(p: &Program) -> HashMap<NodeId, NodeId> {
+    let mut m = HashMap::new();
+    for (id, node) in p.arena.iter().enumerate() {
+        let id = id as NodeId;
+        let mut kids: Vec<NodeId> = Vec::new();
+        match &node.kind {
+            NodeKind::Tuple(xs) | NodeKind::Call { args: xs, .. } => kids.extend(xs.iter().copied()),
+            NodeKind::Split { scrut, t, f } => kids.extend([*scrut, *t, *f]),
+            NodeKind::Match { scrut, arms } => {
+                kids.push(*scrut);
+                kids.extend(arms.iter().map(|(_, e)| *e));
+            }
+            NodeKind::Fold { seq, over, init, body, .. } => kids.extend([*seq, *over, *init, *body]),
+            NodeKind::Loop { body, .. } => kids.push(*body),
+            NodeKind::Load { tbl, key, or_else, .. } => {
+                kids.push(*tbl);
+                kids.push(*key);
+                if let Some(b) = or_else {
+                    kids.push(*b);
+                }
+            }
+            NodeKind::Binary { lhs, rhs, .. } => kids.extend([*lhs, *rhs]),
+            NodeKind::Range { lo, hi, .. } => kids.extend([*lo, *hi]),
+            NodeKind::Bind { value, .. } => kids.push(*value),
+            NodeKind::Postfix { base, .. } => kids.push(*base),
+            NodeKind::Block { stmts, tail } => {
+                kids.extend(stmts.iter().copied());
+                if let Some(t) = tail {
+                    kids.push(*t);
+                }
+            }
+            _ => {}
+        }
+        for c in kids {
+            m.insert(c, id);
+        }
+    }
+    m
 }
 
 fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
@@ -752,7 +1162,7 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
     }
 
     // G3 — division without a nonzero proof.
-    for (name, _, sp, _) in &f.calls {
+    for (name, _, sp, ..) in &f.calls {
         if name == "div_euc" || name == "mod_euc" || name == "div" {
             if !f.contracts.iter().any(|c| c.contains("nonzero")) {
                 d.push(Diag::new(
@@ -768,7 +1178,7 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
     }
 
     // G4 — negative even root without PROMOTE.
-    for (name, args, sp, _) in &f.calls {
+    for (name, args, sp, ..) in &f.calls {
         if name == "root" || name == "sqrt" {
             if !source.contains("PROMOTE") {
                 d.push(Diag::new(
@@ -823,7 +1233,7 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
     }
 
     // G8 — modal/domain leakage.
-    for (name, _, sp, _) in &f.calls {
+    for (name, _, sp, ..) in &f.calls {
         if name == "$domain_leak" {
             d.push(Diag::new("E_MODAL_OR_DOMAIN_LEAK", *sp, "Qs identifier inside abiotic Qchem example", "Qchem/Qm identifiers only", "Qs name", "remove the Qs identifier from the Qchem domain"));
         }
@@ -871,7 +1281,7 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
     }
 
     // G12 — implicit wallclock.
-    for (name, _, sp, _) in &f.calls {
+    for (name, _, sp, ..) in &f.calls {
         if name.starts_with("$wallclock:") {
             d.push(Diag::new("E_IMPLICIT_WALLCLOCK", *sp, "host time reference", "an explicit declared budget", name, "remove host time and declare work units"));
         }
@@ -885,7 +1295,7 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
         }
     }
     // halt_with calls were recorded as call name "halt_with".
-    for (name, _, sp, _) in &f.calls {
+    for (name, _, sp, ..) in &f.calls {
         if name == "halt_with" && !authorized {
             d.push(Diag::new("E_UNDECLARED_TERMINAL_STATUS", *sp, "terminal exit without may_emit", "may_emit(...) authorization", "absent", "authorize the terminal receipt"));
         }
@@ -899,7 +1309,7 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
         for sp in &f.halt_withs {
             d.push(Diag::new("E_UNDECLARED_TERMINAL_STATUS", *sp, "Q(halt_with) under a may_emit=false DCC profile", "a profile permitting emission", "halt_with", "use a profile with may_emit"));
         }
-        for (name, _, sp, _) in &f.calls {
+        for (name, _, sp, ..) in &f.calls {
             if name == "halt_with" {
                 d.push(Diag::new("E_UNDECLARED_TERMINAL_STATUS", *sp, "Q(halt_with) under a may_emit=false DCC profile", "a profile permitting emission", "halt_with", "use a profile with may_emit"));
             }
@@ -950,9 +1360,25 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
     // T94/T112: the declared trip product (Cartesian, `qir-enc-4`) or the
     // SCC-additive sum (`qir-enc-5`) must fit the profile's structural S_max.
     if scc_additive {
-        let sum = loop_state_count(p, true, f.dcc.trip_ceiling > 1);
+        let sum = loop_state_count(p, true, f.dcc.trip_ceiling > 1, f.dcc.trip_ceiling);
         if sum > f.dcc.s_max as u128 {
             d.push(Diag::new("E_SMAX_OR_BUDGET", Span { line: 1, col: 1 }, "SCC-additive loop state sum above S_max", &format!("sum <= {} states", f.dcc.s_max), format!("{} states", sum), "reduce trip counts or nested loop sites in one SCC"));
+        }
+    } else if f.dcc.trip_ceiling > 1 {
+        // T182: under a trip_ceiling > 1 profile every emitted back-edge
+        // (loops and literal/dynamic folds) prices at the uniform profile
+        // factor (trip_ceiling + 1), matching QnIR's pre-DP gate.
+        let sites = (f.loops.len() as u32).saturating_add(count_fold_nodes(p) as u32);
+        let factor = (f.dcc.trip_ceiling as u128) + 1;
+        let product = factor.checked_pow(sites);
+        match product {
+            Some(v) if v <= f.dcc.s_max as u128 => {}
+            Some(v) => {
+                d.push(Diag::new("E_SMAX_OR_BUDGET", Span { line: 1, col: 1 }, "loop state product above S_max", &format!("product <= {} states", f.dcc.s_max), format!("{} states", v), "reduce trip counts or nesting"));
+            }
+            None => {
+                d.push(Diag::new("E_SMAX_OR_BUDGET", Span { line: 1, col: 1 }, "loop state product overflows S_max", &format!("product <= {} states", f.dcc.s_max), "overflow", "reduce trip counts or nesting"));
+            }
         }
     } else {
         let mut product: u128 = 1;
@@ -1025,7 +1451,7 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
     }
 
     // §5.2 built-in signature arities.
-    for (name, args, sp, _) in &f.calls {
+    for (name, args, sp, ..) in &f.calls {
         let expected = match name.as_str() {
             "metric_dot" | "store" | "2:cons" | "3:cmp" | "4:zoom_cmp" | "arr_get" => Some(2),
             "reuse" | "drop" | "halt_with" | "cut" | "2:chirality" | "arr_len" => Some(1),
@@ -1042,7 +1468,7 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
 
     // §6.2 bootstrap-profile refinements (v0.1.0-draft.4): static byte bound
     // for Q(hash) and shift-width / declared-width compatibility.
-    for (name, args, sp, scope) in &f.calls {
+    for (name, args, sp, scope, ..) in &f.calls {
         if name == "hash" && args.len() == 2 {
             let b = match &p.node(args[1]).kind {
                 NodeKind::QPrim { core, neg: false, .. } => core.parse::<u64>().ok(),
@@ -1084,7 +1510,7 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
     // §5.2 / §6.2 array reads and linear update: receiver must be a
     // `Q(array)<T,cap(N)>`; `idx` is `u64`; `v` is `T`; a static index is
     // checked against `N`, and a static `Q(arr_set)` value against `elem_bnd`.
-    for (name, args, sp, scope) in &f.calls {
+    for (name, args, sp, scope, ..) in &f.calls {
         if !matches!(name.as_str(), "arr_len" | "arr_get" | "arr_set") || args.is_empty() {
             continue;
         }
@@ -1182,8 +1608,11 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
     // T132: consumption is keyed by (declaring scope, name) — resolved via
     // the scope chain from the call site — so a same-named container in a
     // sibling top/block neither triggers nor masks an affine diagnostic.
-    let mut consumed: HashSet<(usize, String)> = HashSet::new();
-    // T150: user-callee names (container args to them move, §8.2.1).
+    // T182: path-sensitive affine evaluation — branch arms on isolated
+    // snapshots reconciled at joins (unanimous consumption required for
+    // outer containers), loop-capture ban for outer containers, and
+    // bare-expression container drops below. Consuming ops and diagnostics
+    // keep the pre-T182 codes/shapes (§2.3).
     let callee_names: HashSet<String> = p
         .tops
         .iter()
@@ -1192,13 +1621,22 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
             _ => None,
         })
         .collect();
-    for (name, args, sp, scope) in &f.calls {
+    let parents = parent_map(p);
+    let mut ev = AffineState {
+        f: &f,
+        consumed: HashSet::new(),
+        stack: Vec::new(),
+        first_span: HashMap::new(),
+        inconsistent: HashSet::new(),
+    };
+    for (name, args, sp, scope, ctx, call_id) in &f.calls {
+        ev.adjust(ctx, &mut d);
         if name == "__ret" {
             // T150: container tail return transfers ownership out.
             let target = args.first().map(|a| p_node_name(p, *a)).unwrap_or_default();
             if !target.is_empty() {
                 let key = (container_decl_scope(&f, *scope, &target), target.clone());
-                consumed.insert(key);
+                ev.note_consume(key, *sp);
             }
             continue;
         }
@@ -1210,7 +1648,7 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
                     NodeKind::Ident(s) => (s.as_str(), &args[1..]),
                     _ => (name.as_str(), args.as_slice()),
                 },
-                None => (name.as_str(), args.as_slice()),
+                None => (name.as_str(), args.as_slice())
             }
         } else {
             (name.as_str(), args.as_slice())
@@ -1224,7 +1662,17 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
                 }
                 if type_at(&f, *scope, &an).map(|qt| has_container(qt)).unwrap_or(false) {
                     let key = (container_decl_scope(&f, *scope, &an), an.clone());
-                    if !consumed.insert(key) {
+                    if ev.captured(&key, *call_id, &parents, p, false) {
+                        d.push(Diag::new(
+                            "E_AFFINE_DOUBLE_CONSUME",
+                            *sp,
+                            "outer container consumed inside loop body",
+                            "loop-local containers only (created and consumed within the iteration)",
+                            format!("{} consumed in loop body", an),
+                            "move the consumption outside the loop or make the container loop-local",
+                        ));
+                        ev.note_consume(key, *sp);
+                    } else if !ev.consumed.insert(key.clone()) {
                         d.push(Diag::new(
                             "E_AFFINE_DOUBLE_CONSUME",
                             *sp,
@@ -1233,6 +1681,8 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
                             format!("second consume of {}", an),
                             "pass each container once, or mint a fresh container",
                         ));
+                    } else {
+                        ev.first_span.entry(key).or_insert(*sp);
                     }
                 }
             }
@@ -1245,7 +1695,17 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
         let key = (container_decl_scope(&f, *scope, &target), target.clone());
         match name.as_str() {
             "store" | "arr_set" | "batch" | "drop" => {
-                if !consumed.insert(key) {
+                if ev.captured(&key, *call_id, &parents, p, matches!(name.as_str(), "store" | "arr_set" | "batch")) {
+                    d.push(Diag::new(
+                        "E_AFFINE_DOUBLE_CONSUME",
+                        *sp,
+                        "outer container consumed inside loop body",
+                        "loop-local containers only (created and consumed within the iteration)",
+                        format!("{} consumed in loop body", target),
+                        "move the consumption outside the loop or make the container loop-local",
+                    ));
+                    ev.note_consume(key, *sp);
+                } else if !ev.consumed.insert(key.clone()) {
                     d.push(Diag::new(
                         "E_AFFINE_DOUBLE_CONSUME",
                         *sp,
@@ -1254,10 +1714,12 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
                         format!("second consume of {}", target),
                         "borrow with Q(fold)/Q(load)/Q(arr_get) instead, or mint a fresh container",
                     ));
+                } else {
+                    ev.first_span.entry(key).or_insert(*sp);
                 }
             }
             "arr_len" | "arr_get" => {
-                if consumed.contains(&key) {
+                if ev.consumed.contains(&key) {
                     d.push(Diag::new(
                         "E_AFFINE_USE_AFTER_CONSUME",
                         *sp,
@@ -1271,8 +1733,9 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
             _ => {}
         }
     }
+    ev.adjust(&[], &mut d);
     for (n, sp, _, bs) in &f.containers {
-        if !consumed.contains(&(*bs, n.clone())) {
+        if !ev.consumed.contains(&(*bs, n.clone())) && !ev.inconsistent.contains(&(*bs, n.clone())) {
             d.push(Diag::new(
                 "E_AFFINE_MISSING_DROP",
                 *sp,
@@ -1282,6 +1745,17 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
                 "consume the container exactly once with Q(drop)",
             ));
         }
+    }
+    // T182: bare expression statements discarding an owned container.
+    for sp in &f.bare_drops {
+        d.push(Diag::new(
+            "E_AFFINE_MISSING_DROP",
+            *sp,
+            "governed container never consumed",
+            "Q(drop) terminal transition",
+            "bare expression result outstanding",
+            "bind the result and drop it, or remove the statement",
+        ));
     }
 
     // §3.1 operator hygiene beyond the parser: bare '/' and '==='.
@@ -1367,11 +1841,70 @@ fn fold_iters(p: &Program, over: NodeId) -> Option<u64> {
     }
 }
 
+/// T182: occurrence count of `Q(fold)` nodes (literal and dynamic alike),
+/// for the Cartesian Gate-14 product under `trip_ceiling > 1`.
+fn count_fold_nodes(p: &Program) -> u128 {
+    fn walk(p: &Program, id: NodeId, visited: &mut HashSet<NodeId>) -> u128 {
+        if !visited.insert(id) {
+            return 0;
+        }
+        let mut n = if matches!(p.node(id).kind, NodeKind::Fold { .. }) { 1 } else { 0 };
+        match &p.node(id).kind {
+            NodeKind::Block { stmts, tail } => {
+                for c in stmts { n += walk(p, *c, visited); }
+                if let Some(c) = tail { n += walk(p, *c, visited); }
+            }
+            NodeKind::Tuple(xs) | NodeKind::Call { args: xs, .. } => {
+                for c in xs { n += walk(p, *c, visited); }
+            }
+            NodeKind::Split { scrut, t, f } => {
+                n += walk(p, *scrut, visited) + walk(p, *t, visited) + walk(p, *f, visited);
+            }
+            NodeKind::Match { scrut, arms } => {
+                n += walk(p, *scrut, visited);
+                for (_, c) in arms { n += walk(p, *c, visited); }
+            }
+            NodeKind::Fold { seq, over, init, body, .. } => {
+                n += walk(p, *seq, visited) + walk(p, *over, visited)
+                    + walk(p, *init, visited) + walk(p, *body, visited);
+            }
+            NodeKind::Loop { body, .. } => { n += walk(p, *body, visited); }
+            NodeKind::Load { tbl, key, or_else, .. } => {
+                n += walk(p, *tbl, visited) + walk(p, *key, visited);
+                if let Some(c) = or_else { n += walk(p, *c, visited); }
+            }
+            NodeKind::Binary { lhs, rhs, .. } | NodeKind::Range { lo: lhs, hi: rhs, .. } => {
+                n += walk(p, *lhs, visited) + walk(p, *rhs, visited);
+            }
+            NodeKind::Bind { value, .. } | NodeKind::Postfix { base: value, .. } => {
+                n += walk(p, *value, visited);
+            }
+            _ => {}
+        }
+        n
+    }
+    let mut total = 0u128;
+    let mut visited = HashSet::new();
+    for t in &p.tops {
+        let body = match &t.kind {
+            TopKind::Pattern { body, .. }
+            | TopKind::Workflow { body, .. }
+            | TopKind::Conjecture { body, .. }
+            | TopKind::Falsify { body, .. } => Some(*body),
+            _ => None,
+        };
+        if let Some(b) = body {
+            total += walk(p, b, &mut visited);
+        }
+    }
+    total
+}
+
 /// T112: structural loop-state count. Cartesian multiplies every `(trip+1)`
 /// site; SCC-additive multiplies only loops nested in the same root SCC and
 /// sums the disjoint root groups. A saturating product keeps overflow visible
 /// as a ceiling violation instead of wrapping.
-fn loop_state_count(p: &Program, scc_additive: bool, count_folds: bool) -> u128 {
+fn loop_state_count(p: &Program, scc_additive: bool, count_folds: bool, trip_ceiling: u32) -> u128 {
     fn walk(
         p: &Program,
         id: NodeId,
@@ -1380,85 +1913,93 @@ fn loop_state_count(p: &Program, scc_additive: bool, count_folds: bool) -> u128 
         group: Option<usize>,
         scc_additive: bool,
         count_folds: bool,
+        trip_ceiling: u32,
     ) {
         if !visited.insert(id) {
             return;
         }
         match &p.node(id).kind {
             NodeKind::Loop { trip, body } => {
-                let factor = (*trip as u128).saturating_add(1);
+                // T182: under trip_ceiling > 1 every emitted back-edge
+                // prices at the uniform profile factor, not trip(K)+1.
+                let factor = if count_folds {
+                    (trip_ceiling as u128).saturating_add(1)
+                } else {
+                    (*trip as u128).saturating_add(1)
+                };
                 match group {
                     Some(i) => groups[i] = groups[i].saturating_mul(factor),
                     None if scc_additive => {
                         groups.push(factor);
-                        walk(p, *body, visited, groups, Some(groups.len() - 1), scc_additive, count_folds);
+                        walk(p, *body, visited, groups, Some(groups.len() - 1), scc_additive, count_folds, trip_ceiling);
                         return;
                     }
                     None => groups.push(factor),
                 }
-                walk(p, *body, visited, groups, group, scc_additive, count_folds);
+                walk(p, *body, visited, groups, group, scc_additive, count_folds, trip_ceiling);
             }
             NodeKind::Fold { seq, over, init, body, .. } => {
-                // T140: under a trip_ceiling > 1 profile a BR-lowered fold
-                // is a real back-edge loop, so its literal range joins the
-                // state sum like a Loop trip site. Trip-1 profiles keep the
-                // legacy uncounted walk (unrolled folds admit as before).
+                // T140/T182: under a trip_ceiling > 1 profile a BR-lowered
+                // fold is a real back-edge loop. Every fold (literal or
+                // dynamic range) joins the state sum at the uniform profile
+                // factor (trip_ceiling + 1), matching QnIR's pre-DP count;
+                // the literal fold_iters <= trip_ceiling range check above
+                // stays separate. Trip-1 profiles keep the legacy uncounted
+                // walk (unrolled folds admit as before).
                 let mut group = group;
                 if count_folds {
-                    if let Some(iters) = fold_iters(p, *over) {
-                        let factor = (iters as u128).saturating_add(1);
-                        match group {
-                            Some(i) => groups[i] = groups[i].saturating_mul(factor),
-                            None if scc_additive => {
-                                groups.push(factor);
-                                group = Some(groups.len() - 1);
-                            }
-                            None => groups.push(factor),
+                    let factor = (trip_ceiling as u128).saturating_add(1);
+                    match group {
+                        Some(i) => groups[i] = groups[i].saturating_mul(factor),
+                        None if scc_additive => {
+                            groups.push(factor);
+                            group = Some(groups.len() - 1);
                         }
+                        None => groups.push(factor),
                     }
                 }
                 for c in [*seq, *over, *init, *body] {
-                    walk(p, c, visited, groups, group, scc_additive, count_folds);
+                    walk(p, c, visited, groups, group, scc_additive, count_folds, trip_ceiling);
                 }
             }
             NodeKind::Load { tbl, key, or_else, .. } => {
                 for c in [*tbl, *key] {
-                    walk(p, c, visited, groups, group, scc_additive, count_folds);
+                    walk(p, c, visited, groups, group, scc_additive, count_folds, trip_ceiling);
                 }
                 if let Some(c) = or_else {
-                    walk(p, *c, visited, groups, group, scc_additive, count_folds);
+                    walk(p, *c, visited, groups, group, scc_additive, count_folds, trip_ceiling);
                 }
             }
             NodeKind::Block { stmts, tail } => {
                 for c in stmts {
-                    walk(p, *c, visited, groups, group, scc_additive, count_folds);
+                    walk(p, *c, visited, groups, group, scc_additive, count_folds, trip_ceiling);
                 }
                 if let Some(c) = tail {
-                    walk(p, *c, visited, groups, group, scc_additive, count_folds);
+                    walk(p, *c, visited, groups, group, scc_additive, count_folds, trip_ceiling);
                 }
             }
             NodeKind::Bind { value, .. } | NodeKind::Postfix { base: value, .. } => {
-                walk(p, *value, visited, groups, group, scc_additive, count_folds);
+                walk(p, *value, visited, groups, group, scc_additive, count_folds, trip_ceiling);
             }
             NodeKind::Tuple(xs) | NodeKind::Call { args: xs, .. } => {
                 for c in xs {
-                    walk(p, *c, visited, groups, group, scc_additive, count_folds);
+                    walk(p, *c, visited, groups, group, scc_additive, count_folds, trip_ceiling);
                 }
             }
             NodeKind::Split { scrut, t, f } => {
                 for c in [*scrut, *t, *f] {
-                    walk(p, c, visited, groups, group, scc_additive, count_folds);
+                    walk(p, c, visited, groups, group, scc_additive, count_folds, trip_ceiling);
                 }
             }
             NodeKind::Match { scrut, arms } => {
-                walk(p, *scrut, visited, groups, group, scc_additive, count_folds);
+                walk(p, *scrut, visited, groups, group, scc_additive, count_folds, trip_ceiling);
                 for (_, c) in arms {
-                    walk(p, *c, visited, groups, group, scc_additive, count_folds);
+                    walk(p, *c, visited, groups, group, scc_additive, count_folds, trip_ceiling);
                 }
             }
             NodeKind::Binary { lhs, rhs, .. } | NodeKind::Range { lo: lhs, hi: rhs, .. } => {
-                walk(p, *lhs, visited, groups, group, scc_additive, count_folds);
-                walk(p, *rhs, visited, groups, group, scc_additive, count_folds);
+                walk(p, *lhs, visited, groups, group, scc_additive, count_folds, trip_ceiling);
+                walk(p, *rhs, visited, groups, group, scc_additive, count_folds, trip_ceiling);
             }
             _ => {}
         }
@@ -1474,7 +2015,7 @@ fn loop_state_count(p: &Program, scc_additive: bool, count_folds: bool) -> u128 
             _ => None,
         };
         if let Some(body) = body {
-            walk(p, body, &mut HashSet::new(), &mut groups, None, scc_additive, count_folds);
+            walk(p, body, &mut HashSet::new(), &mut groups, None, scc_additive, count_folds, trip_ceiling);
         }
     }
     if scc_additive {
