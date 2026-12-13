@@ -2,8 +2,8 @@
 layout: default
 title: BOC Decision, Comparison, and Receipt Specification
 description: BOC decision outcomes, comparison rules, and immutable auditable receipt requirements
-version: 0.4.4
-updated: 2026-12-07
+version: 0.4.5
+updated: 2026-12-13
 author: "Christophe Duy Quang Nguyen via GPT-6 (OpenAI) and Claude Sonnet 5.5 (Anthropic)"
 license: Scaling Source License (SSL) 1.0
 license_file: LICENSE.md
@@ -25,7 +25,7 @@ terms_used:
 | Field | Specification |
 |---|---|
 | **Document Title** | BOC: Decision, Comparison, and Receipt Specification |
-| **Version** | 0.4.4 |
+| **Version** | 0.4.5 |
 | **Last Updated** | 2026-12-07 |
 | **Author** | Christophe Duy Quang Nguyen via GPT-6 (OpenAI) and Claude Sonnet 5.5 (Anthropic) |
 | **Status** | Provisional implementation specification for the Qn-universe implementation; subject to replacement or binding by equivalent Qn artefacts |
@@ -45,6 +45,10 @@ Under **Axiom 13** this is a new versioned artifact; the `Revision Record (v0.4.
 ## Revision Record (v0.4.4)
 
 Under **Axiom 13** this is a new versioned artifact; the `Revision Record (v0.4.3)` and every earlier record, table, and receipt shape are preserved verbatim except the synchronized specification-version fields this record explicitly owns. This amendment resolves the verified open finding of `AiReviews/AiReviewQnIRv0.7_DeepReview.md` on the §12 conformance surface: `BOC-2-T01` is scoped explicitly to pre-gateway synthesis/repair profiles (where `ImplicitDeps(c) > 0` is admissible), and the companion row `BOC-2-T13` verifies that at a sealed SIMEMP Gateway `ImplicitDeps(c) > 0` is rejected at Stage 1 with `REJECTION_BY_GATEWAY` and no Tier-2 key assigned (`BOC-3-T03`). The §7 Stage-1 placement text is unchanged; the illustrative receipt and §14 are synchronized to `boc 0.4.4` / `simemp 1.4.3`. No result state, metric, receipt field other than the specification versions, prior conformance test, or test outcome changes. No new term includes are introduced.
+
+## Revision Record (v0.4.5)
+
+Under **Axiom 13** this is a new versioned artifact; the `Revision Record (v0.4.4)` and every earlier record, table, and receipt shape are preserved verbatim except the synchronized specification-version fields this record explicitly owns. This amendment resolves the verified open findings of `AiReviews/AiReviewQnIRv0.8_DeepReview.md` (Part II.1–II.2): the required target-profile set `R` is recorded inside the §2 invocation domain with sealed-gateway non-emptiness (empty or unbound `R` is a malformed invocation; new conformance row `BOC-2-T14`, with the §7.4 amendment); §10.8 states the `W_gate` cross-store crash-idempotency requirement explicitly; §10.3 mandates upfront pre-reservation of receipt-sealing cost so `BUDGET_EXHAUSTED` can always be sealed; §3.1 clarifies the singleton admissible-set rule (fail-closed `INCONCLUSIVE` on decision-relevant `UNKNOWN` Tier-2 metrics, aligning §4 step 6, §8.3, and `BOC-1-T04`); §8.1 clarifies cross-modality direct comparison over a common finite domain; and §2.1 reserves the `__INVOCATION__` sentinel while §9.10 binds `adjudication_authority` and notes the `tier1`/`tier2` residence. The illustrative receipt and §14 are synchronized to `boc 0.4.5` / `simemp 1.4.4`, including the `ΔW_worst(c)` notation fix in §14. No result state, metric definition, or receipt field other than the synchronized specification versions and the §9.10 authority binding changes. No new term includes are introduced.
 
 ## 1. Purpose and scope
 
@@ -89,6 +93,8 @@ These inputs MUST be bound before candidate evaluation begins and MUST remain im
 
 An empty candidate set is a malformed invocation. It does not produce a BOC result.
 
+**Required target-profile set `R` [v0.4.5].** The required target-profile set `R` is bound inside the invocation context of `P` (the DCC decision context) before evaluation and is part of the immutable bound inputs, alongside `C`, `P`, `W`, `π`, `B`, `A`, and `T`. For sealed-gateway invocations `R` MUST be finite and **non-empty**: an empty or unbound `R` is a malformed invocation and produces a validation error record, not a decision receipt (§9) — `P_gap(c) = 0` over an empty `R` MUST NOT be used to bypass the portability component. In an explicitly scoped provisional pre-gateway study invocation the bound profile MAY declare `P_gap` inapplicable; the receipt then records `P_gap = UNKNOWN` under that scope, and the invocation MUST NOT return `SELECTED` on portability grounds. The §7.4 amendment states the same rule at the metric definition.
+
 ### 2.1. Candidate identity
 
 Each candidate MUST have:
@@ -98,7 +104,7 @@ Each candidate MUST have:
 - a declared dependency-lineage commitment;
 - references to its Tier-1 and Tier-2 evidence.
 
-Different declared identities remain distinct even if their descriptions appear equivalent. BOC MUST NOT infer candidate identity from a short hash comparison alone. Any canonical equivalence rule MUST be separately specified and evidenced.
+Different declared identities remain distinct even if their descriptions appear equivalent. BOC MUST NOT infer candidate identity from a short hash comparison alone. Any canonical equivalence rule MUST be separately specified and evidenced. The canonical invocation sentinel `__INVOCATION__` (§10.8) is **reserved**: no candidate identity MUST equal it, and a `candidate_id` colliding with the sentinel is a malformed invocation.
 
 ### 2.2. Identity, lineage, and applicability
 
@@ -141,6 +147,8 @@ Every result MUST be accompanied by a decision receipt.
 At least one candidate passed Tier 1, the required Tier-2 comparison was completed, and one candidate was selected by the declared lexicographic rule or by an explicitly recorded adjudication of a residual full-key tie.
 
 The receipt MUST identify the selected candidate, Tier-1 evidence for every candidate, Tier-2 keys and evidence for every candidate admitted to Tier 2, the declared `π`, the selection basis, invocation inputs, and accounting record.
+
+**Singleton admissible set [v0.4.5].** When exactly one candidate passes Tier 1 (`|C_valid| = 1`), `SELECTED` still requires that candidate's complete Tier-2 key to be established: a decision-relevant `UNKNOWN` Tier-2 metric on the sole admissible candidate yields `INCONCLUSIVE`, unless the bound profile explicitly waives that optional Tier-2 metric for singleton admissible sets (recorded in the receipt). This fail-closed reading aligns §3.1 with §4 step 6 (the declared Tier-2 key is evaluated for every admissible candidate), §8.3 (an unresolved component that could affect the selected candidate blocks selection), and `BOC-1-T04` (unique minimality under the complete key).
 
 ### 3.2. `INCONCLUSIVE`
 
@@ -305,6 +313,8 @@ The receipt MUST identify `R`, the compatibility predicate and version, the supp
 
 `P_coverage` MAY appear in historical receipts but MUST NOT be used as a current minimization component. A migration from historical `P_coverage` values to `P_gap` requires the original required-profile set and per-profile support evidence; a scalar coverage count alone is insufficient to reconstruct `P_gap`.
 
+**Amendment [v0.4.5].** `R` MUST be non-empty for sealed-gateway invocations: an empty or unbound `R` is a malformed invocation (validation error record, §9; conformance row `BOC-2-T14`), and `P_gap` MUST NOT default vacuously to `0`. The invocation-domain statement and scope rule are declared in §2.
+
 ## 8. Evidence modalities and comparison
 
 Every Tier-2 metric value MUST carry one evidence modality:
@@ -321,6 +331,8 @@ Every Tier-2 metric value MUST carry one evidence modality:
 Quantitative values are comparable only when they share compatible metric definitions, domains, units, workload/profile context, and evaluation semantics. A unit conversion is permitted only when the conversion is explicit, deterministic, and preserves the metric's meaning. Runtime observations MUST NOT replace a required worst-case declared bound.
 
 **`MEASURED` scope and cross-modality comparability [v0.4.2].** For `ΔW_worst(c)`, the `MEASURED` modality is valid only when the value is obtained by **exhaustive deterministic evaluation of every element of a finite (including singleton) workload domain `W`** under the declared cost model; runtime sampling, profiling a subset of `W`, or extrapolating from observed executions is never a `MEASURED` worst-case bound and MUST be recorded as `UNKNOWN` or re-established as `FORMALLY_DERIVED`. A `MEASURED` value over finite `W` and a `FORMALLY_DERIVED` upper bound are comparable under this section only when both cover the same workload contract, cost model version, and unit (`U`); the declared upper bound that governs the comparison is the one valid for the whole common domain, and a finer value does not displace a coarser valid bound without a declared, independently justified mapping. Where the domains or cost-model versions differ, the values are incomparable; if the unresolved comparison is decision-affecting, §8.3 applies.
+
+**Cross-modality direct comparison [v0.4.5].** Direct numeric comparison between an exhaustive `MEASURED` maximum over finite `W` and a `FORMALLY_DERIVED` upper bound over the same finite `W` (same workload contract, cost-model version, and unit) **is permitted**: both are valid upper bounds over the whole common domain, so the numerically smaller governs. The no-displacement rule protects only a candidate's own full-domain worst-case bound: a finer (tighter, partial, or subdomain) value MUST NOT replace that candidate's declared full-domain bound without a declared, independently justified mapping.
 
 ### 8.2. Qualitative rubric mode
 
@@ -504,8 +516,8 @@ The following is an illustrative outer-envelope shape, not a complete JSON Schem
     "time_basis": "UTC"
   },
   "specification": {
-    "boc": "0.4.4",
-    "simemp": "1.4.3",
+    "boc": "0.4.5",
+    "simemp": "1.4.4",
     "dcc_profile": {
       "id": "<profile-id>",
       "version": "<profile-version>"
@@ -517,6 +529,7 @@ The following is an illustrative outer-envelope shape, not a complete JSON Schem
     "priority_permutation": ["<component-1>", "<component-2>", "<component-3>"],
     "budget": {"unit": "<declared-unit>", "limit": "<exact-value>"},
     "required_profiles": ["<profile-id>"],
+    "adjudication_authority": "<authority-id>",
     "temporal_context_commitment": "<commitment>"
   },
   "candidates": [],
@@ -534,7 +547,7 @@ The following is an illustrative outer-envelope shape, not a complete JSON Schem
 }
 ```
 
-The example intentionally uses placeholders and an illustrative unresolved result. It is not a receipt for an actual evaluation and MUST NOT be committed or presented as evidence of a completed BOC invocation.
+The example intentionally uses placeholders and an illustrative unresolved result. It is not a receipt for an actual evaluation and MUST NOT be committed or presented as evidence of a completed BOC invocation. In this shape the `tier1` and `tier2` logical fields of §9.1 reside inside the per-candidate records of `candidates`, and `invocation.adjudication_authority` binds the adjudication authority `A` of §2.
 
 ## 10. Operational evaluation protocol
 
@@ -592,6 +605,8 @@ Before a chargeable operation starts, the evaluator MUST reserve its declared co
 Where an operation is charged by measured consumption, the measurement source and accounting granularity MUST be fixed by the plan. Where an upper bound is reserved and actual consumption is lower, the plan MUST specify whether and when the unused reservation is released. An operation that exceeds its declared upper bound is an accounting/protocol violation; the evaluator MUST stop that operation safely, record the overrun, and MUST NOT claim a conforming completed selection from the affected execution.
 
 Gateway fees MUST be charged exactly as required by the parent SIMEMP policy. They MUST NOT be conflated with candidate execution work or silently refunded on failure, pause, abort, or budget exhaustion. A resumed invocation MUST NOT incur the same invocation gateway fee a second time unless the parent policy explicitly defines a separate charge for a distinct invocation.
+
+**Receipt-sealing pre-reservation [v0.4.5].** Whenever receipt construction, verification, or sealing is charged to `B`, the evaluation plan MUST pre-reserve the worst-case sealing cost upfront, before Tier-1 evaluation begins. A `BUDGET_EXHAUSTED` result MUST therefore always be sealable within that reserved allocation (§9, §10.9); exhaustion of the evaluation sub-budget MUST NOT prevent sealing the `BUDGET_EXHAUSTED` receipt.
 
 ### 10.4. Deterministic operation scheduling
 
@@ -656,6 +671,8 @@ Completed operations MUST be idempotent across recovery: replay MUST NOT duplica
 
 where every component is its canonical UTF-8 byte string, `u32_be_len(x)` is the 4-byte big-endian length of `x`, and `candidate_id_or_sentinel` is the candidate identifier or the canonical sentinel `"__INVOCATION__"` for invocation-wide operations that lack an individual candidate (the `W_gate` pre-inspection debit and final receipt sealing). On resumption, step 4 reconciles reservations by `op_id`: a reservation already persisted for a completed or in-flight operation is recognized and settled once, never debited again. This holds for the candidate work budget `B` and for the outer gateway fee `W_gate` alike — a crash between the debit and the operation record MUST NOT cause a second charge of either. Where the checkpoint and the reservation record cannot be committed atomically, the evaluator MUST stop with an unresolved recovery condition under the rule above.
 
+**Cross-store `W_gate` idempotency [v0.4.5].** The `op_id` reservation discipline above covers the candidate work budget `B` within the invocation's own checkpoint store. `W_gate` is deducted from the invoking principal's outer budget outside that store (`docs/simemp.md` §6), so checkpoint-local atomicity alone cannot prevent a crash between the outer debit and the checkpoint write from double-charging (or skipping) the fee on resumption. Crash-recovery idempotency for `W_gate` therefore REQUIRES one of: (a) co-committing the outer principal-balance debit and the initial BOC checkpoint in a single atomic transaction keyed by `op_id`; or (b) passing `op_id` as a mandatory idempotency key to the outer principal-balance ledger, which MUST deduplicate retries by that key. Where neither mechanism is available, the evaluator MUST stop with an unresolved recovery condition rather than risk double accounting.
+
 ### 10.9. Budget exhaustion and incomplete execution
 
 If the remaining budget cannot reserve the next required operation, the invocation MUST stop before that operation begins. If the missing operation could affect admission, comparison, or receipt validity, the completed BOC result is `BUDGET_EXHAUSTED`.
@@ -707,6 +724,7 @@ This provisional version does not yet define a complete machine-readable JSON Sc
 | BOC-2-T11 | `P_coverage` is minimized as the current portability component | Conformance failure |
 | BOC-2-T12 | A measured runtime sample is substituted for a required worst-case bound | Conformance failure |
 | BOC-2-T13 | At a sealed SIMEMP Gateway, a candidate has a discoverable dependency absent from its commitment (`ImplicitDeps(c) > 0`) | Rejected at Stage 1 with `REJECTION_BY_GATEWAY`; no Tier-2 key assigned (`BOC-3-T03`) |
+| BOC-2-T14 | Sealed-gateway invocation binds an empty or unbound required target-profile set `R` | Malformed invocation (validation error record, no decision receipt); `P_gap` MUST NOT default vacuously to 0 |
 | BOC-3-T01 | Completed invocation has no receipt | Conformance failure |
 | BOC-3-T02 | Receipt omits one required invocation input or the bound result | Conformance failure |
 | BOC-3-T03 | Candidate rejected at Tier 1 is assigned a Tier-2 comparison key | Conformance failure |
@@ -756,8 +774,8 @@ This provisional version does not yet define a complete machine-readable JSON Sc
 
 ## 14. Versioning and integration
 
-This document is a versioned, provisional implementation specification subordinate to `docs/simemp.md` §7. Version 0.3.0 added immutable decision-receipt content, evidence-manifest, canonicalization, integrity-commitment, signature, and verification requirements to the BOC-1 and BOC-2 decision and comparison rules. Version 0.3.1 clarified that these implementation specifications remain provisional pending equivalent native Qn artefacts, established Qn artefact precedence and mapping requirements, and limited conformance language to this provisional BOC profile. Version 0.4.0 adds a provisional operational evaluation protocol for deterministic scheduling, budget reservation and settlement, Tier-1 short-circuit recording, Tier-2 comparison completion, atomic checkpoints, interruption, recovery, idempotency, and operational reproducibility. It retains the parent policy correction from `P_coverage` to `P_gap`. Version 0.4.1 is a documentation-only correction: it removes a blank-line gap that split the §12 conformance table so that the BOC-4 rows rendered outside it, updates the illustrative receipt's specification-version field, and records co-attribution in the metadata. No requirement, result state, metric, receipt field, conformance test, or test outcome changed. Version 0.4.2 adds four provisional clarifications without changing any result state, metric, receipt field, conformance test, or test outcome: (1) the Stage-1 placement of the undeclared-dependency requirement `ImplicitDeps(c) = 0` under both `I_Id` and `I_Sec`, with `ImplicitDeps(c) > 0` admissible only inside pre-gateway synthesis/repair BOC profiles; (2) the `MEASURED`-scope rule restricting `W_worst(c)` to exhaustive deterministic evaluation of a finite workload domain under the declared cost model; (3) the frontier-reduction pruning rule that skips a candidate strictly dominated at an earlier component `j < k`; and (4) the atomic persistence of every in-flight pre-operation budget reservation with each checkpoint. The illustrative receipt's specification-version fields are synchronized to `boc 0.4.2` and `simemp 1.4.1`. Version 0.4.3 resolves two verified DeepReview v0.6 findings: the §7 `ImplicitDeps` wording now fixes `LexKey(c)`'s four-component schema with `ImplicitDeps(c) = 0` first for all Tier-1-admitted candidates, and §10.8 frames `op_id` with a domain separator and length-prefixed components plus the `__INVOCATION__` sentinel. The illustrative receipt's specification-version fields are synchronized to `boc 0.4.3` and `simemp 1.4.2`. Version 0.4.4 resolves the verified DeepReview v0.7 finding on the §12 conformance surface: `BOC-2-T01` is scoped to pre-gateway synthesis/repair profiles and `BOC-2-T13` is added for sealed-gateway Stage-1 rejection of `ImplicitDeps(c) > 0`; the illustrative receipt's specification-version fields are synchronized to `boc 0.4.4` and `simemp 1.4.3`.
+This document is a versioned, provisional implementation specification subordinate to `docs/simemp.md` §7. Version 0.3.0 added immutable decision-receipt content, evidence-manifest, canonicalization, integrity-commitment, signature, and verification requirements to the BOC-1 and BOC-2 decision and comparison rules. Version 0.3.1 clarified that these implementation specifications remain provisional pending equivalent native Qn artefacts, established Qn artefact precedence and mapping requirements, and limited conformance language to this provisional BOC profile. Version 0.4.0 adds a provisional operational evaluation protocol for deterministic scheduling, budget reservation and settlement, Tier-1 short-circuit recording, Tier-2 comparison completion, atomic checkpoints, interruption, recovery, idempotency, and operational reproducibility. It retains the parent policy correction from `P_coverage` to `P_gap`. Version 0.4.1 is a documentation-only correction: it removes a blank-line gap that split the §12 conformance table so that the BOC-4 rows rendered outside it, updates the illustrative receipt's specification-version field, and records co-attribution in the metadata. No requirement, result state, metric, receipt field, conformance test, or test outcome changed. Version 0.4.2 adds four provisional clarifications without changing any result state, metric, receipt field, conformance test, or test outcome: (1) the Stage-1 placement of the undeclared-dependency requirement `ImplicitDeps(c) = 0` under both `I_Id` and `I_Sec`, with `ImplicitDeps(c) > 0` admissible only inside pre-gateway synthesis/repair BOC profiles; (2) the `MEASURED`-scope rule restricting `ΔW_worst(c)` to exhaustive deterministic evaluation of a finite workload domain under the declared cost model; (3) the frontier-reduction pruning rule that skips a candidate strictly dominated at an earlier component `j < k`; and (4) the atomic persistence of every in-flight pre-operation budget reservation with each checkpoint. The illustrative receipt's specification-version fields are synchronized to `boc 0.4.2` and `simemp 1.4.1`. Version 0.4.3 resolves two verified DeepReview v0.6 findings: the §7 `ImplicitDeps` wording now fixes `LexKey(c)`'s four-component schema with `ImplicitDeps(c) = 0` first for all Tier-1-admitted candidates, and §10.8 frames `op_id` with a domain separator and length-prefixed components plus the `__INVOCATION__` sentinel. The illustrative receipt's specification-version fields are synchronized to `boc 0.4.3` and `simemp 1.4.2`. Version 0.4.4 resolves the verified DeepReview v0.7 finding on the §12 conformance surface: `BOC-2-T01` is scoped to pre-gateway synthesis/repair profiles and `BOC-2-T13` is added for sealed-gateway Stage-1 rejection of `ImplicitDeps(c) > 0`; the illustrative receipt's specification-version fields are synchronized to `boc 0.4.4` and `simemp 1.4.3`. Version 0.4.5 resolves the verified Deep Review v0.8 findings on the invocation domain and operational protocol: `R` bound inside `P` with sealed-gateway non-emptiness (new `BOC-2-T14`), the singleton admissible-set fail-closed rule, cross-modality direct comparison over a common finite domain, `W_gate` cross-store idempotency, mandatory receipt-sealing pre-reservation, the `__INVOCATION__` reservation, and the §9.10/§14 version synchronization to `boc 0.4.5` / `simemp 1.4.4`. The illustrative receipt's specification-version fields are synchronized to `boc 0.4.5` and `simemp 1.4.4`.
 
 Any future change to result states, invocation inputs, evidence semantics, lineage/applicability rules, receipt fields, canonicalization, or commitment semantics MUST be made through a new versioned artifact under the repository's versioning discipline. When an equivalent Qn artefact becomes authoritative, update the mapping and disposition through a versioned change; do not leave duplicate competing definitions. Historical decision receipts remain immutable.
 
-The parent policy is coordinated in `docs/simemp.md` v1.4.3. The two documents MUST remain aligned: changes to the Tier-2 key or metric direction require coordinated versioned updates. This BOC document remains provisional for implementation until its requirements have been mapped to, and where appropriate replaced by, equivalent accepted Qn artefacts.
+The parent policy is coordinated in `docs/simemp.md` v1.4.4. The two documents MUST remain aligned: changes to the Tier-2 key or metric direction require coordinated versioned updates. This BOC document remains provisional for implementation until its requirements have been mapped to, and where appropriate replaced by, equivalent accepted Qn artefacts.
