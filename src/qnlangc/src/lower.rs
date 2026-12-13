@@ -306,6 +306,9 @@ struct BlockOut {
     words: Vec<u64>,
     op_tags: Vec<u64>,
     hash_bnds: Vec<u64>,
+    /// T181: per-instruction OP_CALL callee id (None for other tags),
+    /// parallel to `op_tags` — prices in-DP interior folding.
+    op_callees: Vec<Option<u64>>,
     /// Successor block ids of this block's terminators (BR/JMP only).
     edges: Vec<u64>,
     halted: bool,
@@ -325,11 +328,9 @@ struct Emitter<'a> {
     callee_ids: HashMap<String, u64>,
     store_idx: HashMap<String, u64>,
     next_store_idx: u64,
-    call_targets: Vec<u64>,
-    /// T164: per-emitted-site OP_CALL cids recorded during the current
-    /// callee's emission (mirrors QnIR `callee_calls` over decoded blocks);
-    /// taken into `direct[]` after each callee interior is emitted.
-    cur_direct: Vec<u64>,
+    /// T181: per-instruction OP_CALL callee ids, parallel to `op_tags`
+    /// (flushed into `BlockOut::op_callees`).
+    op_callees: Vec<Option<u64>>,
     /// Declared byte bound of each emitted instruction (only tag 37 is non-zero).
     hash_bnds: Vec<u64>,
     /// True only for the explicitly selected `qir-enc-5` target.
@@ -357,9 +358,11 @@ impl<'a> Emitter<'a> {
         self.blocks[i].words.extend_from_slice(&self.words);
         self.blocks[i].op_tags.extend_from_slice(&self.op_tags);
         self.blocks[i].hash_bnds.extend_from_slice(&self.hash_bnds);
+        self.blocks[i].op_callees.extend_from_slice(&self.op_callees);
         self.words.clear();
         self.op_tags.clear();
         self.hash_bnds.clear();
+        self.op_callees.clear();
     }
 
     /// T117: start a new block and make it current. A block at stream
@@ -429,10 +432,17 @@ impl<'a> Emitter<'a> {
         self.logical_targets.get(&e).copied().unwrap_or(e)
     }
 
-    fn block_charge(b: &BlockOut) -> u64 {
+    fn block_charge(b: &BlockOut, fold: &[u64]) -> u64 {
         let mut total = 0u64;
-        for (t, x) in b.op_tags.iter().zip(&b.hash_bnds) {
+        for (idx, (t, x)) in b.op_tags.iter().zip(&b.hash_bnds).enumerate() {
             total += charge_at(*t, *x);
+            if *t == OP_CALL {
+                if let Some(Some(cid)) = b.op_callees.get(idx) {
+                    if let Some(extra) = fold.get(*cid as usize) {
+                        total += extra;
+                    }
+                }
+            }
             if *t == OP_HALT {
                 break;
             }
@@ -440,22 +450,49 @@ impl<'a> Emitter<'a> {
         total
     }
 
-    /// T139: trip-aware block-aware admission charge (matching QnIR
-    /// `bhat.rs` DP): state = (block, remaining trips per back-edge site);
-    /// a back-edge traversal decrements its site's remaining budget and is
-    /// refused at zero. Back-edges are dominator edges over the emitted
-    /// block graph (target dominates source), computed here directly.
-    /// Acyclic graphs (every trip_ceiling == 1 program) have no back-edges
-    /// and reduce to the pre-T139 max-over-paths sum bit-for-bit.
-    fn max_path_charge(&self) -> Option<u64> {
-        let n = self.blocks.len();
+    /// T181: charge of a block's terminator (latch) instruction — the last
+    /// instruction's charge (block-granular latch exclusion, §3.4 draft.8.3.3).
+    fn latch_charge(b: &BlockOut, fold: &[u64]) -> u64 {
+        let idx = b.op_tags.len().saturating_sub(1);
+        let tag = b.op_tags.get(idx).copied().unwrap_or(0);
+        let hash = b.hash_bnds.get(idx).copied().unwrap_or(0);
+        let mut c = charge_at(tag, hash);
+        if tag == OP_CALL {
+            if let Some(Some(cid)) = b.op_callees.get(idx) {
+                if let Some(extra) = fold.get(*cid as usize) {
+                    c += extra;
+                }
+            }
+        }
+        c
+    }
+
+    fn max_path_charge(&self, fold: &[u64]) -> Option<u64> {
+        Self::dp_charge(&self.blocks, self.trip_ceiling, fold, &self.logical_targets)
+    }
+
+/// T139/T179/T181: trip-aware block-aware admission charge (matching QnIR
+/// `bhat.rs` DP): state = (block, remaining trips per back-edge site);
+/// a back-edge traversal decrements its site's remaining budget and is
+/// refused at zero. T181 aligns the terminal semantics with T179
+/// maximal-prefix pricing: a refused back-edge branch contributes the
+/// priced prefix ending before the latch charge instead of being dropped.
+/// `OP_CALL` sites price `base + fold[cid]` per traversal (in-DP interior
+/// folding, bottom-up by the caller). Acyclic graphs have no back-edges
+/// and reduce to the pre-T139 max-over-paths sum bit-for-bit.
+/// (Associated function on `Emitter` for the T181 refactor; called as
+/// `Self::dp_charge` / `Emitter::dp_charge`.)
+#[allow(clippy::too_many_arguments)]
+fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &HashMap<u64, u64>) -> Option<u64> {
+        let blocks = blocks_in;
+        let n = blocks.len();
         if n == 0 {
             return None;
         }
         let mut succs: Vec<Vec<usize>> = vec![Vec::new(); n];
-        for (i, blk) in self.blocks.iter().enumerate() {
+        for (i, blk) in blocks.iter().enumerate() {
             for e in &blk.edges {
-                let t = self.real_edge(*e) as usize;
+                let t = logical.get(e).copied().unwrap_or(*e) as usize;
                 if t < n && !succs[i].contains(&t) {
                     succs[i].push(t);
                 }
@@ -515,6 +552,7 @@ impl<'a> Emitter<'a> {
             be_index: &HashMap<(usize, usize), usize>,
             b: usize,
             rem: &[u32],
+            fold: &[u64],
             memo: &mut HashMap<(usize, Vec<u32>), Option<u64>>,
             inprog: &mut std::collections::HashSet<(usize, Vec<u32>)>,
         ) -> Option<u64> {
@@ -527,7 +565,8 @@ impl<'a> Emitter<'a> {
             }
             inprog.insert(key.clone());
             let blk = &blocks[b];
-            let total = Emitter::block_charge(blk);
+            let total = Emitter::block_charge(blk, fold);
+            let latch = Emitter::latch_charge(blk, fold);
             let v = if succs[b].is_empty() {
                 let terminal = blk.halted
                     || blk.op_tags.last() == Some(&OP_HALT)
@@ -536,35 +575,35 @@ impl<'a> Emitter<'a> {
             } else {
                 let mut best: Option<u64> = None;
                 for &s in &succs[b] {
-                    let sub = match be_index.get(&(b, s)) {
+                    // T181 maximal prefix: a refused back-edge prices the
+                    // prefix ending before the latch charge.
+                    let cand = match be_index.get(&(b, s)) {
+                        Some(&i) if rem[i] == 0 => Some(total - latch),
                         Some(&i) => {
-                            if rem[i] == 0 {
-                                None
-                            } else {
-                                let mut nr = rem.to_vec();
-                                nr[i] -= 1;
-                                val(blocks, succs, be_index, s, &nr, memo, inprog)
-                            }
+                            let mut nr = rem.to_vec();
+                            nr[i] -= 1;
+                            val(blocks, succs, be_index, s, &nr, fold, memo, inprog).map(|v| total + v)
                         }
-                        None => val(blocks, succs, be_index, s, rem, memo, inprog),
+                        None => val(blocks, succs, be_index, s, rem, fold, memo, inprog).map(|v| total + v),
                     };
-                    if let Some(x) = sub {
+                    if let Some(x) = cand {
                         best = Some(best.map_or(x, |y| y.max(x)));
                     }
                 }
-                best.map(|x| total + x)
+                best
             };
             inprog.remove(&key);
             memo.insert(key, v);
             v
         }
-        let rem0 = vec![self.trip_ceiling; bes.len()];
+        let rem0 = vec![trip_ceiling; bes.len()];
         val(
-            &self.blocks,
+            blocks,
             &succs,
             &be_index,
             0,
             &rem0,
+            fold,
             &mut HashMap::new(),
             &mut std::collections::HashSet::new(),
         )
@@ -590,6 +629,7 @@ impl<'a> Emitter<'a> {
         if let Some(&tag) = w.first() {
             if (1..=37).contains(&tag) {
                 self.op_tags.push(tag);
+                self.op_callees.push(if tag == OP_CALL { w.get(1).copied() } else { None });
                 self.hash_bnds.push(if tag == OP_HASH { w.get(2).copied().unwrap_or(64) } else { 0 });
                 self.opcodes += 1;
             }
@@ -1051,11 +1091,6 @@ impl<'a> Emitter<'a> {
                             match self.callee_container_ret_words(&fname) {
                                 Some(w) => ops.extend_from_slice(&w),
                                 None => ops.extend_from_slice(&bnd(hi)),
-                            }
-                            if !self.in_callee {
-                                self.call_targets.push(cid);
-                            } else {
-                                self.cur_direct.push(cid);
                             }
                             return Some(self.emit(OP_CALL, &ops));
                         }
@@ -2231,23 +2266,6 @@ fn topo_order_callables<'a>(p: &Program, callables: &[&'a TopDecl]) -> Vec<&'a T
     order.into_iter().map(|i| callables[i]).collect()
 }
 
-fn folded_interior(own_cost: &[u64], direct: &[Vec<usize>]) -> Vec<u64> {
-    let n = own_cost.len();
-    let mut f = own_cost.to_vec();
-    for cid in (0..n).rev() {
-        let mut t = own_cost[cid];
-        if let Some(ns) = direct.get(cid) {
-            for &j in ns {
-                if j > cid && j < n {
-                    t += f[j];
-                }
-            }
-        }
-        f[cid] = t;
-    }
-    f
-}
-
 fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResult {
     let bootstrap = target == "qir-enc-5";
     // T94: the resolved DCC profile of this (already attenuated) program.
@@ -2267,7 +2285,7 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
     let mut em = Emitter {
         p, norm: &norm, erased: erased.clone(), words: Vec::new(), op_tags: Vec::new(),
         opcodes: 0, refs: HashMap::new(), types: HashMap::new(), next_id: n_callees, callee_ids, store_idx: HashMap::new(),
-        next_store_idx: 0, call_targets: Vec::new(), cur_direct: Vec::new(), hash_bnds: Vec::new(), bootstrap,
+        next_store_idx: 0, op_callees: Vec::new(), hash_bnds: Vec::new(), bootstrap,
         trip_ceiling: dcc_prof.trip_ceiling,
         in_callee: false, segments: Vec::new(), diags: Vec::new(),
         blocks: vec![BlockOut::default()], cur: 0, pending_targets: Vec::new(),
@@ -2304,8 +2322,8 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
 
     let mut callees: Vec<Cbor> = Vec::new();
     let mut callee_block_counts: Vec<usize> = Vec::new();
-    let mut callee_interiors: Vec<u64> = Vec::new();
-    let mut direct: Vec<Vec<usize>> = Vec::new();
+    let mut callee_blocks_list: Vec<Vec<BlockOut>> = Vec::new();
+    let mut callee_logicals: Vec<HashMap<u64, u64>> = Vec::new();
     for t in &ordered {
         let t: &TopDecl = *t;
         let (name, params, ret_ty, body) = match &t.kind {
@@ -2321,6 +2339,7 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
             em.flush_block();
             let entry_words = std::mem::take(&mut em.words);
             let entry_tags = std::mem::take(&mut em.op_tags);
+            let entry_op_callees = std::mem::take(&mut em.op_callees);
             let entry_bnds = std::mem::take(&mut em.hash_bnds);
             let entry_blocks = std::mem::replace(&mut em.blocks, vec![BlockOut::default()]);
             let entry_cur = em.cur;
@@ -2371,21 +2390,14 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
             em.push(insn(OP_RET, &[1u64, ret_ref]));
             em.flush_block();
             debug_assert!(em.pending_targets.iter().all(|(_, _, l)| em.logical_targets.contains_key(l)));
-            // T117: block-aware interior = the max path over the callee's
-            // blocks, matching QnIR's bhat.rs; the segment value excludes the
-            // ret charge exactly as the pre-T117 straight-line sum did.
-            let interior = em.max_path_charge().unwrap_or(0);
-            let interior_seg = interior.saturating_sub(charge_at(OP_RET, 0));
-            em.segments.push((name.clone(), interior_seg));
-            callee_interiors.push(interior);
+            // T181: stash the emitted blocks (+ logical map snapshot) for
+            // the descending in-DP interior computation below; the segment
+            // charge is filled there (excludes the ret charge, as before).
+            callee_blocks_list.push(em.blocks.clone());
+            callee_logicals.push(em.logical_targets.clone());
+            em.segments.push((name.clone(), 0));
             callee_block_counts.push(em.blocks.len());
             let callee_stream = em.block_stream();
-            // T164: direct OP_CALL targets inside this callee, counted per
-            // emitted site (unrolled fold/loop bodies emit one OP_CALL per
-            // iteration), mirroring QnIR `callee_calls` over decoded blocks.
-            // The previous AST walk (`collect_calls`) counted each syntactic
-            // call once, undercounting `B_hat` for fold-internal calls.
-            direct.push(std::mem::take(&mut em.cur_direct).into_iter().map(|c| c as usize).collect());
             em.blocks = entry_blocks;
             em.cur = entry_cur;
             em.pending_targets = entry_pending;
@@ -2393,6 +2405,7 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
             em.next_logical = entry_next_logical;
             em.words = entry_words;
             em.op_tags = entry_tags;
+            em.op_callees = entry_op_callees;
             em.hash_bnds = entry_bnds;
             em.next_id = saved_next;
             em.refs = saved_refs;
@@ -2422,11 +2435,25 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
     // sids start at n_callees (total key-9 callees), matching make_sids(entry, n_callees);
     // em.next_id is already n_callees + emitted anchor sids (restored after callee emission).
 
-    // Compositional folded callee interiors (reverse topo, K6a): each call
-    // site contributes the callee's full interior bound including nested
-    // OP_CALL/OP_RET bodies. No gateway double-count; gateway is added once
-    // at the declaration/entry boundary.
-    let folded = folded_interior(&callee_interiors, &direct);
+    // T181: callee interiors computed bottom-up (descending cid; nested
+    // targets are higher ids, K6a) with OP_CALL interiors folded INSIDE
+    // each callee's DP per traversal — mirroring QnIR T180. `folded[cid]`
+    // excludes the gateway, exactly as the former flat `folded_interior`
+    // values did, so budget checks below are unchanged in form.
+    let folded: Vec<u64> = {
+        let n = callee_blocks_list.len();
+        let mut f = vec![0u64; n];
+        for cid in (0..n).rev() {
+            let extra: Vec<u64> = (0..n).map(|j| if j > cid { f[j] } else { 0 }).collect();
+            f[cid] = Emitter::dp_charge(&callee_blocks_list[cid], em.trip_ceiling, &extra, &callee_logicals[cid]).unwrap_or(0);
+        }
+        f
+    };
+    for (idx, seg) in em.segments.iter_mut().enumerate() {
+        if idx < folded.len() {
+            seg.1 = folded[idx].saturating_sub(charge_at(OP_RET, 0));
+        }
+    }
 
     // Entry block: top-level statements.
     for t in &p.tops {
@@ -2444,7 +2471,7 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
     }
     em.push(insn(OP_HALT, &[]));
     em.flush_block();
-    let charged = em.max_path_charge().unwrap_or(0);
+    let charged = em.max_path_charge(&folded).unwrap_or(0);
     em.segments.push(("$entry".into(), charged));
 
     // T94: the target encoding must be admitted by the DCC profile's enc_max.
@@ -2504,12 +2531,9 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
             "bootstrap opcode emitted under qir-enc-4", "--target qir-enc-5",
             target, "select qir-enc-5 for bootstrap operations"));
     }
-    let mut b_hat = 20u64 + charged;
-    for cid in &em.call_targets {
-        if let Some(v) = folded.get(*cid as usize) {
-            b_hat += v;
-        }
-    }
+    // T181: interiors are already priced per-traversal inside `charged`
+    // (in-DP folding); no flat post-DP call-site summation remains.
+    let b_hat = 20u64 + charged;
     // T96: the profile name is total over the closed lattice; an unclosed
     // meet fails closed (Gate 10) instead of escalating to the baseline `d`.
     let prof_name = match crate::dcc::qnir_name(&dcc_prof, bootstrap) {
