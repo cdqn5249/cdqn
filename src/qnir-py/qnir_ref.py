@@ -1546,9 +1546,6 @@ class Machine:
         """T115: bind an edge's argument refs at target block entry. Every
         source value is read before any target argument is minted, so a
         self-loop b -> b transfers simultaneously."""
-        if not refs:
-            self.active_args = []
-            return
         values = [self.read(r) for r in refs]
         # T188: snapshot governed instances BEFORE minting (simultaneous
         # transfer for self-loops); COW registration preserves sources.
@@ -2787,7 +2784,7 @@ def parse_profile(c):
     # The depth ceiling is retired (F26, v0.3.0-draft.22): the profile declares
     # trip ceilings only, and no depth counter exists.
     return {"name": name, "gateway": g, "charges": charges,
-            "trip_ceiling": trip, "s_max": s_max}
+            "trip_ceiling": trip, "s_max": s_max, "c_max": 8, "f_max": 64}
 
 
 # ================================================================== runners
