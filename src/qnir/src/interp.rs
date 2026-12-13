@@ -1706,6 +1706,39 @@ impl<'a> Machine<'a> {
             let mut events: Vec<(u64, [u64; 5])> = Vec::new();
             let mut io_ids: Vec<Vec<u8>> = Vec::new();
             let mut gateway = 0u64;
+            // T179: a trip-ceiling latch rejection is the typed cause when
+            // both it and the fuel pre-check would fire on an edge
+            // instruction — the maximal-prefix bound prices every preceding
+            // transition, so the latch attempt is reported as
+            // "trip ceiling exceeded", not fuel exhaustion.
+            if self.escrow_open {
+                let ceiling_hit = match &ins.op {
+                    Exec::Jmp { target, .. } => self.check_ceiling(pc, *target, 0).is_err(),
+                    Exec::Br { cc, cond, t, f, .. } => {
+                        match self.ref_int(*cond) {
+                            Ok(r) => {
+                                let take_true = match cc {
+                                    0 => r == -1,
+                                    1 => r <= 0,
+                                    2 => r == 0,
+                                    3 => r != 0,
+                                    4 => r == 1,
+                                    _ => r >= 0,
+                                };
+                                let (tgt, slot) = if take_true { (*t, 1u64) } else { (*f, 0u64) };
+                                self.check_ceiling(pc, tgt, slot).is_err()
+                            }
+                            Err(_) => false,
+                        }
+                    }
+                    _ => false,
+                };
+                if ceiling_hit {
+                    self.fatal_reason = Some(Cow::Borrowed("trip ceiling exceeded"));
+                    let outcome = self.fatal(TT_EXPRESSION_TOO_COMPLEX, pc, decoded, pre);
+                    return Ok(self.pack(outcome));
+                }
+            }
             if self.escrow_open && self.outstanding_escrow() < c {
                 // fuel backstop (§3.4): after admission, defense in depth
                 self.fatal_reason = Some(Cow::Borrowed("fuel exhausted"));

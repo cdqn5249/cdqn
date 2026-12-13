@@ -265,8 +265,9 @@ pub struct CBlock {
     pub targets: Vec<u64>, // Br: [true,false]; Jmp: [target]; TblGet: [fallback]
 }
 
-/// Trip-ceiling DP. `TBL_GET`'s fallback edge is added identically to CLOAD:
-/// it is a branch point with a hit continuation and a miss edge.
+/// Trip-ceiling DP (T179 maximal-prefix semantics). `TBL_GET`'s fallback
+/// edge is added identically to CLOAD: it is a branch point with a hit
+/// continuation and a miss edge.
 pub fn bhat_c(blocks: &[CBlock], cap: u64, batch_cnt: u64) -> u64 {
     let mut edges: Vec<(usize, usize)> = Vec::new();
     for b in blocks {
@@ -304,23 +305,27 @@ pub fn bhat_c(blocks: &[CBlock], cap: u64, batch_cnt: u64) -> u64 {
             COp::Jmp => {
                 let t = b.targets[0] as usize;
                 if back.contains(&(bid, t)) {
-                    if rem == 0 { None } else { val(t, rem - 1, blocks, back, cap, batch_cnt).map(|v| total + v) }
+                    // T179 maximal prefix: ends before the latch charge.
+                    if rem == 0 { Some(total - b.ops[idx].charge(cap, batch_cnt)) }
+                    else { val(t, rem - 1, blocks, back, cap, batch_cnt).map(|v| total + v) }
                 } else {
                     val(t, rem, blocks, back, cap, batch_cnt).map(|v| total + v)
                 }
             }
             COp::Br => {
+                let latch = b.ops[idx].charge(cap, batch_cnt);
                 let mut best = None;
                 for &t in &b.targets {
                     let ti = t as usize;
                     let r = if back.contains(&(bid, ti)) {
-                        if rem == 0 { None } else { val(ti, rem - 1, blocks, back, cap, batch_cnt) }
+                        if rem == 0 { Some(total - latch) }
+                        else { val(ti, rem - 1, blocks, back, cap, batch_cnt).map(|v| total + v) }
                     } else {
-                        val(ti, rem, blocks, back, cap, batch_cnt)
+                        val(ti, rem, blocks, back, cap, batch_cnt).map(|v| total + v)
                     };
                     if let Some(v) = r { best = Some(best.map_or(v, |x: u64| x.max(v))); }
                 }
-                best.map(|v| total + v)
+                best
             }
             COp::TblGet => {
                 // hit path: the in-block continuation AFTER the TBL_GET word;
@@ -481,6 +486,7 @@ pub fn fixture_c_lines(spec_path: &str) -> (Vec<String>, bool) {
     let mut lines = Vec::new();
     let spec = std::fs::read_to_string(spec_path).unwrap_or_default();
     let spec_ok = spec.contains("B_hat(P) = 20 + 74 = 94 U")
+        && spec.contains("106 U")
         && spec.contains("B_hat(P) = 20 + max(24 miss, 20 hit) = 44 U")
         && spec.contains("3874f4bb0de71f1135773da3d2f9fdf985c3f9862aa5ad6fbb689f7b9127c8d4");
     let mut all_ok = spec_ok;
@@ -489,7 +495,7 @@ pub fn fixture_c_lines(spec_path: &str) -> (Vec<String>, bool) {
     let runs = [run_c1(), run_c2(), run_c3(), c4a, c4b, run_c5(), c6a, c6b];
     for r in &runs {
         let empty = Container::new(ARRAY_RRB16, 16, 255).unwrap().root();
-        let expect_bh = match r.id { "C3" => 44, "C4a" | "C4b" => 72, "C5" => 58, "C6a" | "C6b" => 54, _ => 94 };
+        let expect_bh = match r.id { "C3" => 44, "C4a" | "C4b" => 72, "C5" => 58, "C6a" | "C6b" => 54, _ => 106 };
         let expect_work = match r.id { "C3" => 44, "C4a" => 72, "C4b" => 68, "C5" => 54, "C6a" | "C6b" => 54, _ => 94 };
         let expect_n = match r.id { "C3" => 5, "C4a" => 10, "C4b" => 9, "C5" => 6, "C6a" | "C6b" => 7, _ => 16 };
         let expect_out = if r.id == "C4b" || r.id == "C5" { OUT_TOO_COMPLEX } else { OUT_SUCCESS };

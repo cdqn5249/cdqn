@@ -2,8 +2,9 @@
 //! — the validator-side admission surrogate of §4.2.
 //!
 //! State space: (block id, remaining trip budget per back-edge site);
-//! `B_hat = g + max over state-graph paths from the entry state to an exit
-//! block of the summed site-stable charges`. The profile's charge
+//! `B_hat = g + max over maximal trip-bounded prefixes from the entry state
+//! (exit block, or pruned-edge latch sink) of the summed site-stable
+//! charges` (T179, §3.4 draft.8.3.3). The profile's charge
 //! coefficients, the gateway charge, and the trip ceiling ride `V` as
 //! declared profile parameters (§3.2/§3.6) — never built-in constants.
 
@@ -283,6 +284,19 @@ fn step_edge(ctx: &Ctx, src: usize, tgt: usize, rem: &[u32]) -> Edge {
     }
 }
 
+/// T179: charge of a block's terminator (latch) instruction — the first
+/// `BR`/`JMP`/`HALT`/`CLOAD`/`OP_RET` — so a pruned-edge maximal prefix can
+/// exclude exactly the latch charge (§3.4 draft.8.3.3).
+fn terminator_charge(blocks: &[Block], profile: &Profile, bid: usize) -> u64 {
+    for ins in &blocks[bid].insns {
+        match ins.tag {
+            OP_BR | OP_JMP | OP_HALT | OP_CLOAD | 31 => return charge_ins(profile, ins),
+            _ => {}
+        }
+    }
+    0
+}
+
 fn join(a: Option<u64>, b: Option<u64>) -> Option<u64> {
     match (a, b) {
         (Some(x), Some(y)) => Some(x.max(y)),
@@ -292,8 +306,10 @@ fn join(a: Option<u64>, b: Option<u64>) -> Option<u64> {
     }
 }
 
-/// Max charge from state (bid, rem) to an exit (HALT completion); None when
-/// every continuation exceeds a declared ceiling.
+/// T179: max charge over maximal trip-bounded prefixes from state
+/// (bid, rem) — ending at an exit block or at a pruned-edge latch; None only
+/// when every continuation is refused without a priced prefix (closed loop
+/// under the cycle guard).
 fn val(ctx: &mut Ctx, bid: usize, rem: &[u32]) -> Option<u64> {
     let key = (bid, rem.to_vec());
     if let Some(v) = ctx.memo.get(&key) {
@@ -304,30 +320,33 @@ fn val(ctx: &mut Ctx, bid: usize, rem: &[u32]) -> Option<u64> {
     // and a closed loop is not a ceiling-bounded path.
     ctx.memo.insert(key.clone(), None);
     let (total, term) = block_charge_and_flow(ctx.blocks, ctx.profile, bid);
+    let latch = terminator_charge(ctx.blocks, ctx.profile, bid);
     let v = match term {
         Term::Halt => Some(total),
         Term::Jmp { target } => match step_edge(ctx, bid, target, rem) {
-            Edge::Refused => None,
+            // T179: pruned latch — prefix ends before the latch charge.
+            Edge::Refused => Some(total - latch),
             Edge::Go(nr) => val(ctx, target, &nr).map(|v| total + v),
         },
         Term::Branch { true_b, false_b } => {
             let a = match step_edge(ctx, bid, true_b, rem) {
-                Edge::Refused => None,
-                Edge::Go(nr) => val(ctx, true_b, &nr),
+                Edge::Refused => Some(total - latch),
+                Edge::Go(nr) => val(ctx, true_b, &nr).map(|v| total + v),
             };
             let b = match step_edge(ctx, bid, false_b, rem) {
-                Edge::Refused => None,
-                Edge::Go(nr) => val(ctx, false_b, &nr),
+                Edge::Refused => Some(total - latch),
+                Edge::Go(nr) => val(ctx, false_b, &nr).map(|v| total + v),
             };
-            join(a, b).map(|v| v + total)
+            join(a, b)
         }
         Term::Cload { at, fallback } => {
             // miss edge to the fallback target (the traversal decrements the
             // site's remaining trip budget when it is a declared back edge);
-            // hit path continues in-block.
+            // hit path continues in-block. T179: a pruned miss edge ends the
+            // prefix after the CLOAD charge (contribution 0 beyond `total`).
             let rest = in_block_continue(ctx, bid, at + 1, rem);
             let miss = match step_edge(ctx, bid, fallback, rem) {
-                Edge::Refused => None,
+                Edge::Refused => Some(0),
                 Edge::Go(nr) => val(ctx, fallback, &nr),
             };
             join(rest, miss).map(|v| v + total)
@@ -350,7 +369,8 @@ fn in_block_continue(ctx: &mut Ctx, bid: usize, from_idx: usize, rem: &[u32]) ->
             OP_JMP => {
                 let tgt = ins.targets[0] as usize;
                 return match step_edge(ctx, bid, tgt, rem) {
-                    Edge::Refused => None,
+                    // T179 maximal prefix: ends before the latch charge.
+                    Edge::Refused => Some(total - charge_ins(ctx.profile, ins)),
                     Edge::Go(nr) => val(ctx, tgt, &nr).map(|v| total + v),
                 };
             }
@@ -358,20 +378,21 @@ fn in_block_continue(ctx: &mut Ctx, bid: usize, from_idx: usize, rem: &[u32]) ->
                 let t = ins.targets[0] as usize;
                 let f = ins.targets[1] as usize;
                 let a = match step_edge(ctx, bid, t, rem) {
-                    Edge::Refused => None,
-                    Edge::Go(nr) => val(ctx, t, &nr),
+                    Edge::Refused => Some(total - charge_ins(ctx.profile, ins)),
+                    Edge::Go(nr) => val(ctx, t, &nr).map(|v| total + v),
                 };
                 let b2 = match step_edge(ctx, bid, f, rem) {
-                    Edge::Refused => None,
-                    Edge::Go(nr) => val(ctx, f, &nr),
+                    Edge::Refused => Some(total - charge_ins(ctx.profile, ins)),
+                    Edge::Go(nr) => val(ctx, f, &nr).map(|v| total + v),
                 };
-                return join(a, b2).map(|v| v + total);
+                return join(a, b2);
             }
             OP_CLOAD => {
                 let rest = in_block_continue(ctx, bid, k + 1, rem);
                 let tgt = ins.targets[0] as usize;
                 let miss = match step_edge(ctx, bid, tgt, rem) {
-                    Edge::Refused => None,
+                    // T179: pruned miss ends after the CLOAD charge.
+                    Edge::Refused => Some(0),
                     Edge::Go(nr) => val(ctx, tgt, &nr),
                 };
                 return join(rest, miss).map(|v| v + total);
@@ -687,23 +708,36 @@ impl<'a> Local<'a> {
         }
         self.memo.insert(key.clone(), None);
         let (total, term) = scc_flow(self.blocks, self.profile, bid);
+        // T179: pruned in-SCC edges price the maximal prefix as a terminal
+        // (Halt-keyed) exit: before the latch charge for JMP/BR, after the
+        // CLOAD charge for a pruned miss edge.
+        let latch = terminator_charge(self.blocks, self.profile, bid);
         let out = match term {
             SccTerm::Halt => Some(singleton(Exit::Halt, total)),
             SccTerm::Jmp(t) => {
                 if self.in_scc(t) {
-                    self.step(bid, t, rem).and_then(|r| self.val(t, &r)).map(|m| add_prefix(m, total))
+                    match self.step(bid, t, rem) {
+                        Some(r) => self.val(t, &r).map(|m| add_prefix(m, total)),
+                        None => Some(singleton(Exit::Halt, total - latch)),
+                    }
                 } else {
                     Some(singleton(Exit::To(self.comp[t]), total))
                 }
             }
             SccTerm::Branch(t, f) => {
                 let a = if self.in_scc(t) {
-                    self.step(bid, t, rem).and_then(|r| self.val(t, &r)).map(|m| add_prefix(m, total))
+                    match self.step(bid, t, rem) {
+                        Some(r) => self.val(t, &r).map(|m| add_prefix(m, total)),
+                        None => Some(singleton(Exit::Halt, total - latch)),
+                    }
                 } else {
                     Some(singleton(Exit::To(self.comp[t]), total))
                 };
                 let b = if self.in_scc(f) {
-                    self.step(bid, f, rem).and_then(|r| self.val(f, &r)).map(|m| add_prefix(m, total))
+                    match self.step(bid, f, rem) {
+                        Some(r) => self.val(f, &r).map(|m| add_prefix(m, total)),
+                        None => Some(singleton(Exit::Halt, total - latch)),
+                    }
                 } else {
                     Some(singleton(Exit::To(self.comp[f]), total))
                 };
@@ -712,7 +746,10 @@ impl<'a> Local<'a> {
             SccTerm::Cload(k, f) => {
                 let rest = self.cont(bid, k + 1, rem).map(|m| add_prefix(m, total));
                 let miss = if self.in_scc(f) {
-                    self.step(bid, f, rem).and_then(|r| self.val(f, &r)).map(|m| add_prefix(m, total))
+                    match self.step(bid, f, rem) {
+                        Some(r) => self.val(f, &r).map(|m| add_prefix(m, total)),
+                        None => Some(singleton(Exit::Halt, total)),
+                    }
                 } else {
                     Some(singleton(Exit::To(self.comp[f]), total))
                 };
@@ -732,7 +769,10 @@ impl<'a> Local<'a> {
                 crate::insn::OP_JMP => {
                     let t = i.targets[0] as usize;
                     return if self.in_scc(t) {
-                        self.step(bid, t, rem).and_then(|r| self.val(t, &r)).map(|m| add_prefix(m, total))
+                        match self.step(bid, t, rem) {
+                            Some(r) => self.val(t, &r).map(|m| add_prefix(m, total)),
+                            None => Some(singleton(Exit::Halt, total - charge_ins(self.profile, i))),
+                        }
                     } else {
                         Some(singleton(Exit::To(self.comp[t]), total))
                     };
@@ -741,12 +781,18 @@ impl<'a> Local<'a> {
                     let t = i.targets[0] as usize;
                     let f = i.targets[1] as usize;
                     let a = if self.in_scc(t) {
-                        self.step(bid, t, rem).and_then(|r| self.val(t, &r)).map(|m| add_prefix(m, total))
+                        match self.step(bid, t, rem) {
+                            Some(r) => self.val(t, &r).map(|m| add_prefix(m, total)),
+                            None => Some(singleton(Exit::Halt, total - charge_ins(self.profile, i))),
+                        }
                     } else {
                         Some(singleton(Exit::To(self.comp[t]), total))
                     };
                     let b = if self.in_scc(f) {
-                        self.step(bid, f, rem).and_then(|r| self.val(f, &r)).map(|m| add_prefix(m, total))
+                        match self.step(bid, f, rem) {
+                            Some(r) => self.val(f, &r).map(|m| add_prefix(m, total)),
+                            None => Some(singleton(Exit::Halt, total - charge_ins(self.profile, i))),
+                        }
                     } else {
                         Some(singleton(Exit::To(self.comp[f]), total))
                     };
@@ -756,7 +802,10 @@ impl<'a> Local<'a> {
                     let rest = self.cont(bid, k + 1, rem).map(|m| add_prefix(m, total));
                     let t = i.targets[0] as usize;
                     let miss = if self.in_scc(t) {
-                        self.step(bid, t, rem).and_then(|r| self.val(t, &r)).map(|m| add_prefix(m, total))
+                        match self.step(bid, t, rem) {
+                            Some(r) => self.val(t, &r).map(|m| add_prefix(m, total)),
+                            None => Some(singleton(Exit::Halt, total)),
+                        }
                     } else {
                         Some(singleton(Exit::To(self.comp[t]), total))
                     };
@@ -898,13 +947,16 @@ mod tests {
     }
 
     #[test]
-    fn infinite_jmp_zero_loop_is_refused_not_charged_gateway() {
-        // A self-loop under trip ceiling 1 has no ceiling-bounded exit path:
-        // val(...) is None and b_hat MUST refuse (never return gateway = 20).
+    fn infinite_jmp_zero_loop_priced_by_maximal_prefix() {
+        // T179 (§3.4 draft.8.3.3): a self-loop under trip ceiling 1 has no
+        // exit path, but its maximal trip-bounded prefix is finite and
+        // priced: first traversal charges the JMP (4 U), the pruned second
+        // traversal ends the prefix before the latch charge (+0), so both
+        // DPs return gateway 20 + 4 = 24 U — never the bare gateway alone.
         let blocks = vec![jmp_block(0, 0)];
         let profile = golden_profile();
-        assert_eq!(b_hat(&blocks, &profile), None);
-        assert_eq!(b_hat(&blocks, &profile), None);
+        assert_eq!(b_hat(&blocks, &profile), Some(24));
+        assert_eq!(bhat_scc(&blocks, &profile), Some(24));
     }
 
     #[test]

@@ -824,13 +824,15 @@ def ins_charge(ins, profile):
 
 
 def b_hat(blocks, gateway, charge_of, trip_ceiling, s_max=4096):
-    """The trip-ceiling unrolling dynamic program of §3.4 (draft.31): the
-    state space is (block, instruction index, remaining trip budget per
-    back-edge site); the value is the maximum summed site-stable charge from
-    a state to an exit. Returns None when the pre-DP structural gate exceeds
-    the declared S_max, or when there is no ceiling-bounded exit path
-    (including irreducible cycles). None is an admission refusal, never a
-    fallback to the gateway charge alone."""
+    """The trip-ceiling unrolling dynamic program of §3.4 (draft.31; T179
+    maximal-prefix semantics per draft.8.3.3): the state space is (block,
+    instruction index, remaining trip budget per back-edge site); the value
+    is the maximum summed site-stable charge over maximal trip-bounded
+    prefixes from a state (exit, or pruned-edge latch sink). Returns None
+    when the pre-DP structural gate exceeds the declared S_max, or when
+    there is no ceiling-bounded exit path (including irreducible cycles).
+    None is an admission refusal, never a fallback to the gateway charge
+    alone."""
     n = len(blocks)
     # Pre-dominator structural gate: an empty program, or a block count above
     # the declared S_max, is refused before dominators() is entered, bounding
@@ -854,17 +856,16 @@ def b_hat(blocks, gateway, charge_of, trip_ceiling, s_max=4096):
     memo = {}
 
     def edge(src, dst, rem):
+        # T179 maximal-prefix semantics (§3.4 draft.8.3.3): ("refused", None)
+        # when the traversal would exceed the declared ceiling — the prefix
+        # terminates at the latch as a terminal sink — else ("ok", value).
         if (src, dst) in bidx:
             k = bidx[(src, dst)]
             if rem[k] == 0:
-                return None  # the traversal would exceed the declared ceiling
+                return ("refused", None)
             nr = rem[:k] + (rem[k] - 1,) + rem[k + 1:]
-            return val(dst, 0, nr)
-        return val(dst, 0, rem)
-
-    def best(vs):
-        vs = [v for v in vs if v is not None]
-        return max(vs) if vs else None
+            return ("ok", val(dst, 0, nr))
+        return ("ok", val(dst, 0, rem))
 
     def val(bid, k, rem):
         key = (bid, k, rem)
@@ -882,21 +883,35 @@ def b_hat(blocks, gateway, charge_of, trip_ceiling, s_max=4096):
                 out = total
                 break
             if op == "JMP":
-                sub = edge(bid, ins["target"], rem)
-                out = None if sub is None else total + sub
+                st, sub = edge(bid, ins["target"], rem)
+                if st == "refused":
+                    out = total - charge_of(ins)
+                else:
+                    out = None if sub is None else total + sub
                 break
             if op == "BR":
-                vs = [edge(bid, ins["true_blk"], rem),
-                      edge(bid, ins["false_blk"], rem)]
-                sub = best(vs)
-                out = None if sub is None else total + sub
+                cands = []
+                for dst in (ins["true_blk"], ins["false_blk"]):
+                    st, sub = edge(bid, dst, rem)
+                    if st == "refused":
+                        cands.append(total - charge_of(ins))
+                    elif sub is not None:
+                        cands.append(total + sub)
+                out = max(cands) if cands else None
                 break
             if op == "CLOAD" and j + 1 < len(b["instrs"]):
                 # the miss edge leaves the block here; the hit path continues
                 hit = val(bid, j + 1, rem)
-                miss = edge(bid, ins["fallback"], rem)
-                sub = best([hit, miss])
-                out = None if sub is None else total + sub
+                st, miss = edge(bid, ins["fallback"], rem)
+                cands = []
+                if hit is not None:
+                    cands.append(total + hit)
+                if st == "refused":
+                    # prefix ends after the CLOAD charge; edge pruned
+                    cands.append(total)
+                elif miss is not None:
+                    cands.append(total + miss)
+                out = max(cands) if cands else None
                 break
             if j + 1 >= len(b["instrs"]):
                 raise ValueError("block without terminator")
@@ -1045,19 +1060,21 @@ def b_hat_scc(blocks, gateway, charge_of, trip_ceiling, s_max=4096):
             cross_in[comp[d]].append(s)
 
     def flow(bid):
+        # T179: also returns the terminator (latch) instruction's charge so a
+        # pruned-edge prefix can exclude it (maximal-prefix semantics).
         ins = blocks[bid]["instrs"]
         total = 0
         for k, i in enumerate(ins):
             total += charge_of(i)
             op = i["op"]
             if op in ("HALT", "OP_RET"):
-                return total, ("halt", None)
+                return total, ("halt", None), charge_of(i)
             if op == "JMP":
-                return total, ("jmp", i["target"])
+                return total, ("jmp", i["target"]), charge_of(i)
             if op == "BR":
-                return total, ("br", i["true_blk"], i["false_blk"])
+                return total, ("br", i["true_blk"], i["false_blk"]), charge_of(i)
             if op == "CLOAD":
-                return total, ("cload", k, i["fallback"])
+                return total, ("cload", k, i["fallback"]), charge_of(i)
         raise ValueError("block without terminator")
 
     def join(a, b):
@@ -1095,14 +1112,15 @@ def b_hat_scc(blocks, gateway, charge_of, trip_ceiling, s_max=4096):
             if key in memo:
                 return memo[key]
             memo[key] = None
-            total, f = flow(bid)
+            total, f, latch = flow(bid)
             if f[0] == "halt":
                 out = {("halt",): total}
             elif f[0] == "jmp":
                 t = f[1]
                 if comp[t] == c:
                     nr = step(bid, t, rem)
-                    out = prefix(val(t, nr), total) if nr is not None else None
+                    # T179: pruned latch = terminal prefix before its charge
+                    out = prefix(val(t, nr), total) if nr is not None else {("halt",): total - latch}
                 else:
                     out = {("to", comp[t]): total}
             elif f[0] == "br":
@@ -1110,7 +1128,7 @@ def b_hat_scc(blocks, gateway, charge_of, trip_ceiling, s_max=4096):
                 for t in (f[1], f[2]):
                     if comp[t] == c:
                         nr = step(bid, t, rem)
-                        parts.append(prefix(val(t, nr), total) if nr is not None else None)
+                        parts.append(prefix(val(t, nr), total) if nr is not None else {("halt",): total - latch})
                     else:
                         parts.append({("to", comp[t]): total})
                 out = join(parts[0], parts[1])
@@ -1120,7 +1138,8 @@ def b_hat_scc(blocks, gateway, charge_of, trip_ceiling, s_max=4096):
                 parts = [prefix(rest, total) if rest is not None else None]
                 if comp[fallback] == c:
                     nr = step(bid, fallback, rem)
-                    parts.append(prefix(val(fallback, nr), total) if nr is not None else None)
+                    # T179: pruned miss edge = terminal prefix after CLOAD
+                    parts.append(prefix(val(fallback, nr), total) if nr is not None else {("halt",): total})
                 else:
                     parts.append({("to", comp[fallback]): total})
                 out = join(parts[0], parts[1])
@@ -1139,14 +1158,14 @@ def b_hat_scc(blocks, gateway, charge_of, trip_ceiling, s_max=4096):
                     t = i["target"]
                     if comp[t] == c:
                         nr = step(bid, t, rem)
-                        return prefix(val(t, nr), total) if nr is not None else None
+                        return prefix(val(t, nr), total) if nr is not None else {("halt",): total - charge_of(i)}
                     return {("to", comp[t]): total}
                 if op == "BR":
                     parts = []
                     for t in (i["true_blk"], i["false_blk"]):
                         if comp[t] == c:
                             nr = step(bid, t, rem)
-                            parts.append(prefix(val(t, nr), total) if nr is not None else None)
+                            parts.append(prefix(val(t, nr), total) if nr is not None else {("halt",): total - charge_of(i)})
                         else:
                             parts.append({("to", comp[t]): total})
                     return join(parts[0], parts[1])
@@ -1156,7 +1175,7 @@ def b_hat_scc(blocks, gateway, charge_of, trip_ceiling, s_max=4096):
                     t = i["fallback"]
                     if comp[t] == c:
                         nr = step(bid, t, rem)
-                        parts.append(prefix(val(t, nr), total) if nr is not None else None)
+                        parts.append(prefix(val(t, nr), total) if nr is not None else {("halt",): total})
                     else:
                         parts.append({("to", comp[t]): total})
                     return join(parts[0], parts[1])
@@ -1598,6 +1617,34 @@ class Machine:
             events = []
             io_ids = []
             gateway = 0
+            if self.escrow_open:
+                # T179: a trip-ceiling latch rejection is the typed cause
+                # when both it and the fuel pre-check would fire on an edge
+                # instruction (mirrors Rust interp.rs run loop).
+                ceiling_hit = False
+                if ins["op"] == "JMP":
+                    try:
+                        self.check_ceiling(pc, ins["target"], 0)
+                    except Rejection:
+                        ceiling_hit = True
+                elif ins["op"] == "BR":
+                    try:
+                        r = self._int_at(ins["cond"])
+                    except Rejection:
+                        r = None
+                    if r is not None:
+                        cc = ins["cc"]
+                        take_true = (r == -1 if cc == 0 else r <= 0 if cc == 1 else
+                                     r == 0 if cc == 2 else r != 0 if cc == 3 else
+                                     r == 1 if cc == 4 else r >= 0)
+                        tgt, slot = (ins["true_blk"], 1) if take_true else (ins["false_blk"], 0)
+                        try:
+                            self.check_ceiling(pc, tgt, slot)
+                        except Rejection:
+                            ceiling_hit = True
+                if ceiling_hit:
+                    self.cause = "trip ceiling exceeded"
+                    return self.rejection("EXPRESSION_TOO_COMPLEX", pc, decoded, pre)
             if self.escrow_open and self.outstanding() < c:
                 # fuel backstop (§3.4): defense in depth after admission
                 self.cause = "fuel exhausted"
@@ -3445,21 +3492,28 @@ def bhat_c(blocks, cap, batch_cnt):
             t = b["targets"][0]
             if (bid, t) in back:
                 if rem == 0:
-                    return None
+                    # T179 maximal-prefix: prefix ends before the latch charge
+                    return total - _charge(op, cap, batch_cnt)
                 sub = val(t, rem - 1)
             else:
                 sub = val(t, rem)
             return None if sub is None else total + sub
         if op == "Br":
+            latch = _charge(op, cap, batch_cnt)
             best = None
             for t in b["targets"]:
                 if (bid, t) in back:
-                    sub = val(t, rem - 1) if rem > 0 else None
+                    if rem == 0:
+                        cand = total - latch
+                    else:
+                        sub = val(t, rem - 1)
+                        cand = None if sub is None else total + sub
                 else:
                     sub = val(t, rem)
-                if sub is not None:
-                    best = sub if best is None else max(best, sub)
-            return None if best is None else total + best
+                    cand = None if sub is None else total + sub
+                if cand is not None:
+                    best = cand if best is None else max(best, cand)
+            return best
         if op == "TblGet":
             # Current block charge `total` is added once to the winning
             # branch, exactly as CLOAD is joined in the Rust bhat.
@@ -3493,6 +3547,7 @@ def fixture_c_lines(spec_path):
     except OSError:
         spec = ""
     spec_ok = ("B_hat(P) = 20 + 74 = 94 U" in spec
+               and "106 U" in spec
                and "B_hat(P) = 20 + max(24 miss, 20 hit) = 44 U" in spec
                and "3874f4bb0de71f1135773da3d2f9fdf985c3f9862aa5ad6fbb689f7b9127c8d4" in spec)
     all_ok = spec_ok
@@ -3582,7 +3637,7 @@ def fixture_c_lines(spec_path):
     lines = []
     for r in runs:
         rid = r["id"]
-        expect_bh = 44 if rid == "C3" else (72 if rid in ("C4a", "C4b") else (58 if rid == "C5" else (54 if rid in ("C6a", "C6b") else 94)))
+        expect_bh = 44 if rid == "C3" else (72 if rid in ("C4a", "C4b") else (58 if rid == "C5" else (54 if rid in ("C6a", "C6b") else 106)))
         expect_work = 44 if rid == "C3" else (72 if rid == "C4a" else (68 if rid == "C4b" else (54 if rid in ("C5", "C6a", "C6b") else 94)))
         expect_n = 5 if rid == "C3" else (10 if rid == "C4a" else (9 if rid == "C4b" else (6 if rid == "C5" else (7 if rid in ("C6a", "C6b") else 16))))
         expect_out = OUT_TOO_COMPLEX if rid in ("C4b", "C5") else OUT_SUCCESS
