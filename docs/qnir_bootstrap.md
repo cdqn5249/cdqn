@@ -2,7 +2,7 @@
 layout: default
 title: QnIR Bootstrap — The Step-6.3a Bootstrap Profile Specification (v0.3.0-draft.37)
 description: QnIR v0.3 draft, §9 Step-6.3a extension share 1 — qir-enc-5, six closed bootstrap opcodes (BAND/BOR/BXOR/BSHL/BSHR/Q_HASH), SCC-additive B_hat, the qir-prof-ext-bootstrap-1 static cost domain, and hand-derived B1-B6 fixtures
-version: 0.3.0-draft.37.2
+version: 0.3.0-draft.37.3
 updated: 2026-12-13
 author: Christophe Duy Quang Nguyen
 license: Scaling Source License (SSL 1.0)
@@ -32,6 +32,10 @@ This additive, documentation-only record resolves the verified `src/qnir` alignm
 ## Revision Record (v0.3.0-draft.37.2 — Axiom 13 / Deep Review v0.8 Tranche-1 alignment, 2026-12-13)
 
 This additive, documentation-only record appends the §9.4 amendment below, normatively claiming the T124 single-entry SCC refusal gate in both artifacts (superseding the draft.37.1 open-item framing for the gating clause; the formal soundness proof remains open) and aligning the per-component DP with the §3.4 maximal-prefix amendment of `docs/qnir_accounting.md` (draft.8.3.3). No opcode tag, word grammar, charge, bound, fixture number, committed byte, or digest changes; no new glossary slug or `term.html` include is introduced, and QnIR remains `[PENDING]`.
+
+## Revision Record (v0.3.0-draft.37.3 — Axiom 13 / Deep Review v0.8 code alignment, 2026-12-13)
+
+This additive, documentation-only record appends the §9.6 `B2a`–`B2c` clarification below: the three fixtures are abstract 3-instruction simulations pricing the rejecting shift/bit operation as terminal with no trailing `HALT` (`B_hat = 32 U`), matching `--fixture B` in both artifacts and distinguishing them from sibling fixtures whose static success path ends in a priced `HALT`. No opcode tag, word grammar, charge, bound, fixture number, committed byte, or digest changes; no new glossary slug or `term.html` include is introduced, and QnIR remains `[PENDING]`.
 
 ---
 
@@ -148,6 +152,8 @@ B2c B0:0 CONST imm=1, bnd INT_POS<=2^64-1 -> v0
 ```
 
 Each: `B_hat = 32` (gateway 20 + 2×CONST 8 + bitwise 4), `Work(E) = 28` (the rejecting instruction posts zero), `n = 3`, outcome `EXPRESSION_TOO_COMPLEX`, no value bound, `reserved=32, charged=28, refunded=4`.
+
+**Clarification (v0.3.0-draft.37.3).** `B2a`–`B2c` are abstract 3-instruction simulations, not wire streams: neither artifact's fixture definition contains a trailing `HALT`, and the bound prices the rejecting shift/bit operation itself as the terminal charge (`bootstrap.rs` derives `32 = GATEWAY + 2*4 + 4`; `--fixture B` reproduces `B_hat=32, Work(E)=28, n=3` identically in Rust and Python). They are thereby distinguished from sibling fixtures whose static success path ends in a priced `HALT` (for example `B1`, `B3`, and `B3b`, whose `B_hat = 318` includes it): had a `HALT` been appended and priced here, the bound would read `36 U` with `refunded=8`. No fixture number or digest changes.
 
 **`B3` — `Q_HASH` on canonical `INT_POS 5`, plus exceedance `B3b`.**
 
