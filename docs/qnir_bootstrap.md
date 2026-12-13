@@ -2,8 +2,8 @@
 layout: default
 title: QnIR Bootstrap — The Step-6.3a Bootstrap Profile Specification (v0.3.0-draft.37)
 description: QnIR v0.3 draft, §9 Step-6.3a extension share 1 — qir-enc-5, six closed bootstrap opcodes (BAND/BOR/BXOR/BSHL/BSHR/Q_HASH), SCC-additive B_hat, the qir-prof-ext-bootstrap-1 static cost domain, and hand-derived B1-B6 fixtures
-version: 0.3.0-draft.37.1
-updated: 2026-12-08
+version: 0.3.0-draft.37.2
+updated: 2026-12-13
 author: Christophe Duy Quang Nguyen
 license: Scaling Source License (SSL 1.0)
 license_file: LICENSE.md
@@ -28,6 +28,10 @@ The section is grounded in the read-only measurement record [`docs/logs/qnir/ste
 ## Revision Record (v0.3.0-draft.37.1 — Axiom 13 / DeepReview v0.7 documentation alignment, 2026-12-08)
 
 This additive, documentation-only record resolves the verified `src/qnir` alignment findings recorded in `docs/logs/qnir/t111-qnir-doc-alignment.md`: §9.2's `bnd(w)` is the §2.6 bound word decoded by `dec_bnd()` and **directly encodes the bit-width** `w ∈ {8, 16, 32, 64}`, with operands `0 <= val <= 2^w - 1` and shifts `0 <= s < w` (matching the `B6b` width-128 refusal), removing the earlier `1..=2^w-1` bound conflict; the two `A§2.6` table headers are corrected to `§2.6`; §9.4 states the composition of SCC-additive `B_hat` with `qir-enc-4` key-9 callees under `Σ dp_states(callee) + #call_sites + caller_scc_states <= S_max` and records the formal soundness proof / irreducible-multi-entry-SCC gating as an open Step-6.3 hardening item; §9.5 records the `4.43×` `Q_HASH` anchor sensitivity alongside `P_gap = UNRESOLVED`; and §9.6's `B3b` listing restores its declared `B0:2 HALT` (`B_hat = 318` is unchanged). No opcode tag, word grammar, charge, bound, fixture number, committed byte, or digest changes: `B1`–`B6` and block digest `b6e8626488aa936a` remain as committed, no new glossary slug or `term.html` include is introduced, and QnIR remains `[PENDING]`.
+
+## Revision Record (v0.3.0-draft.37.2 — Axiom 13 / Deep Review v0.8 Tranche-1 alignment, 2026-12-13)
+
+This additive, documentation-only record appends the §9.4 amendment below, normatively claiming the T124 single-entry SCC refusal gate in both artifacts (superseding the draft.37.1 open-item framing for the gating clause; the formal soundness proof remains open) and aligning the per-component DP with the §3.4 maximal-prefix amendment of `docs/qnir_accounting.md` (draft.8.3.3). No opcode tag, word grammar, charge, bound, fixture number, committed byte, or digest changes; no new glossary slug or `term.html` include is introduced, and QnIR remains `[PENDING]`.
 
 ---
 
@@ -95,6 +99,8 @@ The committed global-product surrogate of §3.4 computes the structural state co
 An overflow or a sum above `S_max` refuses before any DP table is allocated; no partial or truncated DP is admitted. The per-component DP and the gate are profile data riding `V`, not core validity limits (Obj 2). **Value identity is preserved**: `B_hat_scc(P) == B_hat_global(P)` on every globally admissible graph — verified on all **51/51** committed core `X` vectors in the Step-6.3a study, and on all admissible synthetic sequential/nested graphs (§9.6 `B4`, `B5`). Where the global product refuses, the SCC form admits with a finite bound and a numerically identical `B_hat` for every path the global DP could have certified. `B_hat(P) >= Work(E)` and `reserved = charged + refunded` (§3.3) are unchanged.
 
 **Composition with `qir-enc-4` key-9 callees (T111).** When an Intent carries the §8.2 `callees` table, `dp_states(callee)` for each callee is that callee's own **SCC-additive state sum** `Σ_j |SCC_j(callee)| · Π_{e ∈ SCC_j(callee)} (ceil_e + 1)`, not a single global product. Composition is additive over callees, call sites, and the caller's SCC states under **`Σ dp_states(callee) + #call_sites + caller_scc_states <= S_max`**: each callee is folded at its call sites without inlining its CFG, preserving §8.4's compositional shape and the `None → EXPRESSION_TOO_COMPLEX` refusal. **Open Step-6.3 hardening item:** a formal soundness proof of the SCC-additive surrogate and explicit gating of irreducible multi-entry SCCs are not yet discharged — the 51/51 parity evidence of this section and §9.7 is measurement evidence, not a proof, and no such proof or gating is claimed here. No opcode, charge, fixture number, or digest changes.
+
+**Amendment (v0.3.0-draft.37.2 — T124 gate claimed; supersedes the open-item wording above for the current context).** The paragraph above is preserved verbatim; its gating clause is superseded: explicit gating of irreducible multi-entry SCCs **is claimed and implemented** — both DPs refuse any stream whose condensation contains a cyclic SCC with more than one distinct entry block, or a residual cycle after removing the declared dominator back-edges, before any DP table is allocated (Rust `has_irreducible_cyclic_scc` in `bhat.rs`; Python `_has_irreducible_cyclic_scc` in `qnir_ref.py`; parity fixtures `t124_*`). The formal soundness proof of the SCC-additive surrogate remains an open Step-6.3 hardening item; the parity evidence is measurement, not a proof. Under the maximal-prefix amendment of `docs/qnir_accounting.md` §3.4 (draft.8.3.3), the per-component DP prices pruned-edge prefixes identically, and `B_hat_scc(P) == B_hat_global(P)` is preserved on every admissible graph. No opcode, charge, fixture number, or digest changes.
 
 ### 9.5 Static Cost Domain (`qir-prof-ext-bootstrap-1`)
 

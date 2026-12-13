@@ -2,8 +2,8 @@
 layout: default
 title: QnIR Containers — The Step-6.1 Container Extension Specification (v0.3.0-draft.34)
 description: QnIR v0.3 draft, §7 Step-6.1 extension share 1 — qir-enc-3, TAG_CONTAINER = 5, the thirteen closed extension opcodes, their §2.6 word grammar and static charges, and the hand-derived C1–C6 fixtures
-version: 0.3.0-draft.34.1
-updated: 2026-12-07
+version: 0.3.0-draft.34.2
+updated: 2026-12-13
 author: Christophe Duy Quang Nguyen
 license: Scaling Source License (SSL 1.0)
 license_file: LICENSE.md
@@ -23,6 +23,8 @@ terms_used:
 This file carries §7 of the QnIR v0.3 working draft, introduced at v0.3.0-draft.33 as **Step 6.1, Share 1** under the committed multi-file convention with global section numbering preserved. The program of record — status, Wave records, repair ladder, and References — lives in [`docs/qnir.md`](https://github.com/cdqn5249/cdqn/blob/main/docs/qnir.md); this companion inherits its DRAFT status and is not promoted to the canon. Like `docs/qnir_commitments.md`, this companion is a **new section**, not a moved monolith block: it has no predecessor in the v0.3.0-draft.5 monolith, and the §7 body below is its initial committed content. It is grounded in the measured trade study of [`docs/logs/qnir/step6-1-container-boc-study.md`](https://github.com/cdqn5249/cdqn/blob/main/docs/logs/qnir/step6-1-container-boc-study.md) and in the five-row contract surfaces of [`docs/qstructures.md`](https://github.com/cdqn5249/cdqn/blob/main/docs/qstructures.md) v0.3.0; it does not edit either.
 
 **Revision record (v0.3.0-draft.34.1 — Axiom 13 implementation-alignment amendment, 2026-12-07).** This additive, documentation-only record fixes the mixed-endian leaf preimage at §7.4 Obligation 2 by stating the exact 8-byte little-endian `u64` width of `key_le` (Rust `to_le_bytes()`, Python `to_bytes(8, "little")`), and aligns §7.3.1's rejection-charge sentence with the two posting classes declared in `docs/qnir_accounting.md` §3.1 (in-operation container charge vs core/pre-dispatch zero posting). No subtype, opcode, tag, word sequence, charge formula, Merkle domain byte, digest, or fixture number changes: the `C6` one-member root `3874f4bb0de71f1135773da3d2f9fdf985c3f9862aa5ad6fbb689f7b9127c8d4` and the C-fixture block digest `2c96b152f38a7d44` remain as committed, and the §7 body stays the v0.3.0-draft.34 Share-2 text. No new glossary slug or `term.html` include is introduced, and QnIR remains `[PENDING]`.
+
+**Revision record (v0.3.0-draft.34.2 — Axiom 13 / Deep Review v0.8 Tranche-1 alignment, 2026-12-13).** This additive, documentation-only record appends the §7.6 amendment note below, updating the declared static `B_hat` of `C1`/`C2` from `94 U` to `106 U` under the maximal-prefix pricing of `docs/qnir_accounting.md` §3.4 (draft.8.3.3) and resolving the §7.5 body-at-most-twice tension. Prior text is preserved verbatim; no subtype, opcode, tag, word sequence, charge formula, Merkle domain byte, digest, `Work(E)`, or fixture outcome changes; no new glossary slug or `term.html` include is introduced, and QnIR remains `[PENDING]`.
 
 ---
 
@@ -269,6 +271,8 @@ B0:6  HALT
 - Exact roots. Empty root before the insert, both subtypes: `SHA-256(0x02) = dbc1b4c900ffe48d575b5da5c638040125f65db0fe3e24494b76ea986457d986`, words `(0xdbc1b4c900ffe48d, 0x575b5da5c6380401, 0x25f65db0fe3e2449, 0x4b76ea986457d986)`. After inserting `key = 0`, `val = INT_POS 5` (canonical `val_bytes` = `0000000000000001 0000000000000001 0000000000000005`), the one-member root is the `0x00` leaf itself, `SHA-256(0x00 || 0u64_le || val_bytes) = 3874f4bb0de71f1135773da3d2f9fdf985c3f9862aa5ad6fbb689f7b9127c8d4`, words `(0x3874f4bb0de71f11, 0x35773da3d2f9fdf9, 0x85c3f9862aa5ad6f, 0xbb689f7b9127c8d4)`, **identical for `C6a` and `C6b`**; no `0x20` node is formed at cardinality one. The serialized P2 shapes differ only as declared (ordered sequence versus map) while the `(key, value)` pairs, leaf hash, and root are equal.
 
 The fixture transcripts' fixture blocks must be byte-identical between the two artifacts under the §4.4 read-back discipline; their digests will be published in the Share 2 log. No fixture is a golden, no fixture changes `E`, `n`, the corpus identity, or the 52 published trace-root lines of normal mode.
+
+**Amendment note (v0.3.0-draft.34.2 — maximal-prefix `B_hat` for `C1`/`C2`; supersedes the declared bounds above for the current context).** Under the maximal-prefix definition of `docs/qnir_accounting.md` §3.4 (draft.8.3.3), the declared static bounds of `C1` and `C2` are updated from `94 U` to `106 U`: the maximizing maximal trip-bounded prefix traverses the loop body once in full and a second entry up to the rejecting latch (`ARR_GET`/`TBL_AT`, `CONST`, and `ADD` priced; the latch `JMP` excluded), which is exactly §7.5's statement that the DP's maximizing path includes the body at most twice — priced under exit-only semantics the body appeared once, in tension with §7.5. `Work(E)`, `n`, outcomes, roots, and every other declared fixture figure (`C3`–`C6`) are unchanged; the `W_budget = 100 U` declarations above are superseded for `C1`/`C2` by any budget of at least `106 U` under the amended pricing. No opcode, charge formula, encoding byte, or digest changes; QnIR remains `[PENDING]`.
 
 ### 7.7 Acceptance Condition and Non-Discharge Register
 
