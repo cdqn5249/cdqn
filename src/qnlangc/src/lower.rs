@@ -368,7 +368,10 @@ impl<'a> Emitter<'a> {
     /// T117: start a new block and make it current. A block at stream
     /// position `> 0` reserves one dense static value id per declared
     /// argument before its instructions (the T115 `make_sids` order).
-    fn begin_block(&mut self, arg_bnds: Vec<(u64, u64)>) -> u64 {
+    /// T191: `arg_bnds` are encoded signature-word entries (scalar/tuple
+    /// `[rtag] + INT_POS(bound)`, or container `rtag = 2` layouts from
+    /// `block_sig_words`/`sig_words_for_ty`).
+    fn begin_block(&mut self, arg_bnds: Vec<Vec<u64>>) -> u64 {
         self.flush_block();
         let pos = self.blocks.len();
         let mut arg_sids = Vec::new();
@@ -380,14 +383,7 @@ impl<'a> Emitter<'a> {
         }
         self.blocks.push(BlockOut {
             id: pos as u64,
-            arg_bnds: arg_bnds
-                .into_iter()
-                .map(|(rtag, bound)| {
-                    let mut w = vec![rtag];
-                    w.extend_from_slice(&int_pos(bound));
-                    w
-                })
-                .collect(),
+            arg_bnds,
             arg_sids,
             ..Default::default()
         });
@@ -913,6 +909,28 @@ fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &
         }
     }
 
+    /// T191: intra-frame block-argument signature words for a declared
+    /// type: the `rtag = 2` container layout via `sig_words_for_ty` for
+    /// `Q(array)`/`Q(table)` shapes, else the legacy scalar/tuple
+    /// `[rtag] + INT_POS(hi)` form (byte-identical to the pre-T191
+    /// emission for every non-container type).
+    fn block_sig_words(&self, ty: Option<&str>, hi: u64) -> Vec<u64> {
+        if let Some(w) = ty.and_then(|t| self.sig_words_for_ty(t)) {
+            return w;
+        }
+        let rtag = if ty
+            .map(|t| self.resolve_ty(&QType::parse(t)).tuple_fields().is_some())
+            .unwrap_or(false)
+        {
+            3u64
+        } else {
+            1u64
+        };
+        let mut w = vec![rtag];
+        w.extend_from_slice(&int_pos(hi));
+        w
+    }
+
     /// T150: container `ret_bnds` words for a callee by name, if its
     /// declared return type is an admissible container shape.
     fn callee_container_ret_words(&self, fname: &str) -> Option<Vec<u64>> {
@@ -1408,15 +1426,10 @@ fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &
                 self.note_target_word(join_t, jat + 7);
                 self.blocks[self.cur].edges.push(loop_t);
                 self.blocks[self.cur].edges.push(join_t);
-                let acc_rtag = if declared_ty
-                    .map(|t| self.resolve_ty(&QType::parse(t)).tuple_fields().is_some())
-                    .unwrap_or(false)
-                {
-                    3
-                } else {
-                    1
-                };
-                let loop_b = self.begin_block(vec![(acc_rtag, hi), (1u64, limit_hi)]);
+                let loop_b = self.begin_block(vec![
+                    self.block_sig_words(declared_ty, hi),
+                    self.block_sig_words(None, limit_hi),
+                ]);
                 let acc_sid = self.blocks[loop_b as usize].arg_sids[0];
                 let i_sid = self.blocks[loop_b as usize].arg_sids[1];
                 let saved_refs = self.refs.clone();
@@ -1515,7 +1528,7 @@ fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &
                 self.blocks[self.cur].edges.push(join_t);
                 self.flush_block();
                 self.place_target(loop_t, loop_b);
-                let join_b = self.begin_block(vec![(acc_rtag, hi)]);
+                let join_b = self.begin_block(vec![self.block_sig_words(declared_ty, hi)]);
                 self.place_target(join_t, join_b);
                 Some(self.blocks[join_b as usize].arg_sids[0])
             }
@@ -1704,15 +1717,7 @@ fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &
 
                 // One join block, with the loaded/fallback value as its single
                 // edge argument (the T117 match convention).
-                let rtag = if declared_ty
-                    .map(|t| self.resolve_ty(&QType::parse(t)).tuple_fields().is_some())
-                    .unwrap_or(false)
-                {
-                    3u64
-                } else {
-                    1u64
-                };
-                let jb = self.begin_block(vec![(rtag, hi)]);
+                let jb = self.begin_block(vec![self.block_sig_words(declared_ty, hi)]);
                 self.place_target(join_t, jb);
                 Some(self.blocks[jb as usize].arg_sids[0])
             }
@@ -1816,24 +1821,33 @@ fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &
                         }
                     }
                 }
-                let bnd_of = |ty: &Option<String>| -> (u64, u64) {
+                let bnd_of = |ty: &Option<String>| -> Vec<u64> {
                     let tstr = ty.as_deref().unwrap_or("");
-                    let rtag = if self.resolve_ty(&QType::parse(tstr)).tuple_fields().is_some() {
-                        3
-                    } else {
-                        1
-                    };
                     let h = ty
                         .as_deref()
                         .and_then(|t| self.erased.bounds.get(t).copied())
                         .or_else(|| bound_hi(tstr))
                         .unwrap_or(u64::MAX);
-                    (rtag, h)
+                    self.block_sig_words(ty.as_deref(), h)
                 };
-                let mut carried_bnds: Vec<(u64, u64)> = Vec::new();
+                // T191: an unbound container-typed carry has no valid
+                // pre-loop value, so it is excluded from the header block
+                // arguments (the body binds the name before any read; the
+                // latch and join carry its real versions). Scalar unbound
+                // carries keep their legacy header slot (c0 init) so
+                // scalar/tuple emission stays bit-identical.
+                let header_carried: Vec<&(String, Option<String>)> = carried
+                    .iter()
+                    .filter(|(n, ty)| {
+                        self.refs.contains_key(n)
+                            || ty.as_deref().map(|t| self.sig_words_for_ty(t).is_none()).unwrap_or(true)
+                    })
+                    .collect();
+                let mut carried_bnds: Vec<Vec<u64>> = Vec::new();
                 for (_, ty) in &carried {
                     carried_bnds.push(bnd_of(ty));
                 }
+                let header_bnds: Vec<Vec<u64>> = header_carried.iter().map(|(_, ty)| bnd_of(ty)).collect();
                 let c0 = {
                     let mut o = int_pos(0);
                     o.extend_from_slice(&bnd(tripv));
@@ -1853,6 +1867,10 @@ fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &
                     .iter()
                     .map(|(n, _)| self.refs.get(n).copied().unwrap_or(c0))
                     .collect();
+                let header_init: Vec<u64> = header_carried
+                    .iter()
+                    .map(|(n, _)| self.refs.get(n).copied().unwrap_or(c0))
+                    .collect();
                 let cmp0 = {
                     let mut o = vec![c0, tref];
                     o.extend_from_slice(&int_pos(0));
@@ -1864,23 +1882,23 @@ fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &
                 let has_tail = tail_id.is_some();
                 let join_arity = (if has_tail { 1 } else { 0 }) + carried.len();
                 let jat = self.words.len();
-                let mut br_ops = vec![0u64, cmp0, 0, (1 + carried.len()) as u64, c0];
-                br_ops.extend(carried_init.iter().copied());
+                let mut br_ops = vec![0u64, cmp0, 0, (1 + header_carried.len()) as u64, c0];
+                br_ops.extend(header_init.iter().copied());
                 br_ops.push(0);
                 br_ops.push(join_arity as u64);
                 br_ops.push(c0);
                 br_ops.extend(carried_init.iter().copied());
                 self.push(insn(OP_BR, &br_ops));
                 self.note_target_word(loop_t, jat + 3);
-                self.note_target_word(join_t, jat + 5 + (1 + carried.len()));
+                self.note_target_word(join_t, jat + 5 + (1 + header_carried.len()));
                 self.blocks[self.cur].edges.push(loop_t);
                 self.blocks[self.cur].edges.push(join_t);
-                let mut loop_bnds = vec![(1u64, tripv)];
-                loop_bnds.extend(carried_bnds.iter().copied());
+                let mut loop_bnds = vec![self.block_sig_words(None, tripv)];
+                loop_bnds.extend(header_bnds);
                 let loop_b = self.begin_block(loop_bnds);
                 let counter_sid = self.blocks[loop_b as usize].arg_sids[0];
                 let saved_refs = self.refs.clone();
-                for (i, (n, ty)) in carried.iter().enumerate() {
+                for (i, (n, ty)) in header_carried.iter().enumerate() {
                     let sid = self.blocks[loop_b as usize].arg_sids[i + 1];
                     self.refs.insert(n.clone(), sid);
                     if let Some(t) = ty {
@@ -1904,6 +1922,10 @@ fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &
                     .iter()
                     .map(|(n, _)| self.refs.get(n).copied().unwrap_or(c0))
                     .collect();
+                let header_now: Vec<u64> = header_carried
+                    .iter()
+                    .map(|(n, _)| self.refs.get(n).copied().unwrap_or(c0))
+                    .collect();
                 let cnext = {
                     let mut o = vec![counter_sid, one];
                     o.extend_from_slice(&bnd(tripv));
@@ -1916,34 +1938,26 @@ fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &
                     self.emit(OP_CMP, &o)
                 };
                 let jat2 = self.words.len();
-                let mut br2 = vec![0u64, cmp, 0, (1 + carried.len()) as u64, cnext];
-                br2.extend(carried_now.iter().copied());
+                let mut br2 = vec![0u64, cmp, 0, (1 + header_carried.len()) as u64, cnext];
+                br2.extend(header_now.iter().copied());
                 br2.push(0);
                 br2.push(join_arity as u64);
                 br2.push(tail_ref.unwrap_or(cnext));
                 br2.extend(carried_now.iter().copied());
                 self.push(insn(OP_BR, &br2));
                 self.note_target_word(loop_t, jat2 + 3);
-                self.note_target_word(join_t, jat2 + 5 + (1 + carried.len()));
+                self.note_target_word(join_t, jat2 + 5 + (1 + header_carried.len()));
                 // T144: latch edges on the emitting block (`cur`), not the
                 // header variable (see the fold latch note above).
                 self.blocks[self.cur].edges.push(loop_t);
                 self.blocks[self.cur].edges.push(join_t);
                 self.flush_block();
                 self.place_target(loop_t, loop_b);
-                let mut join_bnds: Vec<(u64, u64)> = Vec::new();
+                let mut join_bnds: Vec<Vec<u64>> = Vec::new();
                 if has_tail {
-                    let rtag = if declared_ty
-                        .map(|t| self.resolve_ty(&QType::parse(t)).tuple_fields().is_some())
-                        .unwrap_or(false)
-                    {
-                        3
-                    } else {
-                        1
-                    };
-                    join_bnds.push((rtag, hi));
+                    join_bnds.push(self.block_sig_words(declared_ty, hi));
                 }
-                join_bnds.extend(carried_bnds.iter().copied());
+                join_bnds.extend(carried_bnds.iter().cloned());
                 let join_b = self.begin_block(join_bnds);
                 self.place_target(join_t, join_b);
                 self.refs = saved_refs;
@@ -2130,15 +2144,7 @@ fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &
                     self.note_target_word(join_t, at + 1);
                     self.blocks[self.cur].edges.push(join_t);
                 }
-                let rtag = if declared_ty
-                    .map(|t| self.resolve_ty(&QType::parse(t)).tuple_fields().is_some())
-                    .unwrap_or(false)
-                {
-                    3u64
-                } else {
-                    1u64
-                };
-                let jb = self.begin_block(vec![(rtag, hi)]);
+                let jb = self.begin_block(vec![self.block_sig_words(declared_ty, hi)]);
                 self.place_target(join_t, jb);
                 Some(self.blocks[jb as usize].arg_sids[0])
             }

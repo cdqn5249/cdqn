@@ -323,3 +323,19 @@ fn nested_fold_and_mixed_loop_fold_parity() {
         assert_eq!(last_scalar(&rust), Some(120), "fold-in-loop result under {target}");
     }
 }
+
+// T191: Q(fold) BR path with a container accumulator under dcc_loop_1.
+// Header/join block args declare rtag=2 sigs; the folded version is
+// live after the loop (arr_get reads element 2 written at i=2).
+#[test]
+fn fold_container_accumulator_br_parity() {
+    let src = format!(
+        "{}Q(arr_new)<u64, cap(4)> -> a : Q(array)<u64, cap(4)>;\nQ(fold) a over [Q(0)..<Q(3)] init(Q(arr_new)<u64, cap(4)>) as (acc, i) {{\n  -> Q(arr_set)(acc, i, i)\n}} -> toks : Q(array)<u64, cap(4)>;\nQ(arr_get)(toks, Q(2)) -> x : u64;\nQ(drop)(a);\nQ(drop)(toks);\nemit receipt;\n",
+        ground("dcc_loop_1")
+    );
+    for target in ["qir-enc-5", "qir-enc-4"] {
+        let r = lower_ok(&src, target);
+        assert!(r.blocks > 1, "BR fold {target} must emit multi-block CFG, blocks={}", r.blocks);
+        exec_parity(&src, target, "fold_cont_acc");
+    }
+}

@@ -298,3 +298,34 @@ fn nested_loop_over_budget_rejected_no_envelope() {
     assert!(!cbor.exists(), "no envelope may be written for an over-budget nested loop");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// T191: live carried container across a Q(loop) latch. The pre-loop
+// container version is rebound inside the body (carried-version shape,
+// flowing to the loop tail) and the joined version is read after the loop;
+// block-arg sigs must be rtag=2 (pre-T191 these emitted scalar sigs and
+// the governed version bound as opaque 0 / rejected post-T188).
+#[test]
+fn loop_carried_container_live_carry_parity() {
+    let src = format!(
+        "{}Q(pattern) worker(k : u64) -> u64 ![may_emit(receipt)] {{\n  Q(arr_new)<u64, cap(4)> -> acc : Q(array)<u64, cap(4)>;\n  Q(loop) @[trip(3)] {{\n    Q(arr_set)(acc, Q(0), k) -> next : Q(array)<u64, cap(4)>;\n    Q(drop)(next);\n    -> next\n  }} -> done : Q(array)<u64, cap(4)>;\n  Q(arr_get)(done, Q(0)) -> v : u64;\n  Q(drop)(done);\n  -> v\n}}\nworker(Q(10)) -> r : u64;\nemit receipt;\n",
+        ground("dcc_loop_1")
+    );
+    for target in ["qir-enc-5", "qir-enc-4"] {
+        let out = exec_parity(&src, target, "live_carry");
+        assert_eq!(last_scalar(&out), Some(10), "joined container element {target}");
+    }
+}
+
+// T191: multi-block Q(match) returning a container across the join
+// block; the joined version is live after the match (arr_get reads it),
+// so the join argument must declare an rtag=2 signature.
+#[test]
+fn match_container_result_join_parity() {
+    let src = format!(
+        "{}Q(variant) Step {{ Hit(o : T), Miss(o : T) }}\nQ(pattern) upd(a : Q(array)<u64,cap(4)>) -> Q(array)<u64,cap(4)> ![may_emit(receipt)] {{\n  Q(arr_set)(a, Q(0), Q(7)) -> a2 : Q(array)<u64,cap(4)>;\n  -> a2\n}}\nQ(arr_new)<u64, cap(4)> -> a : Q(array)<u64, cap(4)>;\nQ(2:cons)(Q(0), Q(0)) -> v : Q(tuple)<u64,u64>;\nQ(match)(v) {{ Hit -> upd(a); Miss -> upd(a); }} -> joined : Q(array)<u64, cap(4)>;\nQ(arr_get)(joined, Q(0)) -> x : u64;\nQ(drop)(joined);\nemit receipt;\n",
+        ground("dcc_loop_1")
+    );
+    for target in ["qir-enc-5", "qir-enc-4"] {
+        exec_parity(&src, target, "match_cont");
+    }
+}
