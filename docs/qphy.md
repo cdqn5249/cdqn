@@ -2,8 +2,8 @@
 layout: default
 title: Qphy — Quang Physics (Discrete Field Dynamics, Computational Thermodynamics, and Physical Entropy Accounting)
 description: Computational thermodynamics, discrete exterior field mechanics, physical Q(anchors), and the world model
-version: 1.1.3
-updated: 2026-12-13
+version: 1.1.4
+updated: 2026-12-14
 author: Christophe Duy Quang Nguyen
 license: Scaling Source License (SSL) 1.0
 license_file: LICENSE.md
@@ -51,8 +51,8 @@ terms_used:
 | Field | Specification |
 |---|---|
 | **Document Title** | Qphy — Quang Physics: Discrete Field Dynamics, Computational Thermodynamics, and Physical Entropy Accounting |
-| **Version** | 1.1.3 |
-| **Last Updated** | 2026-12-13 |
+| **Version** | 1.1.4 |
+| **Last Updated** | 2026-12-14 |
 | **Author** | Christophe Duy Quang Nguyen |
 | **License** | [Scaling Source License (SSL) 1.0](https://github.com/cdqn5249/cdqn/blob/main/LICENSE.md) |
 | **Status** | Candidate Domain Specification — Category D ({% include term.html id="complexity-degree" text="Complexity Degree 3" %}) |
@@ -98,6 +98,10 @@ Under **Axiom 13** this is a new versioned artifact; the `Revision Record (v1.1.
 ## Revision Record (v1.1.3)
 
 Under **Axiom 13** this is a new versioned artifact; the `Revision Record (v1.1.2)` and all prior records are preserved verbatim. This amendment resolves the verified open findings of `AiReviews/AiReviewQnIRv0.8_DeepReview.md` (Part II.3 items 6 and 8): §7.1 gains the `leash(...)` Rung-0 erasure clarification; §4.1 mirrors the epistemic entropy-export clarification of `docs/simemp.md` §4.2; §7.2 item 4's ceiling is renamed to logical-work wording; §6.2 states the telemetry-envelope coupling between the double leashes; and the §5 `Q(Z_bus)` row's "static leakage leak" typo is corrected. No new term includes are introduced; the `terms_used` bijection is preserved exactly (32 == 32).
+
+## Revision Record (v1.1.4)
+
+Under **Axiom 13** this is a new versioned artifact; the `Revision Record (v1.1.3)` and all prior records are preserved verbatim. This amendment is the `qphy.md` leg of the coordinated **Two-Layer Duration Contract** package (`docs/simemp.md` v1.5.0 §4.3/§4.4; `docs/dcc_profile.md` v0.1.0-draft.8; `docs/boc.md` v0.4.6 version sync). Four changes are stated here. First, §4.2 states the **time dual** of the Joule-per-`U` translation: the declared compute-side cycle bound `τ_compute` and the minimum sustained reference clock `f_clk_ref`, so the device translation is the pair `(τ_compute, f_clk_ref)` alongside `(α_compute, β_bus)`. Second, §4.3 identifies the frequency symbol `f` of the bus-dissipation formula as that declared reference clock `f_clk_ref`, closing a previously dangling symbol. Third, §5.1 anchors duration bounds as `Qphy<unit(s), T>` and power bounds as `Qphy<unit(J/s), T>` — both already admissible under the `unit_atom`/`unit_expr` grammar, and distinct under Gate 9 string equality, so neither may be abbreviated to `W`. Fourth, §6.2 supplies the missing **rate** coupling `E_phys · 1 ≤ P_thermal · T_phys`, cross-multiplied in exact rational arithmetic, which makes the previously declared-but-unused `P_thermal` cap enforceable. No term includes are introduced; the `terms_used` bijection is preserved exactly (32 == 32).
 
 ## Review Integration Record (v1.1.0)
 
@@ -231,12 +235,14 @@ The transition from local origin {% include term.html id="q0" text="Q(0)" %} to 
 
 $$W(U) \ge k_B T \ln 2 \approx 2.87 \times 10^{-21} \text{ J}$$
 
-- **Platform Invariance:** In software compilation, $U$ serves as the invariant accounting quantum. Physical hardware translation layers parameterize device-specific Joule-per-$U$ conversion factors without altering high-level metric envelopes.
+- **Platform Invariance:** In software compilation, $U$ serves as the invariant accounting quantum. Physical hardware translation layers parameterize device-specific Joule-per-$U$ conversion factors without altering high-level metric envelopes. The same translation layers parameterize a **time dual** [v1.1.4]: the declared compute-side cycle bound `τ_compute` (worst-case compute cycles per $U$ on the critical path) and the declared minimum sustained reference clock `f_clk_ref` in hertz. The energy coefficients `(α_compute, β_bus)` and the time parameters `(τ_compute, f_clk_ref)` are both Layer-0 telemetry metadata (the Two-Layer Duration Contract of `docs/simemp.md` §4.4, v1.5.0); neither alters the high-level metric envelope, and $U$ remains device-independent.
 
 ### 4.3. The Capacitive Memory Wall Transport Impedance
 Moving a packet of bits across a distance $\ell$ on physical silicon requires charging the parasitic capacitance $C$ of the metal interconnect at operating voltage $V$ and clock frequency $f$:
 
 $$P_{\mathrm{bus}} = \alpha C(\ell) V^2 f + I_{\mathrm{leak}} V$$
+
+**Reference-clock binding [v1.1.4].** The frequency symbol `f` in this dissipation formula is the profile's declared minimum sustained reference clock `f_clk_ref` of `docs/simemp.md` §4.4 (v1.5.0): the same clock that every declared per-tier cycle bound `τ_t` and the compute-side cycle bound `τ_compute` are expressed against, and the denominator of the node-projected duration `T_phys`. Bus dissipation and duration therefore share one declared reference clock rather than two independent frequency parameters.
 
 1. **Distance-Dependent Transport Cost:** Transporting bits across the Memory Wall incurs a strictly greater metric cost than local register operations ($W_{\mathrm{bus}} \gg W_{\mathrm{register}}$).
 2. **Two-Axis Breakeven Grounding [v1.1.0 — CANDIDATE]:**  
@@ -278,7 +284,7 @@ In $\mathrm{Qphy}$, physical constants are not hardcoded static variables. They 
 
 ### 5.1. Universal Physical Anchors and Capability Contracts
 - **{% include term.html id="q-th-2" text="Q(th_2)" %} (The Second Law Anchor):** Built from sampled thermal receipts and $\ln 2$ continued fraction generators. Enforces non-zero heat dissipation for bit-erasure.
-- **{% include term.html id="q-c" text="Q(c)" %} (The Relativistic Causal Horizon Anchor):** Built from local dielectric propagation delays. Enforces finite signal speed ($\tau \ge \Delta x / v_{\mathrm{signal}}$).
+- **{% include term.html id="q-c" text="Q(c)" %} (The Relativistic Causal Horizon Anchor):** Built from local dielectric propagation delays. Enforces finite signal speed ($\tau \ge \Delta x / v_{\mathrm{signal}}$). **[v1.1.4]** This anchor is where declared duration bounds are typed: a projected duration is a `Qphy<unit(s), T>` quantity and a power/rate bound is a `Qphy<unit(J/s), T>` quantity. Both spellings are admissible — `s` is a declared `unit_atom` and `J/s` a declared `unit_expr` ratio — and they are distinct strings under Gate 9 equality, so a duration MUST NOT be spelled `unit(m s)` and a rate MUST NOT be abbreviated to `unit(W)`.
 - **{% include term.html id="q-hbar" text="Q(ℏ)" %} (The Quantum Action Anchor):** Built from height ceilings ($H_{\max}$) and quantum action limits. Forbids unmetered infinite information density in finite registers.
 - **{% include term.html id="q-z-bus" text="Q(Z_bus)" %} (The Memory Wall Transport Anchor):** Built from parasitic wire capacitance measurements ($P = \alpha C V^2 f + I_{\mathrm{leak}} V$).
 - **{% include term.html id="q-gauge" text="Q(gauge)" %} (The Topological Conservation Anchor):** Built from simplicial mesh topology. Enforces exact coboundary nilpotency ($\mathbf{d}^2 \equiv Q(0)$).
@@ -322,6 +328,8 @@ Autonomous agents executing in the physical world are governed by two coupled en
 If the computational cost of planning a path exceeds available energy budgets, execution halts, forcing lower-complexity fallback actions.
 
 **Coupling [v1.1.3].** The two leashes above are coupled only through the Layer-0 Hardware Telemetry Envelope of `docs/simemp.md` §4.4: the Internal Leash's logical work `U_op`/`U_mem` converts to physical energy via the declared coefficients, and the External Leash is satisfiable only if that converted energy (plus the trajectory's kinetic/potential terms) fits `E_battery` — concretely, `α_compute · U_op + β_bus · U_mem <= E_battery` with `α_compute`/`β_bus` the profile-fixed worst-case coefficients. No direct identity between `U` and Joules exists; the envelope inequality is the sole coupling, and both leashes MUST be checked against it at admission.
+
+**Rate coupling [v1.1.4].** The envelope above bounds *energy*, not *power*, so a declared thermal cap in Watts was previously unenforceable: a rate needs a duration, and the envelope declared none. The Two-Layer Duration Contract of `docs/simemp.md` §4.4 (v1.5.0) supplies the node-projected `T_phys` in exact SI seconds, and the thermal leash becomes the cross-multiplied rate inequality `E_phys · 1 <= P_thermal · T_phys` — equivalently `P_thermal >= E_phys / T_phys` — with `P_thermal` declared as `Qphy<unit(J/s), T>` so that `unit(J/s) · unit(s) = unit(J)` holds by construction. The check MUST be performed by cross-multiplication in exact rational arithmetic, never by forming `1 / T_phys` or `1 / f_clk_ref` in floating point. Both sides remain Layer-0 telemetry metadata: they gate the leash at the node boundary and never feed back into a logical budget or an admission predicate.
 
 ### 6.3. Symplectic Preservation and Drift-Free Trajectories
 Physical dynamical trajectories are integrated using discrete symplectic morphisms:
