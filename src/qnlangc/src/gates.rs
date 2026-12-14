@@ -621,10 +621,12 @@ fn collect(p: &Program) -> Facts {
             }
             TopKind::Variant { name, arms } => {
                 push_name(&mut f, name, t.span);
-                for a in arms {
-                    let n = a.split('(').next().unwrap_or(a).trim();
-                    push_name(&mut f, n, t.span);
-                }
+                // T194: arm heads are scoped to their declaring variant, not
+                // merged into the top-level SSA namespace. Two `Q(variant)`s
+                // may thus both declare `Hit`/`Miss`; unqualified dispatch
+                // resolves through the scrutinee's declared variant and
+                // qualified `V::Arm` / `alias::V::Arm` heads disambiguate.
+                let _ = arms;
             }
             TopKind::Pattern { name, params, ret, contract, body }
             | TopKind::Workflow { name, params, ret, contract, body } => {
@@ -1455,7 +1457,7 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
         let expected = match name.as_str() {
             "metric_dot" | "store" | "2:cons" | "3:cmp" | "4:zoom_cmp" | "arr_get" => Some(2),
             "reuse" | "drop" | "halt_with" | "cut" | "2:chirality" | "arr_len" => Some(1),
-            "band" | "bor" | "bxor" | "bshl" | "bshr" | "hash" => Some(2),
+            "band" | "bor" | "bxor" | "bshl" | "bshr" | "hash" | "div_euc" | "mod_euc" => Some(2),
             "arr_set" => Some(3),
             _ => None,
         };
@@ -1503,6 +1505,55 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
                         ));
                     }
                 }
+            }
+        }
+    }
+
+    // T194: unary `~` and unary `-` static operand gates. `~` requires a
+    // declared fixed-width `u8`/`u16`/`u32`/`u64` operand (its mask is
+    // `2^w - 1`); unary `-` requires a declared scalar operand.
+    for (name, args, sp, scope, ..) in &f.calls {
+        if !matches!(name.as_str(), "tilde" | "unary_minus") || args.len() != 1 {
+            continue;
+        }
+        let ty = match &p.node(args[0]).kind {
+            NodeKind::Ident(s) => type_at(&f, *scope, s).map(|t| t.resolve(&f.aliases)),
+            NodeKind::QPrim { .. } => None,
+            _ => None,
+        };
+        if name == "tilde" {
+            // The width must come from a declared operand type: the lowering
+            // masks by the enclosing declared width, so a bare literal operand
+            // would otherwise be admitted here and fail the QnIR width check
+            // at run time. Bind the literal first.
+            let w = match &ty {
+                Some(QType::UInt { bits }) => Some(*bits),
+                _ => None,
+            };
+            if !matches!(w, Some(8) | Some(16) | Some(32) | Some(64)) {
+                d.push(Diag::new(
+                    "E_BOUND_OVERFLOW",
+                    *sp,
+                    "unary `~` requires a fixed-width unsigned operand",
+                    "u8 / u16 / u32 / u64",
+                    "non-fixed-width or undeclared operand",
+                    "annotate the operand with a fixed-width unsigned qtype",
+                ));
+            }
+        } else {
+            let ok = match &ty {
+                Some(t) => t.is_known_scalar(),
+                None => matches!(&p.node(args[0]).kind, NodeKind::QPrim { .. }),
+            };
+            if !ok {
+                d.push(Diag::new(
+                    "E_BOUND_OVERFLOW",
+                    *sp,
+                    "unary `-` requires a scalar operand",
+                    "a declared scalar qtype",
+                    "container or undeclared operand",
+                    "annotate the operand with a declared scalar qtype",
+                ));
             }
         }
     }

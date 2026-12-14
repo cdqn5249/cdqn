@@ -9,7 +9,8 @@ use crate::lexer::{Tok, Token};
 
 const BUILTINS_UNARY: &[&str] = &["reuse", "drop", "halt_with", "cut", "2:chirality", "arr_len"];
 const BUILTINS_BINARY: &[&str] = &["metric_dot", "store", "2:cons", "3:cmp", "4:zoom_cmp",
-    "band", "bor", "bxor", "bshl", "bshr", "hash", "arr_get", "arr_set"];
+    "band", "bor", "bxor", "bshl", "bshr", "hash", "arr_get", "arr_set",
+    "div_euc", "mod_euc"];
 const STRUCTURED: &[&str] = &["2:split", "match", "fold", "loop", "load"];
 const CTORS: &[&str] = &["arr_new", "tbl_new"];
 
@@ -472,6 +473,13 @@ impl Parser {
                 self.expect(Tok::RParen, "\")\"")?;
                 Ok(format!("may_emit({})", xs.join(",")))
             }
+            "nonzero" => {
+                // T194: explicit nonzero proof for G3 quotient admission.
+                self.expect(Tok::LParen, "\"(\"")?;
+                let a = self.expect_ident()?;
+                self.expect(Tok::RParen, "\")\"")?;
+                Ok(format!("nonzero({})", a))
+            }
             _ => Err(self.err("E_GRAMMAR", "unknown contract_item", "contract_item", "use a §4 contract item")),
         }
     }
@@ -821,7 +829,15 @@ impl Parser {
                 self.expect(Tok::LBrace, "\"{\"")?;
                 let mut arms = Vec::new();
                 while self.peek() != &Tok::RBrace {
-                    let id = self.expect_ident()?;
+                    // T194: arm heads admit `qualified_ident` (`V::Arm` and
+                    // `alias::V::Arm`), so same-named arms from distinct
+                    // `Q(variant)` declarations can be dispatched explicitly.
+                    let mut id = self.expect_ident()?;
+                    while self.peek() == &Tok::ColonColon {
+                        self.bump();
+                        id.push_str("::");
+                        id.push_str(&self.expect_ident()?);
+                    }
                     self.expect(Tok::Arrow, "\"->\"")?;
                     let e = self.parse_expr()?;
                     self.expect(Tok::Semi, "\";\"")?;

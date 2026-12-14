@@ -2,8 +2,8 @@
 layout: default
 title: QnLang — Rung-0 Candidate Specification (High-Level Authoring Language)
 description: QnLang v0.1 Rung-0 — CAE-AST semantic model, operator hygiene, formal EBNF, six-domain type system, zero-concession compiler, and R11' lowering overview
-version: 0.1.0-draft.16
-updated: 2026-12-13
+version: 0.1.0-draft.17
+updated: 2026-12-14
 author: Christophe Duy Quang Nguyen
 license: Scaling Source License (SSL) 1.0
 license_file: LICENSE.md
@@ -70,7 +70,7 @@ terms_used:
 | Field | Specification |
 |---|---|
 | **Document Title** | QnLang — Rung-0 Candidate Specification (High-Level Authoring Language) |
-| **Version** | 0.1.0-draft.16 |
+| **Version** | 0.1.0-draft.17 |
 | **Last Updated** | 2026-12-14 |
 | **Author** | Christophe Duy Quang Nguyen |
 | **License** | [Scaling Source License (SSL 1.0)](https://github.com/cdqn5249/cdqn/blob/main/LICENSE.md) |
@@ -216,6 +216,7 @@ contract_item    := "Qs(" ident "," ident ")" | "Qphy(" ident ")" | "Qchem"
                   | "budget(" uint "U)"
                   | "leash(" ident ":" uint ident ")"
                   | "metabolic_cap(" ident ")"
+                  | "nonzero(" ident ")"
                   | "may_emit(" ident { "," ident } ")" ;
 
 param_list       := ident ":" qtype { "," ident ":" qtype } ;
@@ -273,6 +274,7 @@ builtin_call     := "Q(metric_dot)" "(" expr "," expr ")"
                   | ( "Q(band)" | "Q(bor)" | "Q(bxor)" | "Q(bshl)" | "Q(bshr)" )
                        "(" expr "," expr ")"        (* fixed-width bootstrap ops *)
                   | "Q(hash)" "(" expr "," qprim ")" (* declared static byte bound *)
+                  | ( "Q(div_euc)" | "Q(mod_euc)" ) "(" expr "," expr ")"
                   | "emit" ident ;
 
 structured       := "Q(2:split)" "(" expr ")" "{" "T" "->" block [ ";" ] "F" "->" block [ ";" ] "}"
@@ -321,6 +323,8 @@ No production introduces an implicit value, a pointer, a floating literal, an un
 
 **Revision record (v0.1.0-draft.16, Axiom 13 — Stage-2 fail-closed hardening; `T193`).** This additive record preserves every prior record, table, and §6.4 program verbatim and documents verified candidate code in one place. §7.2 records the fail-closed contract: `parser.qnl` emits a sentinel bind and latches poison (state bit 30) on invalid transitions instead of silently dropping the statement; `dynemit.qnl` `build_words` marks slot 63 with `u64::MAX` on sentinel binds, binds beyond slot 3, or word counts above 63, and `frame_envelope` returns an empty array on that marker; `pipeline.qnl` `emit_program` tail-selects an empty array on the same conditions. Valid-input envelopes remain bit-identical (283/291/364/412/420/428/436/492/500 B); seed LF digests updated (parser/pipeline/dynemit; lexer/emit/types/cbor unchanged). No new glossary slug or `term.html` include is introduced; QnLang remains `[PENDING]`.
 
+**Revision record (v0.1.0-draft.17, Axiom 13 — EBNF stub repair and per-variant match namespaces; `T194`).** This additive record preserves every prior record, table, and §6.4 program verbatim and documents verified candidate code in one place. §4 adds the `Q(div_euc)` / `Q(mod_euc)` builtin productions and the `nonzero(ident)` contract item (the explicit G3 quotient proof; no prior contract item could satisfy G3), and notes that `Q(match)` arm heads admit `qualified_ident`. §5.2 adds rows for `~x`, `-x`, `&&`/`||`, and `Q(div_euc)`/`Q(mod_euc)`; §7.1 records their lowering. The compiler now lowers unary `~` to `BXOR(x, 2^w - 1)` under `qir-enc-5` only (fixed-width `u8`/`u16`/`u32`/`u64`; `E_TARGET_MISMATCH` under `qir-enc-4`, `E_BOUND_OVERFLOW` for non-fixed-width operands), unary `-` to `SUB(CONST 0, x)` under the declared bound, and `&&`/`||` as non-short-circuit exact-`{0,1}` boolean composition (each operand normalized through `CMP`/`MUL`). `Q(div_euc)` lowers over `DIV(8)` with the signed-remainder adjustment; `Q(mod_euc)` lowers over `MOD(9)` with the `a < 0 && r != 0` adjustment, both yielding `a = b*q + r` with `0 <= r < |b|`, Rust/Python parity. `Q(variant)` arm names are no longer merged into the top-level SSA namespace: same-named arms in distinct variants (including `Q(use)`-linked modules) coexist, `Q(match)` accepts `V::Arm` / `alias::V::Arm` heads, unqualified arms resolve through the scrutinee's declared variant, and ambiguous unqualified arms fail closed with `E_LOWERING_AMBIGUOUS`. No `src/qnir*` change, no new glossary slug or `term.html` include; QnLang remains `[PENDING]`.
+
 ---
 
 ## 5. Type System, Built-in Signatures & Six Orthogonal Domains
@@ -367,6 +371,10 @@ All built-ins used by §4 or §6 have exactly one declared signature:
 | `Q(band)` / `Q(bor)` / `Q(bxor)` | `(a : u w, b : u w) -> u w`, `w ∈ {8,16,32,64}` | Fixed-width bitwise; both operands must satisfy `0 <= x < 2^w` (`G2`/`G14`). Lowers to `qir-enc-5` tags `32`/`33`/`34`. |
 | `Q(bshl)` / `Q(bshr)` | `(a : u w, s : u w) -> u w`, `w ∈ {8,16,32,64}` | Logical shift; `0 <= s < w` (`G2`/`G14`); result masked to `w` bits. Lowers to tags `35`/`36`. |
 | `Q(hash)` | `(x : T, b_bnd : Q(k)) -> Q(tuple)<u64, u64, u64, u64>` | Governed SHA-256 over canonical §2.6 bytes; static bound `1 <= b_bnd <= 65536`; F14 charge `160 + 130 * ceil(b_bnd / 64)` U; lowers to tag `37`. |
+| `~x` | `(x : u w) -> u w`, `w ∈ {8,16,32,64}` | Fixed-width bitwise NOT; `0 <= x < 2^w` (`G2`/`G14`); `qir-enc-5` only. Lowers to `BXOR(x, 2^w - 1)` (tags `34`, `1`). |
+| `-x` | `(x : scalar) -> scalar` | Unary negation of a declared scalar; lowers to `SUB(CONST 0, x)` (tags `1`, `6`) under the declared result bound. `-Q(k)` remains a signed `qprim` literal, not this production. |
+| `a && b`, `a \|\| b` | `(a : scalar, b : scalar) -> bool` | Non-short-circuit logical composition; each operand normalizes to exact `{0,1}` (true iff nonzero), then `&&` is `MUL` and `\|\|` is `1 - (1-a)(1-b)` (tags `10`, `7`, `6`). |
+| `Q(div_euc)` / `Q(mod_euc)` | `(a : T, b : T) -> T` | Exact Euclidean quotient/remainder over `DIV(8)` / `MOD(9)`; `a = b*q + r` with `0 <= r < \|b\|`; G3 requires an explicit `nonzero(b)` contract item. |
 
 ### 5.3 `Qs`
 
@@ -642,6 +650,8 @@ Two §6.4 ambiguities are resolved here explicitly, not by inference:
 **Nested-loop and patch-index refinements (v0.1.0-draft.10; `T144`/`T150`).** Nested `Q(loop)`/`Q(fold)` under `trip_ceiling > 1` now match unrolled semantics exactly: loop-carried binds are collected recursively across nested loop/match/load/split bodies (fold bodies excluded — their binds stay iteration-local), so an accumulator rebound only inside an inner loop threads the outer back-edge instead of reading the stale pre-loop sid; and every latch `BR` records its outgoing CFG edges on the emitting block (`self.cur`), so the trip-aware `max_path_charge` DP sees the exact emitted CFG and `B_hat` matches QnIR on nested shapes (pre-fix nested example: lower `244` vs QnIR `692`). Branch-target patching (`note_target_word`) likewise uses absolute in-block indices, fixing a desync where anchor words flushed into entry block 0 at callee emission shifted every later entry-branch patch (any `OP_CALL` before an entry `Q(load)`/`Q(loop)`/`Q(fold)`/`Q(match)` branch). Programs without callees are byte-identical under the fix.
 
 **Boolean-fold and `B_hat` parity fixes (v0.1.0-draft.12; `T160`/`T164`).** `emit_bool_sub_const` in `lower.rs` emitted `SUB(a, CONST(1))` (`a - 1`) where its contract requires `1 - a`: `=`/`~=`/`<`/`>` true cases evaluated to `-1` (root-caused in the T163 audit; the T60 outcome-index test could not distinguish `-1` from `1`). The operand-order fix restores exact `{0, 1}` semantics for all seven comparison operators (28 direct-value cases, Rust and Python) with `B_hat` unchanged. Separately, callee `direct[]` fold counting now records per-emitted-`OP_CALL`-site interiors (mirroring QnIR `callee_calls` over decoded blocks) instead of one count per AST node, restoring exact lower `B_hat` == QnIR `B_hat` parity for callees calling helpers inside unrolled folds (`pipeline.qnl` drivers `16030 -> 35956`; `pipeline -> dynemit` e2e `20784 -> 40710` at pre-generalization measurement). Emitted envelope bytes are untouched by both fixes.
+
+**Stub-repair lowering rows (v0.1.0-draft.17; `T194`).** These candidate rows complete constructs that were previously parsed but unlowered, plus the two Euclidean builtins. `~x` requires an operand bound to a declared fixed-width `u8`/`u16`/`u32`/`u64` under `qir-enc-5` (the width is the declared width; a bare literal must be bound first): `CONST mask` with `mask = 2^w - 1` then `BXOR(x, mask)` (tag `34`) carrying `bnd(w)`; `qir-enc-4` rejects with `E_TARGET_MISMATCH` and a non-fixed-width or undeclared operand rejects with `E_BOUND_OVERFLOW`. Unary `-x` emits `CONST 0` then `SUB(0, x)` (tag `6`) under the enclosing declared bound; `-Q(k)` keeps its single signed-`qprim` parse and is not routed through `unary_minus`. `a && b` and `a || b` are strict binary forms (non-short-circuit): each operand becomes exact `{0,1}` via `CMP` (tag `10`) against `0` followed by `MUL` (tag `7`) of the sign with itself; `&&` is `MUL(a,b)` and `||` is `1 - (1-a)(1-b)`. `Q(div_euc)(a,b)` uses `DIV(8)` (truncating toward zero) and recovers `rem = a - b*q`; when `rem < 0` it subtracts `sign(b)` from the quotient. `Q(mod_euc)(a,b)` uses `MOD(9)` (`r = |a % b|`); when `a < 0` and `r != 0` it returns `|b| - r`. Both satisfy `a = b*q + r`, `0 <= r < |b|`, with Rust/Python parity; `G3` admits a quotient only under an explicit `nonzero(b)` contract item. `Q(match)` arm heads admit `qualified_ident` (`V::Arm`, `alias::V::Arm`); arm names are scoped to their declaring variant and are not merged into the top-level SSA namespace, unqualified arms resolve through the scrutinee's declared variant, and an ambiguous unqualified arm fails closed with `E_LOWERING_AMBIGUOUS`. No `src/qnir*` change is made.
 
 ### 7.2 Self-bootstrap ladder
 

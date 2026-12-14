@@ -14,7 +14,10 @@ const OP_CONST: u64 = 1;
 const OP_FIELD: u64 = 4;
 const OP_TUPLE: u64 = 3;
 const OP_ADD: u64 = 5;
+const OP_SUB: u64 = 6;
 const OP_MUL: u64 = 7;
+const OP_DIV: u64 = 8;
+const OP_MOD: u64 = 9;
 const OP_CMP: u64 = 10;
 const OP_BR: u64 = 11;
 const OP_JMP: u64 = 12;
@@ -981,16 +984,28 @@ fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &
         };
         (n, arity)
     }
+    /// T194: split a constructor/match-arm name into `(variant, arm)`.
+    /// `Arm` -> `(None, Arm)`; `V::Arm` -> `(Some(V), Arm)`;
+    /// `alias::V::Arm` -> `(Some(V), Arm)` (import aliases qualify callee
+    /// paths, not `Q(variant)` declarations, so only the last two segments
+    /// identify the variant and arm).
+    fn split_qualified_arm(fname: &str) -> (Option<String>, String) {
+        let trimmed = fname.trim();
+        match trimmed.rsplit_once("::") {
+            Some((prefix, arm)) => {
+                let variant = prefix.rsplit("::").next().unwrap_or(prefix).trim();
+                (Some(variant.to_string()), arm.trim().to_string())
+            }
+            None => (None, trimmed.to_string()),
+        }
+    }
     /// T88b: resolve `fname` (`Arm` or `V::Arm`) to `(arm_idx, arity)`.
     fn resolve_variant_arm(&self, fname: &str) -> Result<Option<(u64, usize)>, String> {
-        let (want_variant, want_arm) = match fname.split_once("::") {
-            Some((v, a)) => (Some(v.trim()), a.trim().to_string()),
-            None => (None, fname.trim().to_string()),
-        };
+        let (want_variant, want_arm) = Self::split_qualified_arm(fname);
         let mut found: Option<(u64, usize)> = None;
         for t in &self.p.tops {
             if let crate::ast::TopKind::Variant { name, arms } = &t.kind {
-                if let Some(v) = want_variant { if name != v { continue; } }
+                if let Some(v) = &want_variant { if name != v { continue; } }
                 for (idx, arm) in arms.iter().enumerate() {
                     let (an, arity) = Self::arm_name_arity(arm);
                     if an == want_arm {
@@ -1003,22 +1018,54 @@ fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &
         }
         Ok(found)
     }
-    /// T89: resolve `(variant_name, decl_idx, arity)` for `Arm`/`V::Arm`.
-    fn resolve_variant_arm_info(&self, fname: &str) -> Option<(String, u64, usize)> {
-        let (want_variant, want_arm) = match fname.split_once("::") {
-            Some((v, a)) => (Some(v.trim()), a.trim().to_string()),
-            None => (None, fname.trim().to_string()),
-        };
-        for t in &self.p.tops {
-            if let crate::ast::TopKind::Variant { name, arms } = &t.kind {
-                if let Some(v) = want_variant { if name != v { continue; } }
-                for (idx, arm) in arms.iter().enumerate() {
-                    let (an, arity) = Self::arm_name_arity(arm);
-                    if an == want_arm { return Some((name.clone(), idx as u64, arity)); }
+    /// T89/T194: resolve `(variant_name, decl_idx, arity)` for `Arm`/`V::Arm`.
+    /// An unqualified arm resolves through `prefer` (the scrutinee's declared
+    /// variant) when supplied; otherwise it must be unique across all
+    /// `Q(variant)` declarations, or resolution fails closed.
+    fn resolve_variant_arm_info(
+        &self,
+        fname: &str,
+        prefer: Option<&str>,
+    ) -> Result<Option<(String, u64, usize)>, String> {
+        let (want_variant, want_arm) = Self::split_qualified_arm(fname);
+        if let Some(v) = &want_variant {
+            for t in &self.p.tops {
+                if let crate::ast::TopKind::Variant { name, arms } = &t.kind {
+                    if name != v { continue; }
+                    for (idx, arm) in arms.iter().enumerate() {
+                        let (an, arity) = Self::arm_name_arity(arm);
+                        if an == want_arm { return Ok(Some((name.clone(), idx as u64, arity))); }
+                    }
+                }
+            }
+            return Ok(None);
+        }
+        if let Some(pv) = prefer {
+            for t in &self.p.tops {
+                if let crate::ast::TopKind::Variant { name, arms } = &t.kind {
+                    if name != pv { continue; }
+                    for (idx, arm) in arms.iter().enumerate() {
+                        let (an, arity) = Self::arm_name_arity(arm);
+                        if an == want_arm { return Ok(Some((name.clone(), idx as u64, arity))); }
+                    }
                 }
             }
         }
-        None
+        let mut found: Option<(String, u64, usize)> = None;
+        for t in &self.p.tops {
+            if let crate::ast::TopKind::Variant { name, arms } = &t.kind {
+                for (idx, arm) in arms.iter().enumerate() {
+                    let (an, arity) = Self::arm_name_arity(arm);
+                    if an == want_arm {
+                        if found.is_some() {
+                            return Err(format!("ambiguous unqualified match arm {}", fname));
+                        }
+                        found = Some((name.clone(), idx as u64, arity));
+                    }
+                }
+            }
+        }
+        Ok(found)
     }
     /// T89: number of declared arms of a `Q(variant)` by name.
     fn variant_arity(&self, name: &str) -> Option<usize> {
@@ -1212,6 +1259,26 @@ fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &
                 None
             }
             NodeKind::Binary { op, lhs, rhs } => {
+                let (l, r) = self.norm.commutative_sorted.get(&id).copied().unwrap_or((*lhs, *rhs));
+                // T194: logical `&&` / `||` normalize each operand to exact
+                // {0,1} (true iff nonzero) and compose boolean-wise;
+                // non-short-circuit, matching the strict binary surface.
+                if op == "&&" || op == "||" {
+                    let av = self.value(l, declared_ty)?;
+                    let bv = self.value(r, declared_ty)?;
+                    let z = self.emit_bool_const(0);
+                    let sa = self.emit_signed_cmp(av, z);
+                    let a = self.emit_bool_arith(OP_MUL, sa, sa);
+                    let sb = self.emit_signed_cmp(bv, z);
+                    let b = self.emit_bool_arith(OP_MUL, sb, sb);
+                    if op == "&&" {
+                        return Some(self.emit_bool_arith(OP_MUL, a, b));
+                    }
+                    let na = self.emit_bool_sub_const(a, 1);
+                    let nb = self.emit_bool_sub_const(b, 1);
+                    let prod = self.emit_bool_arith(OP_MUL, na, nb);
+                    return Some(self.emit_bool_sub_const(prod, 1));
+                }
                 let tag = match op.as_str() {
                     "+" => OP_ADD, "-" => 6, "*" => OP_MUL,
                     "=" | "!=" | "~=" | "<" | "<=" | ">" | ">=" => OP_CMP,
@@ -1221,7 +1288,6 @@ fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &
                         return None;
                     }
                 };
-                let (l, r) = self.norm.commutative_sorted.get(&id).copied().unwrap_or((*lhs, *rhs));
                 if matches!(op.as_str(), "=" | "!=" | "~=" | "<" | "<=" | ">" | ">=") {
                     // OP_CMP yields a sign in {-1,0,+1}. Fold it into an exact
                     // boolean {0,1}; every emitted op carries bnd(1) so QnIR's
@@ -1352,6 +1418,81 @@ fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &
                             "declare the lowering mapping before emitting"));
                         return None;
                     }
+                }
+                // T194: unary `~` (CAE `Call{name:"tilde"}`) is fixed-width
+                // bitwise NOT: BXOR(x, mask(w)) with mask = 2^w - 1 under
+                // qir-enc-5. Unary `-` is SUB(CONST 0, x) under the declared
+                // result bound. Both are emitted only from these two parse
+                // shapes; `-Q(k)` remains a signed `qprim` literal.
+                if name == "tilde" && args.len() == 1 {
+                    if !self.bootstrap {
+                        self.diags.push(diag("E_TARGET_MISMATCH", sp, "bootstrap opcode outside qir-enc-5",
+                            "--target qir-enc-5", "unary ~", "select qir-enc-5 or remove the operation"));
+                        return None;
+                    }
+                    let w = width_of_hi(hi);
+                    let mask = if w == 64 { u64::MAX } else { (1u64 << w) - 1 };
+                    let x = self.value(args[0], declared_ty)?;
+                    let mut cops = int_pos(mask);
+                    cops.extend_from_slice(&bnd(hi));
+                    let c = self.emit(OP_CONST, &cops);
+                    let mut ops = vec![x, c];
+                    ops.extend_from_slice(&bnd(w));
+                    return Some(self.emit(OP_BXOR, &ops));
+                }
+                if name == "unary_minus" && args.len() == 1 {
+                    let x = self.value(args[0], declared_ty)?;
+                    let mut zops = int_pos(0);
+                    zops.extend_from_slice(&bnd(hi));
+                    let z = self.emit(OP_CONST, &zops);
+                    let mut ops = vec![z, x];
+                    ops.extend_from_slice(&bnd(hi));
+                    return Some(self.emit(OP_SUB, &ops));
+                }
+                // T194: Euclidean quotient/remainder over QnIR DIV(8)/MOD(9).
+                // DIV truncates toward zero; MOD(9) yields the non-negative
+                // magnitude of that truncated remainder. `div_euc` recovers
+                // the signed remainder `a - b*q` and subtracts `sign(b)` when
+                // it is negative; `mod_euc` maps `r_abs` to Euclidean form
+                // `|b| - r_abs` exactly when `a < 0` and `r_abs != 0`.
+                // Intermediates carry bnd(u64::MAX); the result carries the
+                // declared bound.
+                if (name == "div_euc" || name == "mod_euc") && args.len() == 2 {
+                    let big = u64::MAX;
+                    let a = self.value(args[0], None)?;
+                    let b = self.value(args[1], None)?;
+                    let mut zo = int_pos(0);
+                    zo.extend_from_slice(&bnd(big));
+                    let z = self.emit(OP_CONST, &zo);
+                    let sb = self.emit_signed_cmp(b, z); // sign(b) in {-1,0,1}
+                    let m1 = self.emit_bool_const(-1);
+                    if name == "mod_euc" {
+                        let r = { let mut o = vec![a, b]; o.extend_from_slice(&bnd(big)); self.emit(OP_MOD, &o) };
+                        let babs = { let mut o = vec![b, sb]; o.extend_from_slice(&bnd(big)); self.emit(OP_MUL, &o) };
+                        // neg_a = 1 iff a < 0; nz = 1 iff r != 0; n = neg_a*nz.
+                        let sa = self.emit_signed_cmp(a, z);
+                        let ta = self.emit_signed_cmp(sa, m1);
+                        let sqa = self.emit_bool_arith(OP_MUL, ta, ta);
+                        let nega = self.emit_bool_sub_const(sqa, 1);
+                        let sr = self.emit_signed_cmp(r, z);
+                        let nz = self.emit_bool_arith(OP_MUL, sr, sr);
+                        let n = self.emit_bool_arith(OP_MUL, nega, nz);
+                        let twice = { let mut o = vec![r, r]; o.extend_from_slice(&bnd(big)); self.emit(OP_ADD, &o) };
+                        let delta = { let mut o = vec![babs, twice]; o.extend_from_slice(&bnd(big)); self.emit(OP_SUB, &o) };
+                        let adj = { let mut o = vec![n, delta]; o.extend_from_slice(&bnd(big)); self.emit(OP_MUL, &o) };
+                        let e = { let mut o = vec![r, adj]; o.extend_from_slice(&bnd(hi)); self.emit(OP_ADD, &o) };
+                        return Some(e);
+                    }
+                    let q = { let mut o = vec![a, b]; o.extend_from_slice(&bnd(big)); self.emit(OP_DIV, &o) };
+                    let bq = { let mut o = vec![b, q]; o.extend_from_slice(&bnd(big)); self.emit(OP_MUL, &o) };
+                    let rem = { let mut o = vec![a, bq]; o.extend_from_slice(&bnd(big)); self.emit(OP_SUB, &o) };
+                    let sr = self.emit_signed_cmp(rem, z);
+                    let t = self.emit_signed_cmp(sr, m1);
+                    let sq = self.emit_bool_arith(OP_MUL, t, t);
+                    let n = self.emit_bool_sub_const(sq, 1); // 1 iff rem < 0
+                    let qadj = { let mut o = vec![n, sb]; o.extend_from_slice(&bnd(big)); self.emit(OP_MUL, &o) };
+                    let qe = { let mut o = vec![q, qadj]; o.extend_from_slice(&bnd(hi)); self.emit(OP_SUB, &o) };
+                    return Some(qe);
                 }
                 if matches!(name.as_str(), "band" | "bor" | "bxor" | "bshl" | "bshr") && args.len() == 2 {
                     if !self.bootstrap {
@@ -2247,14 +2388,32 @@ fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &
                         "declare at least one variant arm")); return None;
                 }
                 let mut infos: Vec<(String, u64, NodeId)> = Vec::new();
-                let mut variant: Option<String> = None;
+                // T194: an annotated scrutinee fixes the arm namespace before
+                // resolution, so same-named arms across variants resolve
+                // through the scrutinee's declared `Q(variant)`.
+                let scrut_variant: Option<String> = match &self.p.node(*scrut).kind {
+                    NodeKind::Ident(sname) => match self.types.get(sname) {
+                        Some(QType::Alias(n)) => {
+                            let sv = n.split("::").last().unwrap_or("").trim();
+                            if self.variant_arity(sv).is_some() { Some(sv.to_string()) } else { None }
+                        }
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                let mut variant: Option<String> = scrut_variant.clone();
                 for (aname, aexpr) in arms.iter() {
-                    let info = match self.resolve_variant_arm_info(aname) {
-                        Some(i) => i,
-                        None => {
+                    let info = match self.resolve_variant_arm_info(aname, variant.as_deref()) {
+                        Ok(Some(i)) => i,
+                        Ok(None) => {
                             self.diags.push(diag("E_LOWERING_AMBIGUOUS", sp, "construct has no declared lowering",
                                 "a declared Q(variant) arm name", &format!("unknown match arm {}", aname),
                                 "declare the arm in a Q(variant)")); return None;
+                        }
+                        Err(e) => {
+                            self.diags.push(diag("E_LOWERING_AMBIGUOUS", sp, "construct has no declared lowering",
+                                "an unambiguous Q(match) arm name", &e,
+                                "qualify the arm as `V::Arm` or annotate the scrutinee")); return None;
                         }
                     };
                     if let Some(v) = &variant { if v != &info.0 {
@@ -2262,7 +2421,7 @@ fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &
                             "arms of one Q(variant)", &format!("mixed variants {} and {}", v, info.0),
                             "use arms of a single Q(variant)")); return None;
                     } }
-                    if infos.iter().any(|(n, _, _)| n == aname) {
+                    if infos.iter().any(|(_, idx, _)| *idx == info.1) {
                         self.diags.push(diag("E_LOWERING_AMBIGUOUS", sp, "construct has no declared lowering",
                             "unique Q(match) arm names", &format!("duplicate match arm {}", aname),
                             "name each arm once")); return None;
@@ -2271,14 +2430,9 @@ fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &
                     infos.push((aname.clone(), info.1, *aexpr));
                 }
                 let vname = variant.unwrap_or_default();
-                // scrut declared Q(variant) check (only when typed).
-                if let NodeKind::Ident(sname) = &self.p.node(*scrut).kind {
-                    let declared = match self.types.get(sname) {
-                        Some(QType::Alias(n)) => n.clone(),
-                        _ => String::new(),
-                    };
-                    let sv = declared.split("::").last().unwrap_or("").trim();
-                    if self.variant_arity(sv).is_some() && sv != vname {
+                if let Some(sv) = &scrut_variant {
+                    if sv != &vname {
+                        let sname = match &self.p.node(*scrut).kind { NodeKind::Ident(s) => s.as_str(), _ => "?" };
                         self.diags.push(diag("E_LOWERING_AMBIGUOUS", sp, "construct has no declared lowering",
                             "arms of the scrutinee Q(variant)", &format!("scrut {} : {} vs arms {}", sname, sv, vname),
                             "match the scrutinee variant")); return None;
