@@ -1,13 +1,12 @@
 # CDQN Documentation Navigation Registry
 # Author: Christophe Duy Quang Nguyen
 # License: Scaling Source License (SSL) 1.0
-# Updated: 2026-12-10 (Bao Loc, Vietnam) — T141 portal sync: excluded-path
-# entries repointed to GitHub URLs; six on-disk specs admitted (see index.md
-# Revision Record v1.14.3).
+# Updated: 2026-12-14 (Bao Loc, Vietnam) — T201 portal sync: header date
+# refreshed (see index.md Revision Record v1.14.6); entries unchanged.
 #
 # Data only — descriptions are short menu entries under the maintainer's readability
 # ruling; entry budgeting and per-wave history live in docs/qnir.md Wave records
-# (currently v0.3.0-draft.13).
+# (currently v0.3.0-draft.36.2).
 
 - title: "Portal"
   url: "/"
