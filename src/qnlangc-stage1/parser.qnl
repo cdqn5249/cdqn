@@ -15,6 +15,7 @@ Q(pattern) parse_step(st : u64, tok : u64) -> u64 ![may_emit(receipt)] {
   Q(band)(Q(bshr)(ss, Q(27)), Q(1)) -> ssign : u64;
   Q(band)(Q(bshr)(ss, Q(28)), Q(1)) -> plusp : u64;
   Q(band)(Q(bshr)(ss, Q(29)), Q(1)) -> plusd : u64;
+  Q(band)(Q(bshr)(ss, Q(30)), Q(1)) -> pois : u64;
   Q(bshr)(tok, Q(32)) -> tk : u64;
   Q(band)(tok, Q(4294967295)) -> tp : u64;
 
@@ -73,7 +74,8 @@ Q(pattern) parse_step(st : u64, tok : u64) -> u64 ![may_emit(receipt)] {
   pendbad0 * nz -> pendbad : u64;
   badplus + dig2late -> inv1 : u64;
   inv1 + pendbad -> invalid : u64;
-  (invalid != Q(0)) -> invb : u64;
+  invalid + pois -> invall : u64;
+  (invall != Q(0)) -> invb : u64;
   Q(1) - invb -> ninv : u64;
   lvnum * Q(10) -> lvm10 : u64;
   tp + Q(208) -> tpb : u64;
@@ -131,7 +133,9 @@ Q(pattern) parse_step(st : u64, tok : u64) -> u64 ![may_emit(receipt)] {
   t3s + t5s -> emitflag : u64;
   emitflag + tplusr -> emitflag2 : u64;
   emitflag2 * ninv -> emitok : u64;
-  emitok * bind2 -> emitted : u64;
+  emitok * bind2 -> emitv : u64;
+  invb * Q(4294967295) -> sentv : u64;
+  emitv + sentv -> emitted : u64;
   Q(1) - emitflag -> nemit : u64;
   Q(1) - t0m -> nt0m : u64;
   Q(1) - isminus -> nism : u64;
@@ -143,6 +147,7 @@ Q(pattern) parse_step(st : u64, tok : u64) -> u64 ![may_emit(receipt)] {
   sign_next0 * Q(134217728) -> signterm : u64;
   tplusr * Q(268435456) -> plus32term : u64;
   dig2cond * Q(536870912) -> plusdterm : u64;
+  invb * Q(1073741824) -> poisterm : u64;
 
   nlv * Q(8) -> f1 : u64;
   nlt * Q(2048) -> f2 : u64;
@@ -152,7 +157,8 @@ Q(pattern) parse_step(st : u64, tok : u64) -> u64 ![may_emit(receipt)] {
   nph + fields -> nstate0 : u64;
   nstate0 + signterm -> nstate0a : u64;
   nstate0a + plus32term -> nstate0b : u64;
-  nstate0b + plusdterm -> nstate : u64;
+  nstate0b + plusdterm -> nstate0c : u64;
+  nstate0c + poisterm -> nstate : u64;
   Q(bshl)(nstate, Q(32)) -> nsh : u64;
   nsh + emitted -> out : u64;
   -> out

@@ -8,7 +8,7 @@ use std::process::Command;
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 const PIN_TYPES: &str = "be1e5d8919845ffdd5d3ab80576edb6a33df05855a1b8c5218ec7c6253865b0e";
 const PIN_LEXER: &str = "b768079d5be004d8f77269d37b5d51eeee76b43597b037c3fd2ff3a454fe9cc3";
-const PIN_PARSER: &str = "bfc13d1acf441263b4ebcaf66e41069165e05988bfd890a066cdc6b9000a8ba3";
+const PIN_PARSER: &str = "39bb0068a4a91b40bb273bd1712ce2dbf9b55e014aa75761f25b94901b35301d";
 
 fn stage1(name: &str) -> PathBuf {
     PathBuf::from(ROOT).join("../qnlangc-stage1").join(name)
@@ -105,9 +105,11 @@ fn malformed_token_sequence_emits_no_bind() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
-/// T145 guard driver: feed packed tokens through `parse_step`; the
-/// `(Q(1) != cnt)` diff traps (index past the len-1 array) iff a bind was
-/// emitted, so SUCCESS proves no miscompiled bind.
+/// T145/T193 guard driver: feed packed tokens through `parse_step` and
+/// read back the first emitted bind; on invalid transitions (signed-first,
+/// double/mixed operators, multi-digit or signed second operand) the
+/// parser now emits the sentinel bind (1 << 24) and latches poison, so
+/// the trace must show `out=4294967295` instead of a dropped bind.
 fn plus_guard_driver(tokens: &[u64]) -> String {
     let mut stores = String::from("Q(arr_new)<u64, cap(16)> -> ts : Q(array)<u64, cap(16)>;\nQ(store)(ts, Q(0)) -> t0 : Q(array)<u64, cap(16)>;\n");
     let mut prev = "t0".to_string();
@@ -120,15 +122,16 @@ fn plus_guard_driver(tokens: &[u64]) -> String {
     stores.push_str(&format!("Q(store)({}, Q(0)) -> {} : Q(array)<u64, cap(16)>;\n", prev, last));
     let hi = tokens.len() + 2;
     format!(
-        "Q(dcc) d;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\nQ(use) parser : \"parser.qnl\" @ sha-256:{PIN_PARSER};\nQ(type) TT : u64;\nQ(anchor) zz : Q(0) : TT;\n{stores}\nQ(fold) {last} over [Q(1)..<Q({hi})] init(Q(arr_set)(Q(arr_new)<u64, cap(16)>, Q(0), Q(0))) as (pacc, j) {{\n  Q(arr_get)(pacc, Q(0)) -> pst : u64;\n  Q(arr_get)(pacc, Q(arr_len)(pacc) - Q(1)) -> plast : u64;\n  Q(arr_get)({last}, j) -> ptok : u64;\n  parser::parse_step(pst, ptok) -> pret : u64;\n  Q(bshl)(Q(bshr)(pret, Q(32)), Q(32)) -> nst : u64;\n  Q(band)(pret, Q(4294967295)) -> pout : u64;\n  (pout != Q(0)) -> pzero : u64;\n  pzero * pzero -> pnz : u64;\n  Q(1) - pnz -> pskip : u64;\n  Q(arr_len)(pacc) -> plen : u64;\n  plen * pnz -> pap : u64;\n  (plen - Q(1)) * pskip -> prp : u64;\n  pap + prp -> pidx : u64;\n  pout * pnz -> pkept : u64;\n  plast * pskip -> pheld : u64;\n  pkept + pheld -> pval : u64;\n  Q(arr_set)(pacc, pidx, pval) -> pnext1 : Q(array)<u64, cap(16)>;\n  Q(arr_set)(pnext1, Q(0), nst) -> pnext : Q(array)<u64, cap(16)>;\n  Q(drop)(pnext);\n  -> pnext\n}} -> nodes : Q(array)<u64, cap(16)>;\nQ(arr_len)(nodes) -> cnt : u64;\n(Q(1) != cnt) -> diff : u64;\nQ(arr_get)({last}, diff) -> rv : u64;\nQ(drop)({last});\nQ(drop)(nodes);\nemit receipt;\n"
+        "Q(dcc) d;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\nQ(use) parser : \"parser.qnl\" @ sha-256:{PIN_PARSER};\nQ(type) TT : u64;\nQ(anchor) zz : Q(0) : TT;\n{stores}\nQ(fold) {last} over [Q(1)..<Q({hi})] init(Q(arr_set)(Q(arr_new)<u64, cap(16)>, Q(0), Q(0))) as (pacc, j) {{\n  Q(arr_get)(pacc, Q(0)) -> pst : u64;\n  Q(arr_get)(pacc, Q(arr_len)(pacc) - Q(1)) -> plast : u64;\n  Q(arr_get)({last}, j) -> ptok : u64;\n  parser::parse_step(pst, ptok) -> pret : u64;\n  Q(bshl)(Q(bshr)(pret, Q(32)), Q(32)) -> nst : u64;\n  Q(band)(pret, Q(4294967295)) -> pout : u64;\n  (pout != Q(0)) -> pzero : u64;\n  pzero * pzero -> pnz : u64;\n  Q(1) - pnz -> pskip : u64;\n  Q(arr_len)(pacc) -> plen : u64;\n  plen * pnz -> pap : u64;\n  (plen - Q(1)) * pskip -> prp : u64;\n  pap + prp -> pidx : u64;\n  pout * pnz -> pkept : u64;\n  plast * pskip -> pheld : u64;\n  pkept + pheld -> pval : u64;\n  Q(arr_set)(pacc, pidx, pval) -> pnext1 : Q(array)<u64, cap(16)>;\n  Q(arr_set)(pnext1, Q(0), nst) -> pnext : Q(array)<u64, cap(16)>;\n  Q(drop)(pnext);\n  -> pnext\n}} -> nodes : Q(array)<u64, cap(16)>;\nQ(arr_get)(nodes, Q(1)) -> sv : u64;\nsv + Q(0) -> so : u64;\nQ(drop)({last});\nQ(drop)(nodes);\nemit receipt;\n"
     )
 }
 
-// T145: `-Q(3)+Q(4)->x:T;` (plus after signed first operand) and
-// `Q(3)+Q(4)+Q(5)->x:T;` (double plus) must emit no bind: the parser
-// invalid-transition clear drops ph/ssign/plus bits.
+// T145/T193: invalid operator sequences (`-Q(3)+Q(4)`, `Q(3)+Q(4)+Q(5)`,
+// signed/double/mixed `*`, `Q(3)+Q(12)`, `Q(3)+-Q(4)`) must emit the
+// sentinel bind (1 << 24) and latch poison instead of silently dropping
+// the statement (pre-T193: invalid-transition clear emitted 0).
 #[test]
-fn plus_guards_emit_no_bind_on_signed_or_double_plus() {
+fn plus_guards_emit_sentinel_on_invalid_ops() {
     let d = std::env::temp_dir().join(format!("qnlangc-stage1-parser-{}-plusguard", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
@@ -147,12 +150,14 @@ fn plus_guards_emit_no_bind_on_signed_or_double_plus() {
     // T169: the same guards generalize to `*` (signed first operand,
     // double operator, and mixed `3+4*5` — the second operator finds
     // plusd already set, so gplus/top is 0 and the transition invalidates).
-    let cases: [(&str, Vec<u64>); 5] = [
+    let cases: [(&str, Vec<u64>); 7] = [
         ("signed_first", vec![minus, dig(51), plus, dig(52), arrow, ident_x, semi]),
         ("double_plus", vec![dig(51), plus, dig(52), plus, dig(53), arrow, ident_x, semi]),
         ("signed_first_mul", vec![minus, dig(51), mul, dig(52), arrow, ident_x, semi]),
         ("double_mul", vec![dig(51), mul, dig(52), mul, dig(53), arrow, ident_x, semi]),
         ("mixed_plus_mul", vec![dig(51), plus, dig(52), mul, dig(53), arrow, ident_x, semi]),
+        ("multidigit_second", vec![dig(51), plus, dig(49), dig(50), arrow, ident_x, semi]),
+        ("signed_second", vec![dig(51), plus, minus, dig(52), arrow, ident_x, semi]),
     ];
     for (label, toks) in cases {
         let src = plus_guard_driver(&toks);
@@ -167,12 +172,14 @@ fn plus_guards_emit_no_bind_on_signed_or_double_plus() {
         std::fs::write(&cbor, r.cbor.as_ref().unwrap()).unwrap();
         let o = Command::new(&qnir).arg("--eval-cbor").arg(&cbor).arg("--budget").arg("100000").output().expect("run qnir");
         let rust = String::from_utf8_lossy(&o.stdout).to_string();
-        assert!(rust.contains("outcome: SUCCESS"), "{label} must emit no bind: {rust}");
+        assert!(rust.contains("outcome: SUCCESS"), "{label} sentinel run: {rust}");
+        assert!(rust.contains("out=4294967295"), "{label} sentinel bind value: {rust}");
         let script = repo_path("src/qnir-py/qnir_ref.py");
         if let Some(mut cmd) = python_cmd() {
             let po = cmd.arg(&script).arg("--eval-cbor").arg(&cbor).arg("--budget").arg("100000").output().expect("run qnir_ref.py");
             let py = String::from_utf8_lossy(&po.stdout).to_string();
             assert!(py.contains("outcome: SUCCESS"), "{label} python: {py}");
+            assert!(py.contains("out=4294967295"), "{label} python sentinel value: {py}");
             assert_eq!(key_lines(&rust), key_lines(&py), "{label} parity");
         }
     }
@@ -270,7 +277,7 @@ fn array_lexer_parser_driver_succeeds_in_rust_and_python() {
     assert!(gates::check(&p, &fixture).is_empty(), "driver gates");
     let ok5 = lower::lower_with_target(&p, &fixture, "qir-enc-5");
     assert!(ok5.ok, "qir-enc-5: {:?}", ok5.diagnostics.iter().map(|x| &x.code).collect::<Vec<_>>());
-    assert_eq!(ok5.b_hat, Some(20944));
+    assert_eq!(ok5.b_hat, Some(21340));
     let bad4 = lower::lower_with_target(&p, &fixture, "qir-enc-4");
     assert!(!bad4.ok, "bitwise rows require qir-enc-5");
     assert!(bad4.diagnostics.iter().any(|x| x.code == "E_TARGET_MISMATCH"));
@@ -288,8 +295,8 @@ fn array_lexer_parser_driver_succeeds_in_rust_and_python() {
             .expect("run qnir");
         let out = String::from_utf8_lossy(&o.stdout).to_string();
         assert!(out.contains("outcome: SUCCESS"), "rust: {out}");
-        assert!(out.contains("B_hat = 20944"), "rust: {out}");
-        assert!(out.contains("final P1 = 7fe0a24ac2d72687f68bd6a72407be31c2aad91837940a133ad232846f3682cb"), "rust: {out}");
+        assert!(out.contains("B_hat = 21340"), "rust: {out}");
+        assert!(out.contains("final P1 = c3f825cabc61f665ef0ecdcae18a12b54cde0383d0a6beeaaa6a912488fcb949"), "rust: {out}");
         Some(out)
     } else {
         eprintln!("SKIP rust parity: {} not built", qnir.display());

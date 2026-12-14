@@ -3,7 +3,7 @@ Q(kappa) dyadic;
 Q(domain) Qm;
 Q(mode) L0;
 Q(use) lexer : "lexer.qnl" @ sha-256:b768079d5be004d8f77269d37b5d51eeee76b43597b037c3fd2ff3a454fe9cc3;
-Q(use) parser : "parser.qnl" @ sha-256:bfc13d1acf441263b4ebcaf66e41069165e05988bfd890a066cdc6b9000a8ba3;
+Q(use) parser : "parser.qnl" @ sha-256:39bb0068a4a91b40bb273bd1712ce2dbf9b55e014aa75761f25b94901b35301d;
 Q(use) em : "emit.qnl" @ sha-256:af1df81a784e26da22626d734b75581dc311e30855cbae7cd57ed537d571484e;
 
 Q(pattern) lex_all(srcb : Q(array)<u64, cap(16)>) -> Q(array)<u64, cap(16)> ![may_emit(receipt)] {
@@ -210,10 +210,73 @@ Q(pattern) parse_all(toks : Q(array)<u64, cap(16)>) -> Q(array)<u64, cap(16)> ![
   -> nodes
 }
 
+Q(variant) ESsel { Hit56(o : u64), Miss56(o : u64) }
+
+Q(pattern) drop56(a : Q(array)<u64, cap(56)>) -> Q(array)<u64, cap(56)> ![may_emit(receipt)] {
+  Q(drop)(a);
+  -> Q(arr_new)<u64, cap(56)>
+}
+
+Q(pattern) keep56(a : Q(array)<u64, cap(56)>) -> Q(array)<u64, cap(56)> ![may_emit(receipt)] {
+  -> a
+}
+
 Q(pattern) emit_program(nodes : Q(array)<u64, cap(16)>) -> Q(array)<u64, cap(56)> ![may_emit(receipt)] {
-  Q(arr_get)(nodes, Q(1)) -> asta : u64;
-  Q(arr_get)(nodes, Q(2)) -> astb : u64;
-  Q(drop)(nodes);
+  Q(arr_len)(nodes) -> pnln : u64;
+  (pnln < Q(5)) -> pt1 : u64;
+  Q(1) - pt1 -> pt2 : u64;
+  pnln - Q(1) -> pt3 : u64;
+  Q(arr_get)(nodes, pt3) -> pt4 : u64;
+  pnln * pt1 -> pt5 : u64;
+  pt3 * pt2 -> pt6 : u64;
+  pt5 + pt6 -> pt7 : u64;
+  Q(0) * pt1 -> pt8 : u64;
+  pt4 * pt2 -> pt9 : u64;
+  pt8 + pt9 -> pt10 : u64;
+  Q(arr_set)(nodes, pt7, pt10) -> pna11 : Q(array)<u64, cap(16)>;
+  pnln + pt1 -> pt11 : u64;
+  pt11 - Q(1) -> pt12 : u64;
+  Q(arr_get)(pna11, pt12 - Q(1)) -> pt13 : u64;
+  pt11 * pt1 -> pt14 : u64;
+  (pt12 - Q(1)) * pt2 -> pt15 : u64;
+  pt14 + pt15 -> pt16 : u64;
+  pt13 * pt2 -> pt17 : u64;
+  pt16 + pt17 -> pt18 : u64;
+  Q(arr_set)(pna11, pt16, pt17) -> pna22 : Q(array)<u64, cap(16)>;
+  pt11 + pt1 -> pt19 : u64;
+  pt19 - Q(1) -> pt20 : u64;
+  Q(arr_get)(pna22, pt20 - Q(1)) -> pt21 : u64;
+  pt19 * pt1 -> pt22 : u64;
+  (pt20 - Q(1)) * pt2 -> pt23 : u64;
+  pt22 + pt23 -> pt24 : u64;
+  pt21 * pt2 -> pt25 : u64;
+  pt24 + pt25 -> pt26 : u64;
+  Q(arr_set)(pna22, pt24, pt25) -> pna33 : Q(array)<u64, cap(16)>;
+  pt19 + pt1 -> pt27 : u64;
+  pt27 - Q(1) -> pt28 : u64;
+  Q(arr_get)(pna33, pt28 - Q(1)) -> pt29 : u64;
+  pt27 * pt1 -> pt30 : u64;
+  (pt28 - Q(1)) * pt2 -> pt31 : u64;
+  pt30 + pt31 -> pt32 : u64;
+  pt29 * pt2 -> pt33 : u64;
+  pt32 + pt33 -> pt34 : u64;
+  Q(arr_set)(pna33, pt32, pt33) -> pna44 : Q(array)<u64, cap(16)>;
+  Q(arr_get)(pna44, Q(1)) -> asta : u64;
+  Q(arr_get)(pna44, Q(2)) -> astb : u64;
+  Q(arr_get)(pna44, Q(3)) -> astc : u64;
+  Q(arr_get)(pna44, Q(4)) -> astd : u64;
+  (asta != Q(4294967295)) -> nseb1 : u64;
+  Q(1) - nseb1 -> seb1 : u64;
+  (astb != Q(4294967295)) -> nseb2 : u64;
+  Q(1) - nseb2 -> seb2 : u64;
+  (astc != Q(4294967295)) -> nseb3 : u64;
+  Q(1) - nseb3 -> seb3 : u64;
+  (astd != Q(0)) -> seb4 : u64;
+  seb1 + seb2 -> ses1 : u64;
+  ses1 + seb3 -> ses2 : u64;
+  ses2 + seb4 -> sesum : u64;
+  (sesum != Q(0)) -> iserr : u64;
+  Q(drop)(pna44);
   Q(band)(asta, Q(255)) -> tga : u64;
   (tga != Q(0)) -> nztga : u64;
   Q(1) - nztga -> isadd : u64;
@@ -599,5 +662,7 @@ Q(pattern) emit_program(nodes : Q(array)<u64, cap(16)>) -> Q(array)<u64, cap(56)
   em::emit_add_w53(astf, asts) -> av53 : u64;
   isadd * av53 -> sel53 : u64;
   Q(arr_set)(sa52, Q(53), sel53) -> sa53 : Q(array)<u64, cap(56)>;
-  -> sa53
+  Q(2:cons)(iserr, Q(0)) -> esel : Q(tuple)<u64, u64>;
+  Q(match)(esel) { Hit56 -> keep56(sa53); Miss56 -> drop56(sa53); } -> eres : Q(array)<u64, cap(56)>;
+  -> eres
 }

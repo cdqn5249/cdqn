@@ -186,6 +186,21 @@ Q(pattern) build_words(nodes : Q(array)<u64, cap(16)>) -> Q(array)<u64, cap(64)>
   t172 * t170 -> t177 : u64;
   t176 + t177 -> t178 : u64;
   Q(arr_set)(a167, t175, t178) -> a179 : Q(array)<u64, cap(16)>;
+  Q(arr_get)(a179, Q(1)) -> eb1 : u64;
+  Q(arr_get)(a179, Q(2)) -> eb2 : u64;
+  Q(arr_get)(a179, Q(3)) -> eb3 : u64;
+  Q(arr_get)(a179, Q(4)) -> eb4 : u64;
+  (eb1 != Q(4294967295)) -> neb1 : u64;
+  Q(1) - neb1 -> ebit1 : u64;
+  (eb2 != Q(4294967295)) -> neb2 : u64;
+  Q(1) - neb2 -> ebit2 : u64;
+  (eb3 != Q(4294967295)) -> neb3 : u64;
+  Q(1) - neb3 -> ebit3 : u64;
+  ebit1 + ebit2 -> esum1 : u64;
+  esum1 + ebit3 -> esum2 : u64;
+  (eb4 != Q(0)) -> ebig : u64;
+  esum2 + ebig -> eerr : u64;
+  (eerr != Q(0)) -> eany : u64;
   t168 + t169 -> t180 : u64;
   Q(arr_new)<u64, cap(64)> -> wa0 : Q(array)<u64, cap(64)>;
   Q(0) -> ln0 : u64;
@@ -871,12 +886,35 @@ Q(pattern) build_words(nodes : Q(array)<u64, cap(16)>) -> Q(array)<u64, cap(64)>
   t849 + Q(1) -> t851 : u64;
   t839 + Q(2) -> t852 : u64;
   Q(arr_set)(a850, Q(2), t852) -> a853 : Q(array)<u64, cap(64)>;
-  Q(arr_set)(a853, Q(63), t851) -> a854 : Q(array)<u64, cap(64)>;
+  (t851 > Q(63)) -> eovf : u64;
+  eany + eovf -> esum9 : u64;
+  (esum9 != Q(0)) -> efin : u64;
+  Q(1) - efin -> nfin : u64;
+  Q(18446744073709551615) * efin -> emax : u64;
+  t851 * nfin -> eok : u64;
+  emax + eok -> ecount : u64;
+  Q(arr_set)(a853, Q(63), ecount) -> a854 : Q(array)<u64, cap(64)>;
   Q(drop)(a326);
   -> a854
 }
 
+Q(variant) FSel { Hit(o : DT), Miss(o : DT) }
+
+Q(pattern) drop_ret(a : Q(array)<u64, cap(64)>) -> Q(array)<u64, cap(80)> ![may_emit(receipt)] {
+  Q(drop)(a);
+  -> Q(arr_new)<u64, cap(80)>
+}
+
 Q(pattern) frame_envelope(words : Q(array)<u64, cap(64)>) -> Q(array)<u64, cap(80)> ![may_emit(receipt)] {
+  Q(arr_get)(words, Q(63)) -> wl : u64;
+  (wl != Q(18446744073709551615)) -> okv : u64;
+  Q(1) - okv -> etag : u64;
+  Q(2:cons)(etag, Q(0)) -> fesel : Q(tuple)<u64, u64>;
+  Q(match)(fesel) { Hit -> frame_inner(words); Miss -> drop_ret(words); } -> framed : Q(array)<u64, cap(80)>;
+  -> framed
+}
+
+Q(pattern) frame_inner(words : Q(array)<u64, cap(64)>) -> Q(array)<u64, cap(80)> ![may_emit(receipt)] {
   Q(arr_get)(words, Q(63)) -> wl : u64;
   Q(arr_get)(words, Q(0)) -> w0 : u64;
   wl * Q(8) -> blen : u64;
