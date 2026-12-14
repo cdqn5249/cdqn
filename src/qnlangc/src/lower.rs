@@ -1199,20 +1199,39 @@ fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &
         w
     }
 
-    /// T150: container `ret_bnds` words for a callee by name, if its
-    /// declared return type is an admissible container shape.
-    fn callee_container_ret_words(&self, fname: &str) -> Option<Vec<u64>> {
+    /// T200 (§8.2.1 as amended at draft.36.10): frame-boundary signature
+    /// words for a declared type: the container layout when
+    /// `sig_words_for_ty` applies, else `[rtag] ++ INT_POS(scalar_bound)`
+    /// with rtag=3 for tuple types and the caller's exact legacy scalar
+    /// bound otherwise (scalar/container emission byte-identical; only
+    /// the tuple rtag flips 1 -> 3 at boundary positions).
+    fn boundary_sig_words(&self, ty: &str, scalar_bound: u64) -> Vec<u64> {
+        if let Some(w) = self.sig_words_for_ty(ty) {
+            return w;
+        }
+        let rtag = if self.resolve_ty(&QType::parse(ty)).tuple_fields().is_some() { 3u64 } else { 1u64 };
+        let mut w = vec![rtag];
+        w.extend_from_slice(&int_pos(scalar_bound));
+        w
+    }
+
+    /// T200: call-site return signature words for a callee by name:
+    /// container layout for container returns, rtag=3 for tuple
+    /// returns, else the legacy scalar `bnd(scalar_bound)`.
+    fn callee_ret_sig_words(&self, fname: &str, scalar_bound: u64) -> Vec<u64> {
         for t in &self.p.tops {
             match &t.kind {
                 TopKind::Pattern { name, ret, .. } | TopKind::Workflow { name, ret, .. } => {
                     if name == fname && !ret.is_empty() {
-                        return self.sig_words_for_ty(ret);
+                        return self.boundary_sig_words(ret, scalar_bound);
                     }
                 }
                 _ => {}
             }
         }
-        None
+        let mut w = vec![1u64];
+        w.extend_from_slice(&int_pos(scalar_bound));
+        w
     }
 
     fn array_elem_hi(&self, id: NodeId) -> Option<u64> {
@@ -1697,12 +1716,11 @@ fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &
                                 ops.push(self.value(*a, None)?);
                             }
                             ops.push(1u64); // retc
-                            // T150: container returns carry the `rtag = 2`
-                            // signature; scalar returns keep `bnd(hi)`.
-                            match self.callee_container_ret_words(&fname) {
-                                Some(w) => ops.extend_from_slice(&w),
-                                None => ops.extend_from_slice(&bnd(hi)),
-                            }
+                            // T150/T200: container returns carry the
+                            // `rtag = 2` signature, tuple returns carry
+                            // `rtag = 3`, scalar returns keep `bnd(hi)`.
+                            let ret_words = self.callee_ret_sig_words(&fname, hi);
+                            ops.extend_from_slice(&ret_words);
                             return Some(self.emit(OP_CALL, &ops));
                         }
                         // T88b: Q(variant) constructor call `A(...)` / `V::A(...)`
@@ -3262,13 +3280,7 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
             // static ids are 0..argc-1 (the OP_CALL binding).
             em.blocks[0].arg_bnds = params
                 .iter()
-                .map(|(_, ty)| {
-                    em.sig_words_for_ty(ty).unwrap_or_else(|| {
-                        let mut w = vec![1u64];
-                        w.extend_from_slice(&int_pos(bound_hi(ty).unwrap_or(u64::MAX)));
-                        w
-                    })
-                })
+                .map(|(_, ty)| em.boundary_sig_words(ty, bound_hi(ty).unwrap_or(u64::MAX)))
                 .collect();
             em.blocks[0].arg_sids = (0..params.len() as u64).collect();
             let mut ret_ref = 0u64;
@@ -3315,14 +3327,9 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
             em.types = saved_types;
             em.in_callee = false;
             let arg_bnds: Vec<u64> = params.iter()
-                .flat_map(|(_, ty)| {
-                    em.sig_words_for_ty(ty)
-                        .unwrap_or_else(|| bnd(bound_hi(ty).unwrap_or(u64::MAX)))
-                })
+                .flat_map(|(_, ty)| em.boundary_sig_words(ty, bound_hi(ty).unwrap_or(u64::MAX)))
                 .collect();
-            let ret_bnds_words: Vec<u64> = em
-                .sig_words_for_ty(&ret_ty)
-                .unwrap_or_else(|| bnd(1));
+            let ret_bnds_words: Vec<u64> = em.boundary_sig_words(&ret_ty, 1);
             let idx = callees.len() as u64;
             callees.push(Cbor::Array(vec![
                 Cbor::UInt(idx),
