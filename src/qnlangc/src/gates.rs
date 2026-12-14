@@ -52,6 +52,9 @@ struct Facts {
     next_loop: u32,
     /// T182: spans of bare expression statements discarding a container.
     bare_drops: Vec<Span>,
+    /// T195: spans of `Q(2:if)` nodes in programs carrying a `Q(use)`
+    /// header (fail-closed until modules.rs arena-shift descends `If`).
+    if_use_spans: Vec<Span>,
     /// T182: branch group id -> arm scopes by arm index (silent arms pad
     /// branch reconciliation with the untouched base state).
     branch_groups: HashMap<u32, Vec<usize>>,
@@ -418,6 +421,38 @@ fn walk(f: &mut Facts, p: &Program, id: NodeId) {
                 f.splits.push((arm, sc, sp));
                 walk(f, p, arm);
             }
+        }
+        NodeKind::If { cond, t, f: fb } => {
+            // T195: `Q(2:if)` lowers to a lazy BR/JMP branch (unlike the
+            // sequential guarded-sum Split): arms evaluate on isolated
+            // snapshots and reconcile unanimously at the join, exactly
+            // like Q(match) arms.
+            // T195 scope guard: modules.rs `shift_kind` cannot yet descend
+            // `If` when arena-merging a `Q(use)`-linked module, so an
+            // `If` anywhere in a program with a `Q(use)` header fails
+            // closed here rather than silently mislinking (proper fix is
+            // a follow-up touching modules.rs/exposer.rs).
+            if f.if_use_spans.is_empty()
+                && p.headers.iter().any(|h| matches!(h.kind, HeaderKind::Use { .. }))
+            {
+                f.if_use_spans.push(sp);
+            }
+            walk(f, p, *cond);
+            let gid = f.next_group;
+            f.next_group += 1;
+            let mut arm_scopes: Vec<usize> = Vec::new();
+            for (ai, arm) in [*t, *fb].iter().enumerate() {
+                let sc = if matches!(p.node(*arm).kind, NodeKind::Block { .. }) {
+                    f.next_scope
+                } else {
+                    f.current_scope
+                };
+                arm_scopes.push(sc);
+                f.ctx_stack.push(CtxFrame::Arm { group: gid, arm: ai as u32, scope: sc });
+                walk(f, p, *arm);
+                f.ctx_stack.pop();
+            }
+            f.branch_groups.insert(gid, arm_scopes);
         }
         NodeKind::Match { scrut, arms } => {
             walk(f, p, *scrut);
@@ -977,6 +1012,7 @@ fn parent_map(p: &Program) -> HashMap<NodeId, NodeId> {
         match &node.kind {
             NodeKind::Tuple(xs) | NodeKind::Call { args: xs, .. } => kids.extend(xs.iter().copied()),
             NodeKind::Split { scrut, t, f } => kids.extend([*scrut, *t, *f]),
+            NodeKind::If { cond, t, f } => kids.extend([*cond, *t, *f]),
             NodeKind::Match { scrut, arms } => {
                 kids.push(*scrut);
                 kids.extend(arms.iter().map(|(_, e)| *e));
@@ -1809,6 +1845,18 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
         ));
     }
 
+    // T195: Q(2:if) under a Q(use) header fails closed (see walk).
+    for sp in &f.if_use_spans {
+        d.push(Diag::new(
+            "E_LOWERING_AMBIGUOUS",
+            *sp,
+            "construct has no declared lowering",
+            "Q(2:if) without Q(use) module linking",
+            "Q(2:if) in a Q(use) program (arena-shift descent pending)",
+            "remove the Q(use) header or the Q(2:if); proper module descent is a follow-up",
+        ));
+    }
+
     // §3.1 operator hygiene beyond the parser: bare '/' and '==='.
     let mut in_unit = 0i32;
     for (i, line) in source.lines().enumerate() {
@@ -1910,6 +1958,9 @@ fn count_fold_nodes(p: &Program) -> u128 {
             }
             NodeKind::Split { scrut, t, f } => {
                 n += walk(p, *scrut, visited) + walk(p, *t, visited) + walk(p, *f, visited);
+            }
+            NodeKind::If { cond, t, f } => {
+                n += walk(p, *cond, visited) + walk(p, *t, visited) + walk(p, *f, visited);
             }
             NodeKind::Match { scrut, arms } => {
                 n += walk(p, *scrut, visited);
@@ -2039,6 +2090,11 @@ fn loop_state_count(p: &Program, scc_additive: bool, count_folds: bool, trip_cei
             }
             NodeKind::Split { scrut, t, f } => {
                 for c in [*scrut, *t, *f] {
+                    walk(p, c, visited, groups, group, scc_additive, count_folds, trip_ceiling);
+                }
+            }
+            NodeKind::If { cond, t, f } => {
+                for c in [*cond, *t, *f] {
                     walk(p, c, visited, groups, group, scc_additive, count_folds, trip_ceiling);
                 }
             }

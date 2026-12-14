@@ -15,6 +15,9 @@ pub enum NodeKind {
     Call { name: String, args: Vec<NodeId> },
     Ctor { name: String, args: String },
     Split { scrut: NodeId, t: NodeId, f: NodeId },
+    /// T195: lazy `Q(2:if)` branch (distinct from Split's eager guarded
+    /// sum: only the taken arm executes; arms reconcile as branches).
+    If { cond: NodeId, t: NodeId, f: NodeId },
     Match { scrut: NodeId, arms: Vec<(String, NodeId)> },
     Fold { seq: NodeId, over: NodeId, init: NodeId, binders: Vec<String>, body: NodeId },
     Loop { trip: u64, body: NodeId },
@@ -125,6 +128,7 @@ impl Arena {
             NodeKind::Call { name, args } => format!("Call({},{:?})", name, args),
             NodeKind::Ctor { name, args } => format!("Ctor({},{})", name, args),
             NodeKind::Split { scrut, t, f } => format!("Split({},{},{})", scrut, t, f),
+            NodeKind::If { cond, t, f } => format!("If({},{},{})", cond, t, f),
             NodeKind::Match { scrut, arms } => format!("Match({},{:?})", scrut, arms),
             NodeKind::Fold { seq, over, init, binders, body } => format!("Fold({},{},{},{:?},{})", seq, over, init, binders, body),
             NodeKind::Loop { trip, body } => format!("Loop({},{})", trip, body),

@@ -11,7 +11,7 @@ const BUILTINS_UNARY: &[&str] = &["reuse", "drop", "halt_with", "cut", "2:chiral
 const BUILTINS_BINARY: &[&str] = &["metric_dot", "store", "2:cons", "3:cmp", "4:zoom_cmp",
     "band", "bor", "bxor", "bshl", "bshr", "hash", "arr_get", "arr_set",
     "div_euc", "mod_euc"];
-const STRUCTURED: &[&str] = &["2:split", "match", "fold", "loop", "load"];
+const STRUCTURED: &[&str] = &["2:split", "2:if", "match", "fold", "loop", "load"];
 const CTORS: &[&str] = &["arr_new", "tbl_new"];
 
 pub struct Parser {
@@ -822,6 +822,29 @@ impl Parser {
                 self.expect(Tok::RBrace, "\"}\"")?;
                 NodeKind::Split { scrut, t, f }
             }
+            "2:if" => {
+                // T195: `Q(2:if)(cond){T->block;F->block;}` mirrors the
+                // Split surface (T/F block heads); lowering is the lazy
+                // BR/JMP branch, distinct from Split's guarded sum.
+                self.expect(Tok::LParen, "\"(\"")?;
+                let cond = self.parse_expr()?;
+                self.expect(Tok::RParen, "\")\"")?;
+                self.expect(Tok::LBrace, "\"{\"")?;
+                self.expect(Tok::Ident("T".into()), "\"T\"")?;
+                self.expect(Tok::Arrow, "\"->\"")?;
+                let t = self.parse_block()?;
+                if self.peek() == &Tok::Semi {
+                    self.bump();
+                }
+                self.expect(Tok::Ident("F".into()), "\"F\"")?;
+                self.expect(Tok::Arrow, "\"->\"")?;
+                let f = self.parse_block()?;
+                if self.peek() == &Tok::Semi {
+                    self.bump();
+                }
+                self.expect(Tok::RBrace, "\"}\"")?;
+                NodeKind::If { cond, t, f }
+            }
             "match" => {
                 self.expect(Tok::LParen, "\"(\"")?;
                 let scrut = self.parse_expr()?;
@@ -832,15 +855,56 @@ impl Parser {
                     // T194: arm heads admit `qualified_ident` (`V::Arm` and
                     // `alias::V::Arm`), so same-named arms from distinct
                     // `Q(variant)` declarations can be dispatched explicitly.
-                    let mut id = self.expect_ident()?;
-                    while self.peek() == &Tok::ColonColon {
-                        self.bump();
-                        id.push_str("::");
-                        id.push_str(&self.expect_ident()?);
-                    }
+                    // T195: a head may also be a scalar `qprim` case
+                    // (`Q(k)` / `-Q(k)`, stored as its canonical decimal
+                    // value, which cannot collide with an ident head) or
+                    // `else`. After `->`, a `{` opens a block arm; any
+                    // other body is an `expr;` arm.
+                    let id = if (self.peek() == &Tok::Ident("Q".into()) && self.peek_n(1) == Tok::LParen)
+                        || (self.peek() == &Tok::Minus
+                            && self.peek_n(1) == Tok::Ident("Q".into())
+                            && self.peek_n(2) == Tok::LParen)
+                    {
+                        let (neg, core, unit) = self.parse_qprim()?;
+                        if unit.is_some() {
+                            return Err(self.err(
+                                "E_GRAMMAR",
+                                "scalar match case carries no unit",
+                                "Q(k) | -Q(k)",
+                                "drop the <unit(...)> suffix",
+                            ));
+                        }
+                        let mag: u64 = core.parse().map_err(|_| {
+                            self.err(
+                                "E_GRAMMAR",
+                                "scalar match case must be a numeric Q(k)",
+                                "Q(k) | -Q(k)",
+                                "use a declared numeric case",
+                            )
+                        })?;
+                        let v: i128 = if neg { -(mag as i128) } else { mag as i128 };
+                        v.to_string()
+                    } else {
+                        let mut id = self.expect_ident()?;
+                        while self.peek() == &Tok::ColonColon {
+                            self.bump();
+                            id.push_str("::");
+                            id.push_str(&self.expect_ident()?);
+                        }
+                        id
+                    };
                     self.expect(Tok::Arrow, "\"->\"")?;
-                    let e = self.parse_expr()?;
-                    self.expect(Tok::Semi, "\";\"")?;
+                    let e = if self.peek() == &Tok::LBrace {
+                        let b = self.parse_block()?;
+                        if self.peek() == &Tok::Semi {
+                            self.bump();
+                        }
+                        b
+                    } else {
+                        let e = self.parse_expr()?;
+                        self.expect(Tok::Semi, "\";\"")?;
+                        e
+                    };
                     arms.push((id, e));
                 }
                 self.expect(Tok::RBrace, "\"}\"")?;

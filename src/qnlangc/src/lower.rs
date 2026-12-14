@@ -22,6 +22,7 @@ const OP_CMP: u64 = 10;
 const OP_BR: u64 = 11;
 const OP_JMP: u64 = 12;
 const CC_EQ: u64 = 2;
+const CC_NE: u64 = 3;
 const OP_EMIT: u64 = 15;
 const OP_HALT: u64 = 16;
 const OP_ARR_LEN: u64 = 18;
@@ -1204,6 +1205,253 @@ fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &
         })
     }
 
+    /// T195: shared block-arm lowering: lower a block's statements in
+    /// order (Binds mint refs, bare statements evaluate for effect),
+    /// then its optional tail. A tail-less block yields None. Non-block
+    /// arms delegate straight to `value`. (The legacy inline copies in
+    /// Split/Load keep their emission untouched.)
+    fn block_value(&mut self, id: NodeId, declared_ty: Option<&str>) -> Option<u64> {
+        let parts = match &self.p.node(id).kind {
+            NodeKind::Block { stmts, tail } => Some((stmts.clone(), *tail)),
+            _ => None,
+        };
+        match parts {
+            Some((stmts, tail)) => {
+                for s in &stmts {
+                    if let NodeKind::Bind { target, ty, value } = &self.p.node(*s).kind {
+                        if let Some(r) = self.value(*value, ty.as_deref()) {
+                            self.bind_ref(target.clone(), ty.as_deref(), r);
+                        }
+                    } else {
+                        let _ = self.value(*s, None);
+                    }
+                }
+                match tail {
+                    Some(t) => self.value(t, declared_ty),
+                    None => None,
+                }
+            }
+            None => self.value(id, declared_ty),
+        }
+    }
+
+    /// T195: true when the current block's last emitted instruction is
+    /// HALT (a halting arm via `Q(halt_with)`), so it emits no join jump.
+    fn cur_block_halted(&self) -> bool {
+        if self.op_tags.last() == Some(&OP_HALT) {
+            return true;
+        }
+        self.op_tags.is_empty() && self.blocks[self.cur].op_tags.last() == Some(&OP_HALT)
+    }
+
+    /// T195: static join plan for branch arms: `(join_value, mixed)`.
+    /// `join_value` holds when some non-halting arm yields a tail value;
+    /// `mixed` when such an arm coexists with a non-halting tail-less arm.
+    fn arm_join_plan(&self, exprs: &[NodeId]) -> (bool, bool) {
+        let is_halt_call = |id: NodeId| {
+            matches!(&self.p.node(id).kind, NodeKind::Call { name, .. } if name == "halt_with")
+        };
+        let mut join_value = false;
+        let mut tail_less = false;
+        for e in exprs {
+            let (has_tail, halts) = match &self.p.node(*e).kind {
+                NodeKind::Block { stmts, tail } => {
+                    let halts = stmts.iter().any(|s| {
+                        is_halt_call(*s)
+                            || matches!(&self.p.node(*s).kind, NodeKind::Bind { value, .. } if is_halt_call(*value))
+                    }) || tail.map(|t| is_halt_call(t)).unwrap_or(false);
+                    (tail.is_some(), halts)
+                }
+                _ => (true, is_halt_call(*e)),
+            };
+            if has_tail && !halts {
+                join_value = true;
+            }
+            if !has_tail && !halts {
+                tail_less = true;
+            }
+        }
+        (join_value, join_value && tail_less)
+    }
+
+    /// T195: lower each arm exclusively in its own block (target handle
+    /// already allocated), then jump to the shared join. Halting arms
+    /// emit no jump. Returns false when a runtime mixed arm diag fires.
+    fn lower_arm_blocks(
+        &mut self,
+        arms: &[(NodeId, u64)],
+        join_value: bool,
+        join_t: u64,
+        declared_ty: Option<&str>,
+        sp: Span,
+    ) -> bool {
+        for (expr, tgt) in arms {
+            let nb = self.begin_block(Vec::new());
+            self.place_target(*tgt, nb);
+            let ndiag = self.diags.len();
+            let v = self.block_value(*expr, declared_ty);
+            if self.cur_block_halted() {
+                continue;
+            }
+            if v.is_none() && self.diags.len() > ndiag {
+                // The arm already diagnosed its own failure; preserve the
+                // legacy no-jump behaviour on that path (no second diag).
+                continue;
+            }
+            let at = self.words.len();
+            match (join_value, v) {
+                (true, Some(v)) => {
+                    self.push(insn(OP_JMP, &[0, 1, v]));
+                }
+                (true, None) => {
+                    self.diags.push(diag(
+                        "E_LOWERING_AMBIGUOUS",
+                        sp,
+                        "construct has no declared lowering",
+                        "arms that both yield a value or both yield none (halting arms excepted)",
+                        "one arm yields a value and a non-halting arm yields none",
+                        "give every non-halting arm a `-> expr` tail or none of them",
+                    ));
+                    return false;
+                }
+                (false, _) => {
+                    self.push(insn(OP_JMP, &[0, 0]));
+                }
+            }
+            self.note_target_word(join_t, at + 1);
+            self.blocks[self.cur].edges.push(join_t);
+        }
+        true
+    }
+
+    /// T195: scalar `Q(match)` lowering. Cases are canonical decimal
+    /// heads (parser-encoded from `Q(k)`/`-Q(k)`); `else` is the optional
+    /// fallthrough arm. Duplicate / out-of-range / mixed heads and, with
+    /// no `else`, a case count differing from the declared range size
+    /// fail closed `E_LOWERING_AMBIGUOUS`. Dispatch is a CONST+CMP+BR EQ
+    /// check chain over the scrutinee sid into the shared arity-1 (or
+    /// arity-0 when no arm yields) join.
+    fn match_scalar_value(
+        &mut self,
+        s: u64,
+        arms: &[(String, NodeId)],
+        lo: i128,
+        hi: i128,
+        declared_ty: Option<&str>,
+        hi_bound: u64,
+        sp: Span,
+    ) -> Option<u64> {
+        let mut cases: Vec<(i128, NodeId)> = Vec::new();
+        let mut else_arm: Option<NodeId> = None;
+        for (head, e) in arms {
+            if head == "else" {
+                if else_arm.is_some() {
+                    self.diags.push(diag("E_LOWERING_AMBIGUOUS", sp, "construct has no declared lowering",
+                        "at most one else arm", "duplicate else arm", "name the fallthrough arm else once"));
+                    return None;
+                }
+                else_arm = Some(*e);
+            } else if let Ok(v) = head.parse::<i128>() {
+                if v < lo || v > hi {
+                    self.diags.push(diag("E_LOWERING_AMBIGUOUS", sp, "construct has no declared lowering",
+                        &format!("a case in [{lo}..{hi}]"), &format!("case {v} out of range"),
+                        "declare only cases inside the scrutinee range"));
+                    return None;
+                }
+                if cases.iter().any(|(c, _)| *c == v) {
+                    self.diags.push(diag("E_LOWERING_AMBIGUOUS", sp, "construct has no declared lowering",
+                        "unique scalar case values", &format!("duplicate case {v}"), "name each case once"));
+                    return None;
+                }
+                cases.push((v, *e));
+            } else {
+                self.diags.push(diag("E_LOWERING_AMBIGUOUS", sp, "construct has no declared lowering",
+                    "scalar case heads or one else arm", &format!("mixed or unknown arm head {head}"),
+                    "use Q(k) cases with an optional else on a scalar scrutinee"));
+                return None;
+            }
+        }
+        if else_arm.is_none() {
+            let range_len = (hi - lo + 1) as u128;
+            if cases.len() as u128 != range_len {
+                self.diags.push(diag("E_LOWERING_AMBIGUOUS", sp, "construct has no declared lowering",
+                    &format!("exhaustive scalar cases over [{lo}..{hi}]"),
+                    &format!("{} cases for {} values", cases.len(), range_len),
+                    "list every value once or add an else arm"));
+                return None;
+            }
+        }
+        let mut all_exprs: Vec<NodeId> = cases.iter().map(|(_, e)| *e).collect();
+        if let Some(e) = else_arm {
+            all_exprs.push(e);
+        }
+        let (join_value, mixed) = self.arm_join_plan(&all_exprs);
+        if mixed {
+            self.diags.push(diag("E_LOWERING_AMBIGUOUS", sp, "construct has no declared lowering",
+                "arms that both yield a value or both yield none (halting arms excepted)",
+                "one arm yields a value and a non-halting arm yields none",
+                "give every non-halting arm a `-> expr` tail or none of them"));
+            return None;
+        }
+        let join_t = self.new_target();
+        let mut pairs: Vec<(NodeId, u64)> = Vec::new();
+        let case_ts: Vec<u64> = cases.iter().map(|_| self.new_target()).collect();
+        for (i, (v, e)) in cases.iter().enumerate() {
+            pairs.push((*e, case_ts[i]));
+            if else_arm.is_none() && i + 1 == cases.len() {
+                // Exhaustive by range count: the last case is the
+                // remaining value, reached by JMP (variant-match idiom).
+                let at = self.words.len();
+                self.push(insn(OP_JMP, &[0, 0]));
+                self.note_target_word(case_ts[i], at + 1);
+                self.blocks[self.cur].edges.push(case_ts[i]);
+                break;
+            }
+            let mut imm = if *v >= 0 {
+                int_pos(*v as u64)
+            } else {
+                let mut im = int_pos(v.unsigned_abs() as u64);
+                im[0] = TT_INT_NEG;
+                im
+            };
+            imm.extend_from_slice(&bnd(hi_bound));
+            let ci = self.emit(OP_CONST, &imm);
+            let mut cmpops = vec![s, ci];
+            cmpops.extend_from_slice(&int_pos(0));
+            cmpops.extend_from_slice(&int_pos(0));
+            let cmp = self.emit(OP_CMP, &cmpops);
+            let next_check = self.new_target();
+            let at = self.words.len();
+            self.push(insn(OP_BR, &[CC_EQ, cmp, 0, 0, 0, 0]));
+            self.note_target_word(case_ts[i], at + 3);
+            self.note_target_word(next_check, at + 5);
+            self.blocks[self.cur].edges.push(case_ts[i]);
+            self.blocks[self.cur].edges.push(next_check);
+            let nb = self.begin_block(Vec::new());
+            self.place_target(next_check, nb);
+        }
+        if let Some(e) = else_arm {
+            let else_t = self.new_target();
+            pairs.push((e, else_t));
+            let at = self.words.len();
+            self.push(insn(OP_JMP, &[0, 0]));
+            self.note_target_word(else_t, at + 1);
+            self.blocks[self.cur].edges.push(else_t);
+        }
+        if !self.lower_arm_blocks(&pairs, join_value, join_t, declared_ty, sp) {
+            return None;
+        }
+        if join_value {
+            let jb = self.begin_block(vec![self.block_sig_words(declared_ty, hi_bound)]);
+            self.place_target(join_t, jb);
+            Some(self.blocks[jb as usize].arg_sids[0])
+        } else {
+            let jb = self.begin_block(Vec::new());
+            self.place_target(join_t, jb);
+            None
+        }
+    }
+
     fn value(&mut self, id: NodeId, declared_ty: Option<&str>) -> Option<u64> {
         let id = self.resolve(id);
         let node = self.p.node(id);
@@ -2127,6 +2375,11 @@ fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &
                                 stack.push(*t);
                                 stack.push(*f);
                             }
+                            NodeKind::If { cond, t, f } => {
+                                stack.push(*cond);
+                                stack.push(*t);
+                                stack.push(*f);
+                            }
                             NodeKind::Fold { seq, over, init, .. } => {
                                 stack.push(*seq);
                                 stack.push(*over);
@@ -2347,6 +2600,55 @@ fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &
                 }
                 last
             }
+            NodeKind::If { cond, t, f } => {
+                // T195: lazy BR/JMP branch on `cond != 0`: CMP against 0,
+                // BR NE true edge to the T arm block, false edge to the F
+                // arm block (both arity-0, the T117 check-block idiom);
+                // each arm lowers exclusively in its own block and jumps
+                // to one join. Value arms join through one arity-1
+                // argument (`block_sig_words`, T191: container results
+                // admitted, unlike Split); when no non-halting arm yields
+                // a value the join is arity-0 and no value is yielded.
+                // Mixed value / tail-less non-halting arms fail closed.
+                let cv = self.value(*cond, None)?;
+                let mut zops = int_pos(0);
+                zops.extend_from_slice(&bnd(hi));
+                let z0 = self.emit(OP_CONST, &zops);
+                let mut cmpops = vec![cv, z0];
+                cmpops.extend_from_slice(&int_pos(0));
+                cmpops.extend_from_slice(&int_pos(0));
+                let cmp = self.emit(OP_CMP, &cmpops);
+                let (join_value, mixed) = self.arm_join_plan(&[*t, *f]);
+                if mixed {
+                    self.diags.push(diag("E_LOWERING_AMBIGUOUS", sp, "construct has no declared lowering",
+                        "arms that both yield a value or both yield none (halting arms excepted)",
+                        "one Q(2:if) arm yields a value and a non-halting arm yields none",
+                        "give every non-halting arm a `-> expr` tail or none of them"));
+                    return None;
+                }
+                let t_t = self.new_target();
+                let f_t = self.new_target();
+                let join_t = self.new_target();
+                let at = self.words.len();
+                self.push(insn(OP_BR, &[CC_NE, cmp, 0, 0, 0, 0]));
+                self.note_target_word(t_t, at + 3);
+                self.note_target_word(f_t, at + 5);
+                self.blocks[self.cur].edges.push(t_t);
+                self.blocks[self.cur].edges.push(f_t);
+                let pairs = [(*t, t_t), (*f, f_t)];
+                if !self.lower_arm_blocks(&pairs, join_value, join_t, declared_ty, sp) {
+                    return None;
+                }
+                if join_value {
+                    let jb = self.begin_block(vec![self.block_sig_words(declared_ty, hi)]);
+                    self.place_target(join_t, jb);
+                    Some(self.blocks[jb as usize].arg_sids[0])
+                } else {
+                    let jb = self.begin_block(Vec::new());
+                    self.place_target(join_t, jb);
+                    None
+                }
+            }
             NodeKind::Split { scrut, t, f } => {
                 // Q(2:split)(scrut bool){ T -> .. F -> .. }: scrut Q(1)=T,
                 // Q(0)=F. Lower to guarded sum on existing QnIR CMP/MUL/ADD.
@@ -2386,6 +2688,34 @@ fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &
                     self.diags.push(diag("E_LOWERING_AMBIGUOUS", sp, "construct has no declared lowering",
                         "a Q(match) with at least one arm", "empty Q(match)",
                         "declare at least one variant arm")); return None;
+                }
+                // T195: scalar mode — a scrutinee Ident whose declared
+                // type resolves to u8/u16/u32/u64/bool/Qm[lo..hi] admits
+                // qprim case heads plus at most one `else` (the helper
+                // enforces range/duplicate/exhaustiveness, fail closed).
+                let scalar_range: Option<(i128, i128)> = match &self.p.node(*scrut).kind {
+                    NodeKind::Ident(sname) => self.types.get(sname).and_then(|t| {
+                        fn unwrap_contract(t: QType) -> QType {
+                            match t {
+                                QType::Contract { base, .. } => unwrap_contract(*base),
+                                other => other,
+                            }
+                        }
+                        match unwrap_contract(t.resolve(&self.erased.type_defs)) {
+                            QType::UInt { bits: 8 } => Some((0, 255)),
+                            QType::UInt { bits: 16 } => Some((0, 65535)),
+                            QType::UInt { bits: 32 } => Some((0, u32::MAX as i128)),
+                            QType::UInt { bits: 64 } => Some((0, u64::MAX as i128)),
+                            QType::Bool => Some((0, 1)),
+                            QType::Qm { lo, hi: qhi } => Some((lo as i128, qhi as i128)),
+                            _ => None,
+                        }
+                    }),
+                    _ => None,
+                };
+                if let Some((lo, shi)) = scalar_range {
+                    let s = self.value(*scrut, None)?;
+                    return self.match_scalar_value(s, arms, lo, shi, declared_ty, hi, sp);
                 }
                 let mut infos: Vec<(String, u64, NodeId)> = Vec::new();
                 // T194: an annotated scrutinee fixes the arm namespace before
@@ -2486,22 +2816,37 @@ fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &
                     let nb = self.begin_block(Vec::new());
                     self.place_target(next_check, nb);
                 }
-                for (i, (_, _, arm)) in infos.iter().enumerate() {
-                    let nb = self.begin_block(Vec::new());
-                    self.place_target(arm_t[i], nb);
-                    let v = match self.value(*arm, declared_ty) {
-                        Some(v) => v,
-                        // a halting arm already terminated its block
-                        None => continue,
-                    };
-                    let at = self.words.len();
-                    self.push(insn(OP_JMP, &[0, 1, v]));
-                    self.note_target_word(join_t, at + 1);
-                    self.blocks[self.cur].edges.push(join_t);
+                // T195: arms may be `{ stmt; -> expr }` blocks as well as
+                // plain exprs (`block_value` handles both); the join is
+                // arity-1 when any non-halting arm yields a value and
+                // arity-0 when none do, with mixed shapes failing closed.
+                // Plain-expr arms emit byte-identically to pre-T195.
+                let arm_exprs: Vec<NodeId> = infos.iter().map(|(_, _, e)| *e).collect();
+                let (join_value, mixed) = self.arm_join_plan(&arm_exprs);
+                if mixed {
+                    self.diags.push(diag("E_LOWERING_AMBIGUOUS", sp, "construct has no declared lowering",
+                        "arms that both yield a value or both yield none (halting arms excepted)",
+                        "one Q(match) arm yields a value and a non-halting arm yields none",
+                        "give every non-halting arm a `-> expr` tail or none of them"));
+                    return None;
                 }
-                let jb = self.begin_block(vec![self.block_sig_words(declared_ty, hi)]);
-                self.place_target(join_t, jb);
-                Some(self.blocks[jb as usize].arg_sids[0])
+                let pairs: Vec<(NodeId, u64)> = arm_exprs
+                    .iter()
+                    .copied()
+                    .zip(arm_t.iter().copied())
+                    .collect();
+                if !self.lower_arm_blocks(&pairs, join_value, join_t, declared_ty, sp) {
+                    return None;
+                }
+                if join_value {
+                    let jb = self.begin_block(vec![self.block_sig_words(declared_ty, hi)]);
+                    self.place_target(join_t, jb);
+                    Some(self.blocks[jb as usize].arg_sids[0])
+                } else {
+                    let jb = self.begin_block(Vec::new());
+                    self.place_target(join_t, jb);
+                    None
+                }
             }
             _ => {
                 self.diags.push(diag("E_LOWERING_AMBIGUOUS", sp, "construct has no declared lowering",
@@ -2578,6 +2923,7 @@ fn collect_calls(p: &Program, body: NodeId, names: &[String], out: &mut Vec<usiz
             }
             NodeKind::Tuple(xs) => { for x in xs { stack.push(*x); } }
             NodeKind::Split { scrut, t, f } => { stack.push(*scrut); stack.push(*t); stack.push(*f); }
+            NodeKind::If { cond, t, f } => { stack.push(*cond); stack.push(*t); stack.push(*f); }
             NodeKind::Match { scrut, arms } => { stack.push(*scrut); for (_, a) in arms { stack.push(*a); } }
             NodeKind::Fold { seq, over, init, body, .. } => { stack.push(*seq); stack.push(*over); stack.push(*init); stack.push(*body); }
             NodeKind::Loop { body, .. } => stack.push(*body),
