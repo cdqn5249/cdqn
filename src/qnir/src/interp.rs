@@ -1042,6 +1042,9 @@ enum Transfer {
     Miss(Token, u64),
     Call { callee: usize, args: Vec<u64>, ret_sid: u64, ret_bound: i128 },
     Ret { val: i128 },
+    /// T199 (§8.2/§8.2.1): a sole tuple return or a packed multi-return
+    /// TAG_TUPLE binds unconditionally at the caller's ret_sid.
+    RetValue { val: Value },
     /// T149 (§8.2.1): a container return moves its live instance back to
     /// the caller's `OP_CALL` destination sid.
     RetContainer { from_sid: u64, iid: u64 },
@@ -1933,6 +1936,19 @@ impl<'a> Machine<'a> {
                         pc = (f.ret_pc.0, f.ret_pc.1 + 1);
                     }
                 }
+                Transfer::RetValue { val } => {
+                    if let Some(f) = self.frames.pop() {
+                        let used = self.acc.charged.saturating_sub(f.charged_at_call);
+                        let residue = f.reserve.saturating_sub(used + 6);
+                        let _ = residue;
+                        self.stack_root = f.parent_root.clone();
+                        self.current = f.saved_current;
+                        self.active_args = f.saved_active_args;
+                        self.mint(f.ret_sid, val);
+                        prog = f.ret_prog;
+                        pc = (f.ret_pc.0, f.ret_pc.1 + 1);
+                    }
+                }
                 Transfer::RetContainer { from_sid, iid } => {
                     if let Some(f) = self.frames.pop() {
                         let used = self.acc.charged.saturating_sub(f.charged_at_call);
@@ -2433,7 +2449,7 @@ impl<'a> Machine<'a> {
                 // invalidate the caller sid in the suspended context so
                 // post-call access (or a duplicate pass) fails.
                 let arg_sigs = self.callee_arg_sigs[cid].clone();
-                let mut scalar_vals: Vec<Option<i128>> = Vec::with_capacity(args.len());
+                let mut scalar_vals: Vec<Option<Value>> = Vec::with_capacity(args.len());
                 let mut moves: Vec<(u64, u64, u64)> = Vec::new(); // (caller sid, iid, callee sid)
                 for (i, a) in args.iter().enumerate() {
                     match arg_sigs.get(i) {
@@ -2452,7 +2468,22 @@ impl<'a> Machine<'a> {
                             moves.push((*a, iid, i as u64));
                             scalar_vals.push(None);
                         }
-                        _ => scalar_vals.push(Some(self.ref_int(*a)?)),
+                        // T199 (§8.2.1): rtag=3 tuple arguments bind the
+                        // tuple value (validated like intra-frame edges);
+                        // rtag=1 keeps the legacy ref_int discipline;
+                        // any other scalar rtag (zoom=4, container-form=5)
+                        // rejects at the boundary.
+                        Some(sig @ BoundSig::Scalar { rtag: 3, .. }) => {
+                            let v = self.read_value(*a)?;
+                            check_arg_value(&v, sig)?;
+                            scalar_vals.push(Some(v));
+                        }
+                        Some(BoundSig::Scalar { rtag: 1, .. }) | None => {
+                            scalar_vals.push(Some(Value::int(self.ref_int(*a)?)));
+                        }
+                        Some(BoundSig::Scalar { .. }) => {
+                            return Err(etc_err());
+                        }
                     }
                 }
                 let mut saved_current = std::mem::take(&mut self.current);
@@ -2461,7 +2492,7 @@ impl<'a> Machine<'a> {
                 }
                 for (i, v) in scalar_vals.into_iter().enumerate() {
                     if let Some(v) = v {
-                        self.mint(i as u64, Value::int(v)); // callee block-argument ids 0..argc-1
+                        self.mint(i as u64, v); // callee block-argument ids 0..argc-1
                     }
                 }
                 for (csid, iid, callee_sid) in moves {
@@ -2520,6 +2551,45 @@ impl<'a> Machine<'a> {
                 }
                 if ret_sigs.iter().any(|s| matches!(s, BoundSig::Container { .. })) {
                     return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: Cow::Borrowed("EXPRESSION_TOO_COMPLEX") });
+                }
+                // T199 (§8.2/§8.2.1): retc>=2 packs validated scalar/tuple
+                // members into one TAG_TUPLE (P10); a sole rtag=3 return
+                // binds the tuple value; any other sole scalar rtag
+                // (zoom=4, container-form=5) rejects at the boundary.
+                // Sole rtag=1 keeps the legacy path below exactly.
+                if refs.len() >= 2 {
+                    let mut members: Vec<Value> = Vec::with_capacity(refs.len());
+                    for (i, r) in refs.iter().enumerate() {
+                        match ret_sigs.get(i) {
+                            Some(BoundSig::Scalar { rtag: 1, bound }) => {
+                                let v = self.ref_int(*r)?;
+                                if v < 0 || v > *bound {
+                                    return Err(etc_err());
+                                }
+                                members.push(Value::int(v));
+                            }
+                            Some(sig @ BoundSig::Scalar { rtag: 3, .. }) => {
+                                let v = self.read_value(*r)?;
+                                check_arg_value(&v, sig)?;
+                                members.push(v);
+                            }
+                            Some(BoundSig::Scalar { .. }) => return Err(etc_err()),
+                            Some(BoundSig::Container { .. }) => return Err(etc_err()),
+                            None => members.push(self.read_value(*r)?),
+                        }
+                    }
+                    return Ok(Some(Transfer::RetValue { val: Value::Tuple(members) }));
+                }
+                if ret_sigs.len() == 1 && refs.len() == 1 {
+                    match &ret_sigs[0] {
+                        BoundSig::Scalar { rtag: 3, .. } => {
+                            let v = self.read_value(refs[0])?;
+                            check_arg_value(&v, &ret_sigs[0])?;
+                            return Ok(Some(Transfer::RetValue { val: v }));
+                        }
+                        BoundSig::Scalar { rtag: 1, .. } => {}
+                        _ => return Err(etc_err()),
+                    }
                 }
                 let val = refs.first().map(|r| self.ref_int(*r)).transpose()?.unwrap_or(0);
                 Ok(Some(Transfer::Ret { val }))

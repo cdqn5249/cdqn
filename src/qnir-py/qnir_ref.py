@@ -1793,6 +1793,16 @@ class Machine:
                     self.mint(f["ret_sid"], v)
                 prog = f.get("ret_prog", 0)
                 pc = (f["ret_pc"][0], f["ret_pc"][1] + 1)
+            elif transfer[0] == "retvalue":
+                f = self.frames.pop()
+                used = self.acc["charged"] - f["charged_at_call"]
+                residue = max(0, f["reserve"] - used - 6)
+                self.stack_root = f["parent"]
+                self.current = f["saved_current"]
+                self.active_args = f.get("saved_active_args", [])
+                self.mint(f["ret_sid"], transfer[1])
+                prog = f.get("ret_prog", 0)
+                pc = (f["ret_pc"][0], f["ret_pc"][1] + 1)
             else:
                 pc = (blk, idx + 1)
 
@@ -1921,14 +1931,19 @@ class Machine:
         op = ins["op"]
         if op == "OP_CALL":
             return "call"
+        # T199: defining-op presence, not sid truthiness — sid 0 is a
+        # real defining id (first instruction of an offset-less stream)
+        # and renders its value like Rust; non-defining insns (whose
+        # injected sid is the placeholder 0) render none.
+        sid_present = op in DEFINING
         sid = ins.get("sid", 0)
         try:
-            c = self._container_at(sid)
+            c = self._container_at(sid) if sid_present else None
         except Rejection:
             c = None
-        if c is not None and sid:
+        if c is not None and sid_present:
             return f"container(subtype={c.subtype},len={c.len()},cap={c.cap_bnd})"
-        if sid:
+        if sid_present:
             try:
                 return str(self._int_at(sid))
             except Exception:
@@ -2101,8 +2116,17 @@ class Machine:
                 self._check_container_sig(c, sig)
                 moves.append((a, iid, i))
                 scalar_vals.append(None)
-            else:
+            elif sig[0] == "scalar" and sig[1] == 3:
+                # T199 (§8.2.1): rtag=3 tuple arguments bind the tuple
+                # value (validated like intra-frame edges).
+                v = self.read(a)
+                if not (isinstance(v, tuple) and len(v) == 2 and v[0] == "tuple"):
+                    raise Rejection("EXPRESSION_TOO_COMPLEX")
+                scalar_vals.append(v)
+            elif sig[0] == "scalar" and sig[1] == 1:
                 scalar_vals.append(self._int_at(a))
+            else:
+                raise Rejection("EXPRESSION_TOO_COMPLEX")
         saved_current = self.current
         for csid, _, _ in moves:
             saved_current.pop(csid, None)
@@ -2148,6 +2172,38 @@ class Machine:
             return ("retcont", (r0, iid))
         if any(s[0] == "container" for s in ret_sigs):
             raise Rejection("EXPRESSION_TOO_COMPLEX")
+        # T199 (§8.2/§8.2.1): retc>=2 packs validated scalar/tuple
+        # members into one TAG_TUPLE (P10); a sole rtag=3 return binds
+        # the tuple value; any other sole scalar rtag (zoom=4,
+        # container-form=5) rejects at the boundary. Sole rtag=1 keeps
+        # the legacy ("ret", None) path below exactly.
+        if len(ins["refs"]) >= 2:
+            vals = []
+            for i, r in enumerate(ins["refs"]):
+                s = ret_sigs[i] if i < len(ret_sigs) else None
+                if s is not None and s[0] == "scalar" and s[1] == 1:
+                    v = self._int_at(r)
+                    if v < 0 or v > s[2]:
+                        raise Rejection("EXPRESSION_TOO_COMPLEX")
+                    vals.append(v)
+                elif s is not None and s[0] == "scalar" and s[1] == 3:
+                    v = self.read(r)
+                    if not (isinstance(v, tuple) and len(v) == 2 and v[0] == "tuple"):
+                        raise Rejection("EXPRESSION_TOO_COMPLEX")
+                    vals.append(v)
+                elif s is not None:
+                    raise Rejection("EXPRESSION_TOO_COMPLEX")
+                else:
+                    vals.append(self.read(r))
+            return ("retvalue", ("tuple", vals))
+        if len(ret_sigs) == 1 and len(ins["refs"]) == 1 and ret_sigs[0][0] == "scalar":
+            if ret_sigs[0][1] == 3:
+                v = self.read(ins["refs"][0])
+                if not (isinstance(v, tuple) and len(v) == 2 and v[0] == "tuple"):
+                    raise Rejection("EXPRESSION_TOO_COMPLEX")
+                return ("retvalue", v)
+            if ret_sigs[0][1] != 1:
+                raise Rejection("EXPRESSION_TOO_COMPLEX")
         return ("ret", None)
 
     def do_ADD(self, ins, pc, events, io_ids):
