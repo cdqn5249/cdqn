@@ -84,6 +84,174 @@ fn insn(tag: u64, operands: &[u64]) -> Vec<u64> {
     w.push(0); // uniform ext word
     w
 }
+/// T192: operand uses, terminator successors, and fallback block of one
+/// emitted instruction word vector `[tag, operands..., ext]`, mirroring
+/// QnIR `exec_uses` operand positions exactly.
+fn insn_uses_succ(tag: u64, w: &[u64]) -> (Vec<u64>, Vec<u64>, Option<u64>) {
+    let ops: &[u64] = if w.len() >= 2 { &w[1..w.len() - 1] } else { &[] };
+    let get = |i: usize| ops.get(i).copied().unwrap_or(0);
+    match tag {
+        3 => {
+            // TUPLE: [k, field bnds..., refs...]
+            let k = get(0) as usize;
+            let uses = if k > 0 && ops.len() >= k { ops[ops.len() - k..].to_vec() } else { Vec::new() };
+            (uses, Vec::new(), None)
+        }
+        4 => (vec![get(0)], Vec::new(), None),
+        5..=9 | 10 => (vec![get(0), get(1)], Vec::new(), None),
+        11 => {
+            // BR: [cc, cond, (blk, arity, refs...) x2]
+            let mut uses = vec![get(1)];
+            let mut succ = Vec::new();
+            let mut i = 2usize;
+            for _ in 0..2 {
+                let blk = get(i);
+                let arity = get(i + 1) as usize;
+                succ.push(blk);
+                for r in 0..arity {
+                    uses.push(get(i + 2 + r));
+                }
+                i += 2 + arity;
+            }
+            (uses, succ, None)
+        }
+        12 => {
+            // JMP: [blk, arity, refs...]
+            let arity = get(1) as usize;
+            let uses = (0..arity).map(|r| get(2 + r)).collect();
+            (uses, vec![get(0)], None)
+        }
+        15 => {
+            // EMIT: [kind, k, refs...]
+            let k = get(1) as usize;
+            ((0..k).map(|r| get(2 + r)).collect(), Vec::new(), None)
+        }
+        18 | 22 | 24 | 29 | 37 => (vec![get(0)], Vec::new(), None),
+        19 | 26 => (vec![get(0), get(1)], Vec::new(), None),
+        20 | 27 => (vec![get(0), get(1), get(2)], Vec::new(), None),
+        21 | 28 => (vec![get(0), get(1)], Vec::new(), None),
+        2 => (Vec::new(), Vec::new(), Some(get(1))),
+        25 => (vec![get(0), get(1)], Vec::new(), Some(get(2))),
+        30 => {
+            // CALL: [cid, argc, args..., retc, ret sigs...]
+            let argc = get(1) as usize;
+            ((0..argc).map(|r| get(2 + r)).collect(), Vec::new(), None)
+        }
+        31 => {
+            // RET: [retc, refs...]
+            let retc = get(0) as usize;
+            ((0..retc).map(|r| get(1 + r)).collect(), Vec::new(), None)
+        }
+        32..=36 => (vec![get(0), get(1)], Vec::new(), None),
+        _ => (Vec::new(), Vec::new(), None),
+    }
+}
+
+/// T192: exact peak simultaneously-live static ids over one emitted
+/// stream, mirroring QnIR `peak_live_values` (interp.rs) node for node:
+/// block-entry nodes define the block's arg sids; instruction nodes use
+/// the recorded operand uses and define their `emit` sid; successors
+/// follow BR/JMP terminators, HALT/RET sinks, and CLOAD/TBL_GET
+/// fallback-plus-fallthrough. Peak = max |live_in|/|live_out|.
+fn peak_live(blocks: &[BlockOut]) -> u64 {
+    use std::collections::HashSet;
+    let mut entry_node = vec![0usize; blocks.len()];
+    let mut total = 0usize;
+    for (bi, b) in blocks.iter().enumerate() {
+        entry_node[bi] = total;
+        total += 1 + b.op_tags.len();
+    }
+    if total == 0 {
+        return 0;
+    }
+    let mut uses: Vec<Vec<u64>> = vec![Vec::new(); total];
+    let mut defs: Vec<Vec<u64>> = vec![Vec::new(); total];
+    let mut succ: Vec<Vec<usize>> = vec![Vec::new(); total];
+    for (bi, b) in blocks.iter().enumerate() {
+        let en = entry_node[bi];
+        defs[en] = b.arg_sids.clone();
+        if !b.op_tags.is_empty() {
+            succ[en] = vec![en + 1];
+        }
+        for (ii, &tag) in b.op_tags.iter().enumerate() {
+            let nd = en + 1 + ii;
+            uses[nd] = b.insn_uses.get(ii).cloned().unwrap_or_default();
+            if let Some(Some(sid)) = b.insn_defs.get(ii) {
+                defs[nd] = vec![*sid];
+            }
+            let next = if ii + 1 < b.op_tags.len() { Some(nd + 1) } else { None };
+            let entry_of = |t: u64| -> Option<usize> {
+                let t = t as usize;
+                if t < blocks.len() { Some(entry_node[t]) } else { None }
+            };
+            succ[nd] = match tag {
+                11 | 12 => b
+                    .insn_succ
+                    .get(ii)
+                    .map(|v| v.iter().filter_map(|&t| entry_of(t)).collect())
+                    .unwrap_or_default(),
+                16 | 31 => Vec::new(),
+                2 | 25 => {
+                    let mut v: Vec<usize> = next.into_iter().collect();
+                    if let Some(Some(fb)) = b.insn_fallback.get(ii) {
+                        v.extend(entry_of(*fb));
+                    }
+                    v
+                }
+                _ => next.into_iter().collect(),
+            };
+        }
+    }
+    let mut live_in: Vec<HashSet<u64>> = vec![HashSet::new(); total];
+    let mut live_out: Vec<HashSet<u64>> = vec![HashSet::new(); total];
+    // T192: worklist fixpoint (only predecessors of changed nodes are
+    // revisited) - same least fixpoint as the naive reverse sweep in
+    // QnIR `peak_live_values`, but avoids full-graph rescans on the
+    // large Stage-1 callee streams this check runs over per lowering.
+    let mut preds: Vec<Vec<usize>> = vec![Vec::new(); total];
+    for (nd, ss) in succ.iter().enumerate() {
+        for &s in ss {
+            preds[s].push(nd);
+        }
+    }
+    let mut in_queue = vec![true; total];
+    let mut queue: Vec<usize> = (0..total).rev().collect();
+    let mut head = 0usize;
+    while head < queue.len() {
+        if head > 4096 && head * 2 > queue.len() {
+            queue.drain(..head);
+            head = 0;
+        }
+        let nd = queue[head];
+        head += 1;
+        in_queue[nd] = false;
+        let mut out: HashSet<u64> = HashSet::new();
+        for &s in &succ[nd] {
+            out.extend(live_in[s].iter().copied());
+        }
+        let mut inn: HashSet<u64> = uses[nd].iter().copied().collect();
+        for v in &out {
+            if !defs[nd].contains(v) {
+                inn.insert(*v);
+            }
+        }
+        if inn != live_in[nd] || out != live_out[nd] {
+            live_in[nd] = inn;
+            live_out[nd] = out;
+            for &p in &preds[nd] {
+                if !in_queue[p] {
+                    in_queue[p] = true;
+                    queue.push(p);
+                }
+            }
+        }
+    }
+    (0..total)
+        .map(|nd| live_in[nd].len().max(live_out[nd].len()))
+        .max()
+        .unwrap_or(0) as u64
+}
+
 fn charge(tag: u64) -> u64 {
     match tag {
         17 | 18 | 23 | 24 => 4,
@@ -309,6 +477,15 @@ struct BlockOut {
     /// T181: per-instruction OP_CALL callee id (None for other tags),
     /// parallel to `op_tags` — prices in-DP interior folding.
     op_callees: Vec<Option<u64>>,
+    /// T192: per-instruction operand uses (static ids), parallel to
+    /// `op_tags` — exact peak-liveness F_max check.
+    insn_uses: Vec<Vec<u64>>,
+    /// T192: per-instruction defining sid (`emit` results), parallel.
+    insn_defs: Vec<Option<u64>>,
+    /// T192: per-instruction terminator successor block ids (BR/JMP).
+    insn_succ: Vec<Vec<u64>>,
+    /// T192: per-instruction CLOAD/TBL_GET fallback block id.
+    insn_fallback: Vec<Option<u64>>,
     /// Successor block ids of this block's terminators (BR/JMP only).
     edges: Vec<u64>,
     halted: bool,
@@ -331,6 +508,12 @@ struct Emitter<'a> {
     /// T181: per-instruction OP_CALL callee ids, parallel to `op_tags`
     /// (flushed into `BlockOut::op_callees`).
     op_callees: Vec<Option<u64>>,
+    /// T192: current-block instruction liveness records, parallel to
+    /// `op_tags` (flushed into the matching `BlockOut` fields).
+    insn_uses: Vec<Vec<u64>>,
+    insn_defs: Vec<Option<u64>>,
+    insn_succ: Vec<Vec<u64>>,
+    insn_fallback: Vec<Option<u64>>,
     /// Declared byte bound of each emitted instruction (only tag 37 is non-zero).
     hash_bnds: Vec<u64>,
     /// True only for the explicitly selected `qir-enc-5` target.
@@ -359,10 +542,18 @@ impl<'a> Emitter<'a> {
         self.blocks[i].op_tags.extend_from_slice(&self.op_tags);
         self.blocks[i].hash_bnds.extend_from_slice(&self.hash_bnds);
         self.blocks[i].op_callees.extend_from_slice(&self.op_callees);
+        self.blocks[i].insn_uses.extend_from_slice(&self.insn_uses);
+        self.blocks[i].insn_defs.extend_from_slice(&self.insn_defs);
+        self.blocks[i].insn_succ.extend_from_slice(&self.insn_succ);
+        self.blocks[i].insn_fallback.extend_from_slice(&self.insn_fallback);
         self.words.clear();
         self.op_tags.clear();
         self.hash_bnds.clear();
         self.op_callees.clear();
+        self.insn_uses.clear();
+        self.insn_defs.clear();
+        self.insn_succ.clear();
+        self.insn_fallback.clear();
     }
 
     /// T117: start a new block and make it current. A block at stream
@@ -627,6 +818,13 @@ fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &
                 self.op_tags.push(tag);
                 self.op_callees.push(if tag == OP_CALL { w.get(1).copied() } else { None });
                 self.hash_bnds.push(if tag == OP_HASH { w.get(2).copied().unwrap_or(64) } else { 0 });
+                // T192: liveness records (uses / succ / fallback); the
+                // defining sid is filled in by `emit` after the push.
+                let (uses, succ, fall) = insn_uses_succ(tag, &w);
+                self.insn_uses.push(uses);
+                self.insn_defs.push(None);
+                self.insn_succ.push(succ);
+                self.insn_fallback.push(fall);
                 self.opcodes += 1;
             }
         }
@@ -636,6 +834,9 @@ fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &
         self.push(insn(tag, ops));
         let id = self.next_id;
         self.next_id += 1;
+        if let Some(d) = self.insn_defs.last_mut() {
+            *d = Some(id);
+        }
         id
     }
     /// Emit one core op whose result is a boolean in {0,1}, bounded by 1 U.
@@ -2291,7 +2492,9 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
     let mut em = Emitter {
         p, norm: &norm, erased: erased.clone(), words: Vec::new(), op_tags: Vec::new(),
         opcodes: 0, refs: HashMap::new(), types: HashMap::new(), next_id: n_callees, callee_ids, store_idx: HashMap::new(),
-        next_store_idx: 0, op_callees: Vec::new(), hash_bnds: Vec::new(), bootstrap,
+        next_store_idx: 0, op_callees: Vec::new(), hash_bnds: Vec::new(),
+        insn_uses: Vec::new(), insn_defs: Vec::new(), insn_succ: Vec::new(), insn_fallback: Vec::new(),
+        bootstrap,
         trip_ceiling: dcc_prof.trip_ceiling,
         in_callee: false, segments: Vec::new(), diags: Vec::new(),
         blocks: vec![BlockOut::default()], cur: 0, pending_targets: Vec::new(),
@@ -2347,6 +2550,10 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
             let entry_tags = std::mem::take(&mut em.op_tags);
             let entry_op_callees = std::mem::take(&mut em.op_callees);
             let entry_bnds = std::mem::take(&mut em.hash_bnds);
+            let entry_insn_uses = std::mem::take(&mut em.insn_uses);
+            let entry_insn_defs = std::mem::take(&mut em.insn_defs);
+            let entry_insn_succ = std::mem::take(&mut em.insn_succ);
+            let entry_insn_fallback = std::mem::take(&mut em.insn_fallback);
             let entry_blocks = std::mem::replace(&mut em.blocks, vec![BlockOut::default()]);
             let entry_cur = em.cur;
             em.cur = 0;
@@ -2413,6 +2620,10 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
             em.op_tags = entry_tags;
             em.op_callees = entry_op_callees;
             em.hash_bnds = entry_bnds;
+            em.insn_uses = entry_insn_uses;
+            em.insn_defs = entry_insn_defs;
+            em.insn_succ = entry_insn_succ;
+            em.insn_fallback = entry_insn_fallback;
             em.next_id = saved_next;
             em.refs = saved_refs;
             em.types = saved_types;
@@ -2440,6 +2651,25 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
     // dummy padding callees are unnecessary and invalid. Entry value-defining
     // sids start at n_callees (total key-9 callees), matching make_sids(entry, n_callees);
     // em.next_id is already n_callees + emitted anchor sids (restored after callee emission).
+
+    // T192: exact per-callee F_max parity (QnIR gateway metric
+    // `max(peak, max_b arity(b)) <= f_max`, T127+T177). The entry stream
+    // is not gated, matching the QnIR gateway's callee-only loop; the
+    // pre-lowering argc conjunct stays in Gate 14 (gates.rs).
+    for (cid, cblocks) in callee_blocks_list.iter().enumerate() {
+        let peak = peak_live(cblocks);
+        let max_arity = cblocks.iter().map(|b| b.arg_bnds.len() as u64).max().unwrap_or(0);
+        let metric = peak.max(max_arity);
+        if metric > dcc_prof.f_max {
+            em.diags.push(diag(
+                "E_SMAX_OR_BUDGET", Span { line: 1, col: 1 },
+                "callee frame live values above F_max",
+                &format!("max(peak, max arity) <= {}", dcc_prof.f_max),
+                &format!("callee {} metric = {}", cid, metric),
+                "reduce simultaneously live values or block arity, or raise the profile",
+            ));
+        }
+    }
 
     // T181: callee interiors computed bottom-up (descending cid; nested
     // targets are higher ids, K6a) with OP_CALL interiors folded INSIDE

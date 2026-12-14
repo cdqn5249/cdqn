@@ -3,15 +3,15 @@ layout: page
 title: DCC Profile Registry & Monotonic Attenuation (Candidate Specification)
 description: Candidate (not promoted) named DCC profile registry, profile composition by meet, Q(dcc) header mapping, contract_tag binding, and Q(rsi) OptCap boundary.
 nav_exclude: true
-version: v0.1.0-draft.6
-updated: 2026-12-13
+version: v0.1.0-draft.7
+updated: 2026-12-14
 ---
 
 # DCC Profile Registry & Monotonic Attenuation
 
-- **Version:** `v0.1.0-draft.5`
+- **Version:** `v0.1.0-draft.7`
 - **Status:** **Candidate Specification — Not Promoted**; QnLang `[PENDING]`, QnIR `[PENDING]`.
-- **Date:** 2026-12-13
+- **Date:** 2026-12-14
 - **Authority:** `docs/simemp.md` §1 (Dependencies Determinism `H(S_t | D(S_t)) = 0`), §4.3 (DCC = Dependencies, Constraints, Capabilities; structural indirection; telemetry schema), §4.4 (Layer-0 Hardware Telemetry Envelope, two-axis consequentiality), §7 (BOC two-stage); `docs/boc.md` §1.1 (provisional status / Qn artefact precedence), §2 (invocation domain), §7 (Tier-2 metrics, `ImplicitDeps = 0` at sealed gateway); `docs/qnlang.md` §2.1, §4 (`Q(dcc)`, `contract_tag`), §6.2 Gates 1–14, §7.1–§7.3; `docs/qnPrimitive.md` §1.15/§5.9 (`κ_dcc`, `κ_t`, Axiom 13/14).
 
 This page is a **new versioned artifact** under Axiom 13 (versioning creates a new immutable artifact; no in-place mutation of predecessors) and Axiom 14 (unverified candidates are explicitly tagged and cannot cross a SIMEMP gateway or achieve sealed execution without deterministic validation). It is **not** a change to any frozen source, corpus, glossary, or canonical spec. It defines the *shape* of a conformance contract; concrete parser/gate/validator enforcement is scoped to T93/T94 and later tasks.
@@ -35,6 +35,10 @@ Under Axiom 13 this is a new versioned artifact; the v0.1.0-draft.4 text and its
 ## Revision Record (v0.1.0-draft.6)
 
 Under Axiom 13 this is a new versioned artifact; the v0.1.0-draft.5 text and its records are preserved verbatim except the specification-version fields and the corrections this record explicitly owns. This amendment resolves the verified open findings of `AiReviews/AiReviewQnIRv0.8_DeepReview.md` (Part II.12): §2's `telemetry_schema` gains the `τ_U` work-bound table and the `(ε_U, ε_t)` gateway slacks, matching `docs/simemp.md` v1.4.4 §4.3/§4.4; §3's `domains` column is reconciled with candidate code (no profile-carried domain restriction; program domains enter via §5 contract items, `Qchem` isolation preserved); §3.1's fail-closed example is corrected from `baseline ⊓ pure` to the asymmetric attenuation `d ◁ pure-1`; §5 records the landed T127/T177 `f_max` enforcement in QnIR against the still-open qnlangc Gate-14 `argc`-only gap, and scopes the `calibrated = true` admissibility condition strictly to `Q(reuse)` (`Q(bypass)` decoupled per `simemp.md` v1.4.4); §6 records T180–T182 (`src/qnir` `96/96`, `qnir_ref.py` `84/84`, `src/qnlangc` `201/201`) and refreshes the stale baseline counts. `Q(rsi)` OptCap and runtime calibration remain unpromoted and unexercised; no new glossary slug or term include is introduced.
+
+## Revision Record (v0.1.0-draft.7)
+
+Under Axiom 13 this is a new versioned artifact; the v0.1.0-draft.6 text and its records are preserved verbatim except the specification-version fields this record explicitly owns. This amendment closes the draft.6 residual `f_max` compiler gap (§5 amendment below): the emitted-envelope path now enforces QnIR's exact `max(peak, max_b arity(b)) <= f_max` metric per callee in `lower_with_target` (T192), while Gate 14 retains its pre-lowering `argc` conjunct and gates-only `--check` remains `argc`-only. No profile value, ceiling, charge, or fixture number changes; no new glossary slug or `term.html` include is introduced.
 
 ## 1. Epistemic status, isolation, and frozen-core preservation
 
@@ -145,6 +149,8 @@ The fieldwise rules below describe `⊓`; under `◁` the `may_emit` rule is rep
 **Gate-14 ceiling separation (`T112`).** `s_max` bounds declared structural loop states (Cartesian `∏(trip+1)` under `qir-enc-4`, SCC-additive sum under `--target qir-enc-5`), never work in `U`; `work_budget` is the optional declared work ceiling in `U`, and `lower.rs` owns `B_hat <= declared budget`. **`f_max`** currently bounds the declared callee `argc`, in parity with the implemented QnIR call extension (`docs/qnir_calls.md` `draft.36.2`), plus the hardcoded runtime backstops (`depth >= 8`, `argc > 64`); full frame-live-value enforcement remains an open hardening item.
 
 **Amendment (draft.6 — `f_max` status and `Q(bypass)` decoupling).** The baseline `f_max` sentence above is superseded for the current context: QnIR now enforces exact simultaneous-liveness `F_max` (T127) extended to every block's arity (`max(peak, max_b arity(b))`, T177) at the static gateway and runtime backstops in both artifacts. Honestly recorded residual gap: **qnlangc Gate 14 still checks callee `argc` only** — a callee whose peak simultaneous liveness (or non-entry block arity) exceeds `f_max` can pass Gate 14 and emit an envelope QnIR then rejects; compiler-side peak-liveness parity remains open. Separately, `Q(bypass)` admissibility no longer requires `calibrated = true` (decoupled per `simemp.md` v1.4.4 §4.4: governed solely by its `O(1)` algebraic identity preconditions); item 2 below is scoped accordingly.
+
+**Amendment (draft.7 — exact `f_max` peak-liveness parity landed; `T192`).** The residual gap recorded above is closed for the emission path: `lower_with_target` computes the exact QnIR gateway metric `max(peak, max_b arity(b))` per callee over the emitted blocks (backward liveness mirroring QnIR T127, arity term T177) and rejects with `E_SMAX_OR_BUDGET` — no envelope — when it exceeds the resolved profile's `f_max`. Gate 14's pre-lowering `argc` conjunct is retained; the gates-only `--check` mode remains `argc`-only (documented residual). No profile value, charge, or fixture number changes.
 
 **`Q(rsi)` admissibility (Step-6.3 OptCap boundary).** A candidate implementation `c` is admissible **only if all** of:
 

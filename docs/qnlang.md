@@ -2,7 +2,7 @@
 layout: default
 title: QnLang — Rung-0 Candidate Specification (High-Level Authoring Language)
 description: QnLang v0.1 Rung-0 — CAE-AST semantic model, operator hygiene, formal EBNF, six-domain type system, zero-concession compiler, and R11' lowering overview
-version: 0.1.0-draft.14
+version: 0.1.0-draft.15
 updated: 2026-12-13
 author: Christophe Duy Quang Nguyen
 license: Scaling Source License (SSL) 1.0
@@ -70,8 +70,8 @@ terms_used:
 | Field | Specification |
 |---|---|
 | **Document Title** | QnLang — Rung-0 Candidate Specification (High-Level Authoring Language) |
-| **Version** | 0.1.0-draft.14 |
-| **Last Updated** | 2026-12-13 |
+| **Version** | 0.1.0-draft.15 |
+| **Last Updated** | 2026-12-14 |
 | **Author** | Christophe Duy Quang Nguyen |
 | **License** | [Scaling Source License (SSL 1.0)](https://github.com/cdqn5249/cdqn/blob/main/LICENSE.md) |
 | **Status** | Candidate Specification — QnLang Rung-0 (Not Promoted; QnLang remains [PENDING]) |
@@ -317,6 +317,8 @@ No production introduces an implicit value, a pointer, a floating literal, an un
 
 **Revision record (v0.1.0-draft.14, Axiom 13 — intra-frame block-argument container signatures; `T191`).** This additive record preserves every prior record, table, and §6.4 program verbatim and documents verified candidate code in one place. §7.1 gains the intra-frame container block-argument note: loop-carried binds, fold accumulators, and loop/match/load results of container type now declare `rtag = 2` signature words via `sig_words_for_ty` (per `docs/qnir_calls.md` §8.2.1 as amended at draft.36.8 and the T188 copy-on-write edge transfer), where pre-T191 lowering declared them with scalar `(rtag, bound)` sigs — silently bound as opaque `0` pre-T188 and typed-rejected post-T188. Unbound container-typed carried binds (dead on first entry) are excluded from loop header arguments; scalar/tuple emission is bit-identical and all pins are unchanged. No new glossary slug or `term.html` include is introduced; QnLang remains `[PENDING]`.
 
+**Revision record (v0.1.0-draft.15, Axiom 13 — exact `f_max` peak-liveness parity; `T192`).** This additive record preserves every prior record, table, and §6.4 program verbatim and documents verified candidate code in one place. §6.2 records that `lower_with_target` now enforces the exact per-callee `max(peak, max_b arity(b)) <= f_max` metric over the emitted blocks (QnIR T127+T177 parity), rejecting with `E_SMAX_OR_BUDGET` and no envelope on exceedance; Gate 14's pre-lowering `argc` conjunct is retained and gates-only `--check` remains `argc`-only. No opcode, charge, bound, fixture number, or pin changes; no new glossary slug or `term.html` include is introduced; QnLang remains `[PENDING]`.
+
 ---
 
 ## 5. Type System, Built-in Signatures & Six Orthogonal Domains
@@ -431,7 +433,7 @@ Plus the standing invariant `E_NAMESPACE_COLLISION`: SSA names are never rebound
 
 **`OP_CALL` linear container refinements (v0.1.0-draft.10; `T150`, implementing `docs/qnir_calls.md` §8.2.1).** `E_UNSUPPORTED_CALL_CONTAINER` is lifted for scalar-element linear containers: `Q(array)<T, cap(N)>` and `Q(table)<K, V, cap(N)>` parameters and return types with `N >= 1` whose element/key/value types resolve to statically known scalars are admitted, emit `rtag = 2` boundary signatures matching §8.2.1, and cross frames by affine move. Caller-side, each container argument is a consuming move in its declaring scope: passing the same container twice in one call is `E_AFFINE_DOUBLE_CONSUME`, any post-call borrow or consuming use of the moved sid is `E_AFFINE_USE_AFTER_CONSUME`, and moved-out arguments need no caller `Q(drop)`. Callee-side, container parameters are owned linear containers in the callee scope: they must be consumed (`Q(drop)`/`Q(arr_set)`/`Q(store)`) or transferred out by the tail return, else `E_AFFINE_MISSING_DROP`; container-typed call results bind as fresh linear containers in the caller and likewise require consumption. Nested containers (container-of-container elements) and non-scalar element shapes remain fail-closed with `E_UNSUPPORTED_CALL_CONTAINER`, as do missing-capacity signatures.
 
-**In-DP folding, maximal-prefix pricing, Gate-14 uniformity, and path-sensitive affine (v0.1.0-draft.13; `T181`/`T182`).** `lower::dp_charge` prices each `OP_CALL` site inside the DP at `base + folded[cid]` per traversal (callee interiors computed bottom-up, descending cid; the flat `direct[]`/`cur_direct` summation is removed) and prices pruned back-edge prefixes maximally (ending before the latch charge), so `lower B_hat == QnIR B_hat` exactly on loop-call, mutually-exclusive-arm, and nested loop-in-callee shapes (`T181` falsifiable parity tests; emitted bytes unchanged). Gate 14 under `trip_ceiling > 1` prices **every** emitted back-edge — loops and literal/dynamic folds alike — at the uniform `(trip_ceiling + 1)` factor (SCC-additive sum and Cartesian product alike), matching QnIR's pre-DP `S_max` gate; the separate `trip(K) <= trip_ceiling` and literal-`fold_iters <= trip_ceiling` range checks are unchanged, and `trip_ceiling = 1` unrolled behavior is unchanged. Affine consumption is path-sensitive per §2.3 (branch snapshots reconciled at joins; sequential `Q(2:split)` arms; loop-capture ban with fold-binder, loop-local, and carried-version exemptions; bare-expression `E_AFFINE_MISSING_DROP`). Honest residual gap: Gate 14's `f_max` check still covers callee `argc` only (compiler-side peak-liveness parity with QnIR T127/T177 remains open; see `docs/dcc_profile.md` §5 draft.6).
+**In-DP folding, maximal-prefix pricing, Gate-14 uniformity, and path-sensitive affine (v0.1.0-draft.13; `T181`/`T182`).** `lower::dp_charge` prices each `OP_CALL` site inside the DP at `base + folded[cid]` per traversal (callee interiors computed bottom-up, descending cid; the flat `direct[]`/`cur_direct` summation is removed) and prices pruned back-edge prefixes maximally (ending before the latch charge), so `lower B_hat == QnIR B_hat` exactly on loop-call, mutually-exclusive-arm, and nested loop-in-callee shapes (`T181` falsifiable parity tests; emitted bytes unchanged). Gate 14 under `trip_ceiling > 1` prices **every** emitted back-edge — loops and literal/dynamic folds alike — at the uniform `(trip_ceiling + 1)` factor (SCC-additive sum and Cartesian product alike), matching QnIR's pre-DP `S_max` gate; the separate `trip(K) <= trip_ceiling` and literal-`fold_iters <= trip_ceiling` range checks are unchanged, and `trip_ceiling = 1` unrolled behavior is unchanged. Affine consumption is path-sensitive per §2.3 (branch snapshots reconciled at joins; sequential `Q(2:split)` arms; loop-capture ban with fold-binder, loop-local, and carried-version exemptions; bare-expression `E_AFFINE_MISSING_DROP`). Honest residual gap: Gate 14's `f_max` check still covers callee `argc` only (compiler-side peak-liveness parity with QnIR T127/T177 remains open; see `docs/dcc_profile.md` §5 draft.6). Superseded in part at draft.15 (`T192`): `lower_with_target` now enforces the exact per-callee metric `max(peak, max_b arity(b)) <= f_max` over the emitted blocks on the emission path; Gate 14's pre-lowering `argc` conjunct is retained and gates-only `--check` remains `argc`-only (see `docs/dcc_profile.md` §5 draft.7).
 
 ### 6.3 Dual-channel diagnostics
 
