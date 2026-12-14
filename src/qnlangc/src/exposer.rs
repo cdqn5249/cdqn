@@ -395,6 +395,16 @@ fn collect_nodes(p: &Program, root: NodeId) -> Vec<NodeId> {
                 go(p, *t, seen, out);
                 go(p, *f, seen, out);
             }
+            NodeKind::If { cond, t, f } => {
+                go(p, *cond, seen, out);
+                go(p, *t, seen, out);
+                go(p, *f, seen, out);
+            }
+            NodeKind::Break { value } => {
+                if let Some(v) = value {
+                    go(p, *v, seen, out);
+                }
+            }
             NodeKind::Match { scrut, arms } => {
                 go(p, *scrut, seen, out);
                 for (_, a) in arms {
@@ -469,6 +479,12 @@ fn render_structure(p: &Program, body: NodeId, s: &mut String) {
             }
             NodeKind::Loop { trip, .. } => {
                 let _ = writeln!(s, "    loop trip={}", trip);
+            }
+            NodeKind::If { cond, .. } => {
+                let _ = writeln!(s, "    if cond={}", render(p, *cond));
+            }
+            NodeKind::Break { value } => {
+                let _ = writeln!(s, "    break value={}", value.map(|v| render(p, v)).unwrap_or_else(|| "none".to_string()));
             }
             NodeKind::Call { name, args } => {
                 if name == "call" {

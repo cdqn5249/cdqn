@@ -495,6 +495,15 @@ struct BlockOut {
     halted: bool,
 }
 
+/// T198: emission context of one enclosing BR-lowered `Q(loop)` body:
+/// the loop join target every `Q(break)` in the body jumps to, whether
+/// the loop yields a tail value, and its carried binds (name, decl ty).
+struct LoopCtx {
+    join_t: u64,
+    has_tail: bool,
+    carried: Vec<(String, Option<String>)>,
+}
+
 struct Emitter<'a> {
     p: &'a Program,
     norm: &'a Normalized,
@@ -536,6 +545,15 @@ struct Emitter<'a> {
     pending_targets: Vec<(usize, usize, u64)>,
     logical_targets: HashMap<u64, u64>,
     next_logical: u64,
+    /// T198: enclosing BR-loop emission contexts (innermost last).
+    loop_ctx: Vec<LoopCtx>,
+    /// T198: >0 inside Q(fold) bodies (break rejected there).
+    fold_depth: u32,
+    /// T198: >0 inside Q(2:split) arms (break rejected there).
+    split_depth: u32,
+    /// T198: current block already terminated by a break JMP; cleared
+    /// by begin_block. Suppresses dead emission after the break.
+    terminated: bool,
 }
 
 impl<'a> Emitter<'a> {
@@ -583,6 +601,7 @@ impl<'a> Emitter<'a> {
             ..Default::default()
         });
         self.cur = pos;
+        self.terminated = false;
         pos as u64
     }
 
@@ -1218,6 +1237,9 @@ fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &
         match parts {
             Some((stmts, tail)) => {
                 for s in &stmts {
+                    if self.terminated {
+                        break;
+                    }
                     if let NodeKind::Bind { target, ty, value } = &self.p.node(*s).kind {
                         if let Some(r) = self.value(*value, ty.as_deref()) {
                             self.bind_ref(target.clone(), ty.as_deref(), r);
@@ -1225,6 +1247,9 @@ fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &
                     } else {
                         let _ = self.value(*s, None);
                     }
+                }
+                if self.terminated {
+                    return None;
                 }
                 match tail {
                     Some(t) => self.value(t, declared_ty),
@@ -1251,6 +1276,58 @@ fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &
         let is_halt_call = |id: NodeId| {
             matches!(&self.p.node(id).kind, NodeKind::Call { name, .. } if name == "halt_with")
         };
+        // T198: an arm containing Q(break) (targeting an enclosing loop,
+        // not a nested loop/fold) needs no join value from this branch.
+        let arm_has_break = |root: NodeId| -> bool {
+            let mut stack = vec![root];
+            let mut seen = std::collections::HashSet::new();
+            while let Some(id) = stack.pop() {
+                if !seen.insert(id) {
+                    continue;
+                }
+                match &self.p.node(id).kind {
+                    NodeKind::Break { .. } => return true,
+                    NodeKind::Loop { .. } | NodeKind::Fold { .. } => {}
+                    NodeKind::Block { stmts, tail } => {
+                        stack.extend(stmts.iter().copied());
+                        if let Some(t) = tail {
+                            stack.push(*t);
+                        }
+                    }
+                    NodeKind::Match { scrut, arms } => {
+                        stack.push(*scrut);
+                        stack.extend(arms.iter().map(|(_, a)| *a));
+                    }
+                    NodeKind::If { cond, t, f } => {
+                        stack.push(*cond);
+                        stack.push(*t);
+                        stack.push(*f);
+                    }
+                    NodeKind::Split { scrut, t, f } => {
+                        stack.push(*scrut);
+                        stack.push(*t);
+                        stack.push(*f);
+                    }
+                    NodeKind::Load { tbl, key, or_else, .. } => {
+                        stack.push(*tbl);
+                        stack.push(*key);
+                        if let Some(o) = or_else {
+                            stack.push(*o);
+                        }
+                    }
+                    NodeKind::Call { args, .. } => stack.extend(args.iter().copied()),
+                    NodeKind::Tuple(xs) => stack.extend(xs.iter().copied()),
+                    NodeKind::Binary { lhs, rhs, .. } => {
+                        stack.push(*lhs);
+                        stack.push(*rhs);
+                    }
+                    NodeKind::Bind { value, .. } => stack.push(*value),
+                    NodeKind::Postfix { base, .. } => stack.push(*base),
+                    _ => {}
+                }
+            }
+            false
+        };
         let mut join_value = false;
         let mut tail_less = false;
         for e in exprs {
@@ -1264,6 +1341,7 @@ fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &
                 }
                 _ => (true, is_halt_call(*e)),
             };
+            let halts = halts || arm_has_break(*e);
             if has_tail && !halts {
                 join_value = true;
             }
@@ -1290,7 +1368,7 @@ fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &
             self.place_target(*tgt, nb);
             let ndiag = self.diags.len();
             let v = self.block_value(*expr, declared_ty);
-            if self.cur_block_halted() {
+            if self.cur_block_halted() || self.terminated {
                 continue;
             }
             if v.is_none() && self.diags.len() > ndiag {
@@ -2028,6 +2106,7 @@ fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &
                     self.refs.insert(binders[0].clone(), acc_sid);
                     self.refs.insert(binders[1].clone(), i_sid);
                 }
+                self.fold_depth += 1;
                 let mut next_acc: Option<u64> = None;
                 let mut bad_stmt: Option<(Span, String)> = None;
                 match &self.p.node(*body).kind {
@@ -2073,6 +2152,7 @@ fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &
                     }
                     _ => {}
                 }
+                self.fold_depth -= 1;
                 self.refs = saved_refs;
                 self.types = saved_types;
                 if let Some((sp2, nm)) = bad_stmt {
@@ -2143,6 +2223,7 @@ fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &
                 // unavailable (e.g. a tuple/variant element such as §6.4's
                 // `Pair`), preserving the existing worked-example lowering.
                 let elem_hi = self.array_elem_hi(*seq).unwrap_or(hi);
+                self.fold_depth += 1;
                 for k in lo..hi {
                     let mut iops = int_pos(k);
                     iops.extend_from_slice(&bnd(hi));
@@ -2215,10 +2296,12 @@ fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &
                             &nm,
                             "move side effects out of the fold body",
                         ));
+                        self.fold_depth -= 1;
                         return None;
                     }
                     acc = next_acc.unwrap_or(val);
                 }
+                self.fold_depth -= 1;
                 Some(acc)
             }
             NodeKind::Load { tbl, key, target, or_else, .. } => {
@@ -2286,23 +2369,32 @@ fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &
                     Some(b) => match &self.p.node(*b).kind {
                         NodeKind::Block { stmts, tail } => {
                             for s in stmts {
+                                if self.terminated {
+                                    break;
+                                }
                                 if let NodeKind::Bind { target: t2, ty, value } = &self.p.node(*s).kind {
                                     if let Some(r) = self.value(*value, ty.as_deref()) {
                                         self.bind_ref(t2.clone(), ty.as_deref(), r);
                                     }
                                 } else { let _ = self.value(*s, None); }
                             }
-                            match tail { Some(t2) => self.value(*t2, declared_ty), None => Some(hit) }
+                            if self.terminated {
+                                Some(hit)
+                            } else {
+                                match tail { Some(t2) => self.value(*t2, declared_ty), None => Some(hit) }
+                            }
                         }
                         _ => Some(hit),
                     },
                     None => Some(hit),
                 };
                 if let Some(v) = fallback {
-                    let fat = self.words.len();
-                    self.push(insn(OP_JMP, &[0, 1, v]));
-                    self.note_target_word(join_t, fat + 1);
-                    self.blocks[self.cur].edges.push(join_t);
+                    if !self.terminated {
+                        let fat = self.words.len();
+                        self.push(insn(OP_JMP, &[0, 1, v]));
+                        self.note_target_word(join_t, fat + 1);
+                        self.blocks[self.cur].edges.push(join_t);
+                    }
                 }
 
                 // One join block, with the loaded/fallback value as its single
@@ -2313,6 +2405,71 @@ fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &
             }
             NodeKind::Emit(_) => {
                 self.push(insn(OP_EMIT, &[1u64, 0u64]));
+                None
+            }
+            NodeKind::Break { value } => {
+                // T198: early exit to the enclosing BR-loop join. The
+                // JMP carries (break value?, carried binds…) exactly as
+                // the latch BR's exit edge; push() records T192 uses.
+                if self.fold_depth > 0 || self.split_depth > 0 || self.loop_ctx.is_empty() {
+                    self.diags.push(diag("E_LOWERING_AMBIGUOUS", sp, "construct has no declared lowering",
+                        "Q(break) inside a trip_ceiling>1 Q(loop) body (not in fold/split)",
+                        "Q(break) with no enclosing BR-lowered Q(loop)",
+                        "move Q(break) into a bounded Q(loop) body under dcc_loop_1 or remove it"));
+                    return None;
+                }
+                let (join_t, has_tail, carried) = {
+                    let ctx = self.loop_ctx.last().unwrap();
+                    (ctx.join_t, ctx.has_tail, ctx.carried.clone())
+                };
+                let mut failed = false;
+                let bv: Option<u64> = match (has_tail, value) {
+                    (true, Some(v)) => self.value(*v, declared_ty),
+                    (true, None) => {
+                        self.diags.push(diag("E_LOWERING_AMBIGUOUS", sp, "construct has no declared lowering",
+                            "Q(break)(expr) in a value-yielding Q(loop)",
+                            "bare Q(break) in a loop with a tail",
+                            "supply the loop result: Q(break)(expr)"));
+                        failed = true;
+                        None
+                    }
+                    (false, Some(_)) => {
+                        self.diags.push(diag("E_LOWERING_AMBIGUOUS", sp, "construct has no declared lowering",
+                            "bare Q(break) in a tail-less Q(loop)",
+                            "Q(break)(expr) in a loop without a tail",
+                            "drop the break value or give the loop a tail"));
+                        failed = true;
+                        None
+                    }
+                    (false, None) => None,
+                };
+                if failed || (has_tail && bv.is_none()) {
+                    return None;
+                }
+                let mut ops: Vec<u64> = vec![0u64];
+                let mut args: Vec<u64> = Vec::new();
+                if has_tail {
+                    args.push(bv.unwrap());
+                }
+                for (n, _ty) in &carried {
+                    match self.refs.get(n) {
+                        Some(&r) => args.push(r),
+                        None => {
+                            self.diags.push(diag("E_LOWERING_AMBIGUOUS", sp, "construct has no declared lowering",
+                                "every carried bind bound before Q(break)",
+                                &format!("carried bind {n} has no current version at Q(break)"),
+                                "bind the carried value before Q(break) or remove the break"));
+                            return None;
+                        }
+                    }
+                }
+                ops.push(args.len() as u64);
+                ops.extend(args);
+                let at = self.words.len();
+                self.push(insn(OP_JMP, &ops));
+                self.note_target_word(join_t, at + 1);
+                self.blocks[self.cur].edges.push(join_t);
+                self.terminated = true;
                 None
             }
             NodeKind::Loop { trip, body } if self.trip_ceiling > 1 && *trip >= 1 => {
@@ -2379,6 +2536,11 @@ fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &
                                 stack.push(*cond);
                                 stack.push(*t);
                                 stack.push(*f);
+                            }
+                            NodeKind::Break { value } => {
+                                if let Some(v) = value {
+                                    stack.push(*v);
+                                }
                             }
                             NodeKind::Fold { seq, over, init, .. } => {
                                 stack.push(*seq);
@@ -2481,7 +2643,9 @@ fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &
                 br_ops.extend(header_init.iter().copied());
                 br_ops.push(0);
                 br_ops.push(join_arity as u64);
-                br_ops.push(c0);
+                if has_tail {
+                    br_ops.push(c0);
+                }
                 br_ops.extend(carried_init.iter().copied());
                 self.push(insn(OP_BR, &br_ops));
                 self.note_target_word(loop_t, jat + 3);
@@ -2500,8 +2664,13 @@ fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &
                         self.types.insert(n.clone(), QType::parse(t));
                     }
                 }
+                // T198: Q(break) in the body targets this loop's join.
+                self.loop_ctx.push(LoopCtx { join_t, has_tail, carried: carried.clone() });
                 let mut tail_ref: Option<u64> = None;
                 for s in &stmts_v {
+                    if self.terminated {
+                        break;
+                    }
                     if let NodeKind::Bind { target, ty, value } = &self.p.node(*s).kind {
                         if let Some(r) = self.value(*value, ty.as_deref()) {
                             self.bind_ref(target.clone(), ty.as_deref(), r);
@@ -2510,42 +2679,53 @@ fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &
                         let _ = self.value(*s, None);
                     }
                 }
-                if let Some(t) = tail_id {
-                    tail_ref = self.value(t, declared_ty);
+                if !self.terminated {
+                    if let Some(t) = tail_id {
+                        tail_ref = self.value(t, declared_ty);
+                    }
                 }
-                let carried_now: Vec<u64> = carried
-                    .iter()
-                    .map(|(n, _)| self.refs.get(n).copied().unwrap_or(c0))
-                    .collect();
-                let header_now: Vec<u64> = header_carried
-                    .iter()
-                    .map(|(n, _)| self.refs.get(n).copied().unwrap_or(c0))
-                    .collect();
-                let cnext = {
-                    let mut o = vec![counter_sid, one];
-                    o.extend_from_slice(&bnd(tripv));
-                    self.emit(OP_ADD, &o)
-                };
-                let cmp = {
-                    let mut o = vec![cnext, tref];
-                    o.extend_from_slice(&int_pos(0));
-                    o.extend_from_slice(&int_pos(1));
-                    self.emit(OP_CMP, &o)
-                };
-                let jat2 = self.words.len();
-                let mut br2 = vec![0u64, cmp, 0, (1 + header_carried.len()) as u64, cnext];
-                br2.extend(header_now.iter().copied());
-                br2.push(0);
-                br2.push(join_arity as u64);
-                br2.push(tail_ref.unwrap_or(cnext));
-                br2.extend(carried_now.iter().copied());
-                self.push(insn(OP_BR, &br2));
-                self.note_target_word(loop_t, jat2 + 3);
-                self.note_target_word(join_t, jat2 + 5 + (1 + header_carried.len()));
-                // T144: latch edges on the emitting block (`cur`), not the
-                // header variable (see the fold latch note above).
-                self.blocks[self.cur].edges.push(loop_t);
-                self.blocks[self.cur].edges.push(join_t);
+                // T198: an unconditional break in the body block already
+                // terminated it — no tail/latch follows (dead emission
+                // would desync lower vs QnIR block charges, which stop
+                // at the first terminator).
+                if !self.terminated {
+                    let carried_now: Vec<u64> = carried
+                        .iter()
+                        .map(|(n, _)| self.refs.get(n).copied().unwrap_or(c0))
+                        .collect();
+                    let header_now: Vec<u64> = header_carried
+                        .iter()
+                        .map(|(n, _)| self.refs.get(n).copied().unwrap_or(c0))
+                        .collect();
+                    let cnext = {
+                        let mut o = vec![counter_sid, one];
+                        o.extend_from_slice(&bnd(tripv));
+                        self.emit(OP_ADD, &o)
+                    };
+                    let cmp = {
+                        let mut o = vec![cnext, tref];
+                        o.extend_from_slice(&int_pos(0));
+                        o.extend_from_slice(&int_pos(1));
+                        self.emit(OP_CMP, &o)
+                    };
+                    let jat2 = self.words.len();
+                    let mut br2 = vec![0u64, cmp, 0, (1 + header_carried.len()) as u64, cnext];
+                    br2.extend(header_now.iter().copied());
+                    br2.push(0);
+                    br2.push(join_arity as u64);
+                    if has_tail {
+                        br2.push(tail_ref.unwrap_or(cnext));
+                    }
+                    br2.extend(carried_now.iter().copied());
+                    self.push(insn(OP_BR, &br2));
+                    self.note_target_word(loop_t, jat2 + 3);
+                    self.note_target_word(join_t, jat2 + 5 + (1 + header_carried.len()));
+                    // T144: latch edges on the emitting block (`cur`), not the
+                    // header variable (see the fold latch note above).
+                    self.blocks[self.cur].edges.push(loop_t);
+                    self.blocks[self.cur].edges.push(join_t);
+                }
+                self.loop_ctx.pop();
                 self.flush_block();
                 self.place_target(loop_t, loop_b);
                 let mut join_bnds: Vec<Vec<u64>> = Vec::new();
@@ -2672,8 +2852,12 @@ fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &
                         _ => this.value(*blk,declared_ty),
                     }
                 };
-                let vt = run_block(self, t)?;
-                let vf = run_block(self, f)?;
+                self.split_depth += 1;
+                let vt = run_block(self, t);
+                let vf = if vt.is_some() { run_block(self, f) } else { None };
+                self.split_depth -= 1;
+                let vt = vt?;
+                let vf = vf?;
                 let mt = { let mut o=vec![cmp_t,vt]; o.extend_from_slice(&bnd(hi)); self.emit(OP_MUL,&o) };
                 let mf = { let mut o=vec![cmp_f,vf]; o.extend_from_slice(&bnd(hi)); self.emit(OP_MUL,&o) };
                 let out = { let mut o=vec![mt,mf]; o.extend_from_slice(&bnd(hi)); self.emit(OP_ADD,&o) };
@@ -2924,6 +3108,7 @@ fn collect_calls(p: &Program, body: NodeId, names: &[String], out: &mut Vec<usiz
             NodeKind::Tuple(xs) => { for x in xs { stack.push(*x); } }
             NodeKind::Split { scrut, t, f } => { stack.push(*scrut); stack.push(*t); stack.push(*f); }
             NodeKind::If { cond, t, f } => { stack.push(*cond); stack.push(*t); stack.push(*f); }
+            NodeKind::Break { value } => { if let Some(v) = value { stack.push(*v); } }
             NodeKind::Match { scrut, arms } => { stack.push(*scrut); for (_, a) in arms { stack.push(*a); } }
             NodeKind::Fold { seq, over, init, body, .. } => { stack.push(*seq); stack.push(*over); stack.push(*init); stack.push(*body); }
             NodeKind::Loop { body, .. } => stack.push(*body),
@@ -2999,6 +3184,7 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
         in_callee: false, segments: Vec::new(), diags: Vec::new(),
         blocks: vec![BlockOut::default()], cur: 0, pending_targets: Vec::new(),
         logical_targets: HashMap::new(), next_logical: 0,
+        loop_ctx: Vec::new(), fold_depth: 0, split_depth: 0, terminated: false,
     };
     if cycle {
         em.diags.push(diag("E_LOWERING_AMBIGUOUS", Span::default(),

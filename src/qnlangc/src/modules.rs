@@ -280,6 +280,8 @@ fn shift_kind(k: &mut NodeKind, base: usize) {
         NodeKind::Tuple(xs) => { for x in xs { *x += base; } }
         NodeKind::Call { args, .. } => { for x in args { *x += base; } }
         NodeKind::Split { scrut, t, f } => { *scrut += base; *t += base; *f += base; }
+        NodeKind::If { cond, t, f } => { *cond += base; *t += base; *f += base; }
+        NodeKind::Break { value } => { if let Some(v) = value { *v += base; } }
         NodeKind::Match { scrut, arms } => { *scrut += base; for (_, a) in arms { *a += base; } }
         NodeKind::Fold { seq, over, init, body, .. } => { *seq += base; *over += base; *init += base; *body += base; }
         NodeKind::Loop { body, .. } => *body += base,

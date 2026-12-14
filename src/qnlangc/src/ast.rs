@@ -21,6 +21,9 @@ pub enum NodeKind {
     Match { scrut: NodeId, arms: Vec<(String, NodeId)> },
     Fold { seq: NodeId, over: NodeId, init: NodeId, binders: Vec<String>, body: NodeId },
     Loop { trip: u64, body: NodeId },
+    /// T198: `Q(break)` / `Q(break)(expr)` early exit from the enclosing
+    /// `Q(loop)` (BR-lowered loops only; gates+lower reject elsewhere).
+    Break { value: Option<NodeId> },
     Load { tbl: NodeId, key: NodeId, trip: u64, target: String, or_else: Option<NodeId> },
     Binary { op: String, lhs: NodeId, rhs: NodeId },
     Range { lo: NodeId, hi: NodeId, excl: bool },
@@ -132,6 +135,7 @@ impl Arena {
             NodeKind::Match { scrut, arms } => format!("Match({},{:?})", scrut, arms),
             NodeKind::Fold { seq, over, init, binders, body } => format!("Fold({},{},{},{:?},{})", seq, over, init, binders, body),
             NodeKind::Loop { trip, body } => format!("Loop({},{})", trip, body),
+            NodeKind::Break { value } => format!("Break({:?})", value),
             NodeKind::Load { tbl, key, trip, target, or_else } => format!("Load({},{},{},{},{:?})", tbl, key, trip, target, or_else),
             NodeKind::Binary { op, lhs, rhs } => format!("Binary({},{},{})", op, lhs, rhs),
             NodeKind::Range { lo, hi, excl } => format!("Range({},{},{})", lo, hi, excl),

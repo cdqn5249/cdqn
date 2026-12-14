@@ -365,14 +365,15 @@ fn match_scalar_rejections() {
 }
 
 #[test]
-fn if_under_quse_header_fails_closed() {
-    // modules.rs arena-shift cannot descend If yet (out of T195 scope):
-    // a Q(use) program containing Q(2:if) must fail closed at gates.
+fn if_under_quse_header_admitted() {
+    // T198: modules.rs arena-shift and exposer walks now descend If, so
+    // the T195 fail-closed Q(use)+If guard is lifted; end-to-end linked
+    // execution is covered in t198_break_and_module_if.
     let zeros = "0".repeat(64);
     let src = format!(
         "Q(dcc) d;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\nQ(use) lib : \"lib.qnl\" @ sha-256:{};\nQ(type) T : u64;\nQ(anchor) z : Q(0) : T;\nQ(metric) m : eta(1,1,1);\nQ(1) -> c : u64;\nQ(2:if)(c) {{ T -> {{ -> Q(1) }}; F -> {{ -> Q(2) }}; }} -> out : u64;\nemit receipt;\n",
         zeros
     );
     let codes = gate_codes(&src);
-    assert!(codes.iter().any(|c| c == "E_LOWERING_AMBIGUOUS"), "Q(use)+If must fail closed: {codes:?}");
+    assert!(codes.is_empty(), "Q(use)+If must be admitted at gates: {codes:?}");
 }

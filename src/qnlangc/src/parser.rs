@@ -11,7 +11,7 @@ const BUILTINS_UNARY: &[&str] = &["reuse", "drop", "halt_with", "cut", "2:chiral
 const BUILTINS_BINARY: &[&str] = &["metric_dot", "store", "2:cons", "3:cmp", "4:zoom_cmp",
     "band", "bor", "bxor", "bshl", "bshr", "hash", "arr_get", "arr_set",
     "div_euc", "mod_euc"];
-const STRUCTURED: &[&str] = &["2:split", "2:if", "match", "fold", "loop", "load"];
+const STRUCTURED: &[&str] = &["2:split", "2:if", "match", "fold", "loop", "load", "break"];
 const CTORS: &[&str] = &["arr_new", "tbl_new"];
 
 pub struct Parser {
@@ -955,6 +955,19 @@ impl Parser {
                 let body = self.parse_block()?;
                 self.depth -= 1;
                 NodeKind::Loop { trip, body }
+            }
+            "break" => {
+                // T198: `Q(break)` or `Q(break)(expr)` — the value, when
+                // present, replaces the enclosing loop's tail.
+                let value = if self.peek() == &Tok::LParen {
+                    self.bump();
+                    let v = self.parse_expr()?;
+                    self.expect(Tok::RParen, "\")\"")?;
+                    Some(v)
+                } else {
+                    None
+                };
+                NodeKind::Break { value }
             }
             "load" => {
                 self.expect(Tok::LParen, "\"(\"")?;

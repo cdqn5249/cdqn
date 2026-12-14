@@ -52,9 +52,15 @@ struct Facts {
     next_loop: u32,
     /// T182: spans of bare expression statements discarding a container.
     bare_drops: Vec<Span>,
-    /// T195: spans of `Q(2:if)` nodes in programs carrying a `Q(use)`
-    /// header (fail-closed until modules.rs arena-shift descends `If`).
-    if_use_spans: Vec<Span>,
+    /// T198: Q(break) sites rejected at walk (outside loop / in fold /
+    /// in split / trip-1 profile), merged into check_inner diags.
+    break_diags: Vec<(Span, String)>,
+    /// T198: loop ids (CtxFrame::Loop id) whose body contains a
+    /// Q(break) targeting them, and (id, body_scope) for every loop.
+    break_loop_ids: HashSet<u32>,
+    break_loop_scopes: Vec<(u32, usize)>,
+    /// T198: >0 while walking Q(2:split) arms (break rejected there).
+    split_depth: u32,
     /// T182: branch group id -> arm scopes by arm index (silent arms pad
     /// branch reconciliation with the untouched base state).
     branch_groups: HashMap<u32, Vec<usize>>,
@@ -412,6 +418,8 @@ fn walk(f: &mut Facts, p: &Program, id: NodeId) {
             // mint when the arm is walked immediately after.
             // T182: split arms are NOT affine branches — the guarded-sum
             // lowering evaluates both arms, so consumption is sequential.
+            // T198: Q(break) inside a Split arm is rejected (split_depth).
+            f.split_depth += 1;
             for arm in [*t, *fb] {
                 let sc = if matches!(p.node(arm).kind, NodeKind::Block { .. }) {
                     f.next_scope
@@ -421,22 +429,13 @@ fn walk(f: &mut Facts, p: &Program, id: NodeId) {
                 f.splits.push((arm, sc, sp));
                 walk(f, p, arm);
             }
+            f.split_depth -= 1;
         }
         NodeKind::If { cond, t, f: fb } => {
             // T195: `Q(2:if)` lowers to a lazy BR/JMP branch (unlike the
             // sequential guarded-sum Split): arms evaluate on isolated
             // snapshots and reconcile unanimously at the join, exactly
             // like Q(match) arms.
-            // T195 scope guard: modules.rs `shift_kind` cannot yet descend
-            // `If` when arena-merging a `Q(use)`-linked module, so an
-            // `If` anywhere in a program with a `Q(use)` header fails
-            // closed here rather than silently mislinking (proper fix is
-            // a follow-up touching modules.rs/exposer.rs).
-            if f.if_use_spans.is_empty()
-                && p.headers.iter().any(|h| matches!(h.kind, HeaderKind::Use { .. }))
-            {
-                f.if_use_spans.push(sp);
-            }
             walk(f, p, *cond);
             let gid = f.next_group;
             f.next_group += 1;
@@ -522,8 +521,43 @@ fn walk(f: &mut Facts, p: &Program, id: NodeId) {
             f.next_loop += 1;
             let (live_out, tail_node) = loop_tail_info(p, *body);
             f.ctx_stack.push(CtxFrame::Loop { id: lid, body_scope, binders: Vec::new(), live_out, tail_node });
+            f.break_loop_scopes.push((lid, body_scope));
             walk(f, p, *body);
             f.ctx_stack.pop();
+        }
+        NodeKind::Break { value } => {
+            // T198: Q(break) targets the innermost enclosing Q(loop)
+            // (a Fold frame is distinguished by its non-empty binders).
+            // Rejected: outside any loop, inside Q(fold), inside a
+            // Q(2:split) arm, or under a trip_ceiling<=1 profile (the
+            // BR-lowered loop path does not exist there). The break
+            // value itself walks under the same Loop ctx, so loop-
+            // capture rules apply to its consumption.
+            let inner = f.ctx_stack.iter().rev().find_map(|fr| match fr {
+                CtxFrame::Loop { id, binders, .. } => Some((*id, !binders.is_empty())),
+                CtxFrame::Arm { .. } => None,
+            });
+            match inner {
+                None => f.break_diags.push((sp, "Q(break) outside Q(loop)".to_string())),
+                Some((_, true)) => {
+                    f.break_diags.push((sp, "Q(break) inside Q(fold) body".to_string()))
+                }
+                Some((lid, false)) => {
+                    if f.split_depth > 0 {
+                        f.break_diags.push((sp, "Q(break) inside Q(2:split) arm".to_string()));
+                    } else if crate::dcc::profile_of(p).unwrap_or_default().trip_ceiling <= 1 {
+                        f.break_diags.push((
+                            sp,
+                            "Q(break) requires a trip_ceiling>1 profile (dcc_loop_1)".to_string(),
+                        ));
+                    } else {
+                        f.break_loop_ids.insert(lid);
+                    }
+                }
+            }
+            if let Some(v) = value {
+                walk(f, p, *v);
+            }
         }
         NodeKind::Load { tbl, key, target, or_else, .. } => {
             f.loads.push((or_else.is_some(), sp));
@@ -1019,6 +1053,11 @@ fn parent_map(p: &Program) -> HashMap<NodeId, NodeId> {
             }
             NodeKind::Fold { seq, over, init, body, .. } => kids.extend([*seq, *over, *init, *body]),
             NodeKind::Loop { body, .. } => kids.push(*body),
+            NodeKind::Break { value } => {
+                if let Some(v) = value {
+                    kids.push(*v);
+                }
+            }
             NodeKind::Load { tbl, key, or_else, .. } => {
                 kids.push(*tbl);
                 kids.push(*key);
@@ -1845,16 +1884,59 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
         ));
     }
 
-    // T195: Q(2:if) under a Q(use) header fails closed (see walk).
-    for sp in &f.if_use_spans {
+    // T198: Q(break) placement rejections recorded at walk.
+    for (sp, msg) in &f.break_diags {
         d.push(Diag::new(
             "E_LOWERING_AMBIGUOUS",
             *sp,
             "construct has no declared lowering",
-            "Q(2:if) without Q(use) module linking",
-            "Q(2:if) in a Q(use) program (arena-shift descent pending)",
-            "remove the Q(use) header or the Q(2:if); proper module descent is a follow-up",
+            "Q(break) inside a trip_ceiling>1 Q(loop) body (not in fold/split)",
+            msg,
+            "move Q(break) into a bounded Q(loop) body under dcc_loop_1 or remove it",
         ));
+    }
+    // T198 affine v1: a loop whose body contains Q(break) may not
+    // declare governed containers inside the body (first declaration):
+    // consumption after the break point is unreachable on the break
+    // path, so walk-order consumption cannot witness it. Carried
+    // rebinds of containers first declared outside the body stay
+    // admitted. (Proper LoopExit reconciliation is a follow-up.)
+    {
+        let inside = |scope: usize, body_scope: usize| {
+            let mut cur = Some(scope);
+            while let Some(s) = cur {
+                if s == body_scope {
+                    return true;
+                }
+                cur = f.scope_parents.get(s).copied().flatten();
+            }
+            false
+        };
+        for (lid, body_scope) in &f.break_loop_scopes {
+            if !f.break_loop_ids.contains(lid) {
+                continue;
+            }
+            for (name, cspan, _, cscope) in &f.containers {
+                if !inside(*cscope, *body_scope) {
+                    continue;
+                }
+                let declared_outside = f
+                    .containers
+                    .iter()
+                    .any(|(n2, _, _, s2)| n2 == name && !inside(*s2, *body_scope));
+                if !declared_outside {
+                    d.push(Diag::new(
+                        "E_LOWERING_AMBIGUOUS",
+                        *cspan,
+                        "container declared inside a Q(break) loop body",
+                        "containers declared outside the loop body",
+                        &format!("{} first declared in loop body", name),
+                        "move the container declaration outside the loop (carried rebinds stay admitted) or drop it before Q(break)",
+                    ));
+                    break;
+                }
+            }
+        }
     }
 
     // §3.1 operator hygiene beyond the parser: bare '/' and '==='.
@@ -1971,6 +2053,11 @@ fn count_fold_nodes(p: &Program) -> u128 {
                     + walk(p, *init, visited) + walk(p, *body, visited);
             }
             NodeKind::Loop { body, .. } => { n += walk(p, *body, visited); }
+            NodeKind::Break { value } => {
+                if let Some(c) = value {
+                    n += walk(p, *c, visited);
+                }
+            }
             NodeKind::Load { tbl, key, or_else, .. } => {
                 n += walk(p, *tbl, visited) + walk(p, *key, visited);
                 if let Some(c) = or_else { n += walk(p, *c, visited); }
@@ -2096,6 +2183,11 @@ fn loop_state_count(p: &Program, scc_additive: bool, count_folds: bool, trip_cei
             NodeKind::If { cond, t, f } => {
                 for c in [*cond, *t, *f] {
                     walk(p, c, visited, groups, group, scc_additive, count_folds, trip_ceiling);
+                }
+            }
+            NodeKind::Break { value } => {
+                if let Some(c) = value {
+                    walk(p, *c, visited, groups, group, scc_additive, count_folds, trip_ceiling);
                 }
             }
             NodeKind::Match { scrut, arms } => {
