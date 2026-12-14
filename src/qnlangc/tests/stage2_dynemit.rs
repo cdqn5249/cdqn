@@ -67,25 +67,11 @@ fn key_lines(out: &str) -> Vec<String> {
 fn trace_lines(out: &str) -> Vec<String> {
     out.lines()
         .filter(|l| l.starts_with("trace["))
-        .map(|l| {
-            let l = l.trim().to_string();
-            // T193: Rust renders TUPLE results via its ref_int fallback
-            // ("0"), Python renders "none" — a pre-existing cosmetic
-            // divergence (pre/post state hashes are identical).
-            // Normalize only the out= field on TUPLE lines; every other
-            // field still compares exactly.
-            if l.contains("op=TUPLE(3)") {
-                match l.find(" out=") {
-                    Some(i) => {
-                        let j = l[i + 5..].find(' ').map(|k| i + 5 + k).unwrap_or(l.len());
-                        format!("{}out=X{}", &l[..i + 5], &l[j..])
-                    }
-                    None => l,
-                }
-            } else {
-                l
-            }
-        })
+        // T203: exact parity, no normalization — T197/T199 made Rust
+        // and Python trace rendering identical (tuple/zoom results
+        // render `none` in both; sid-0 defining insns render their
+        // integer in both), so the T193 out=X rewrite is gone.
+        .map(|l| l.trim().to_string())
         .collect()
 }
 

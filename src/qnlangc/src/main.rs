@@ -7,7 +7,7 @@
 //!   * `Exposer`  — `qir-verbalizer-1` full-program read-back (Obj 15);
 //!   * `Compiler` — R11' lowering, committed only after certification.
 //!
-//! Usage: qnlangc --check <file> [--name-map] [--gate-list]
+//! Usage: qnlangc --check <file> [--target qir-enc-4|qir-enc-5] [--name-map] [--gate-list]
 //!        qnlangc --expose <file>
 //!        qnlangc --emit-qir <file> [-o <out.cbor>] [--certify-readback <sha256>] [--target qir-enc-4|qir-enc-5]
 
@@ -114,7 +114,15 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let diags = gates::check_with_target(&prog, &src, target);
+    let mut diags = gates::check_with_target(&prog, &src, target);
+    // T203: gate-clean programs also run the non-committing lowering
+    // analysis (exact F_max peak-liveness, declared budgets, lowering
+    // admissibility), mirroring --expose. Gate-dirty programs
+    // short-circuit without lowering, matching --emit-qir/--expose.
+    if diags.is_empty() {
+        let analysis = lower::analyze_with_target(&prog, &src, target);
+        diags.extend(analysis.diagnostics);
+    }
     let name_map = if args.iter().any(|a| a == "--name-map") {
         Some(&prog.name_map)
     } else {
@@ -161,7 +169,7 @@ fn emit(file: &str, diags: &[diag::Diag], ok: bool, with_map: bool, map: Option<
         println!("CHANNEL_B {}", d.channel_b(file));
     }
     if ok {
-        println!("PASS: {} — admissible under G1–G14 and E_NAMESPACE_COLLISION", file);
+        println!("PASS: {} — admissible under G1–G14, E_NAMESPACE_COLLISION, and lowering analysis", file);
     }
 }
 

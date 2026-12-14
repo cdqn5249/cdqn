@@ -3,15 +3,15 @@ layout: page
 title: DCC Profile Registry & Monotonic Attenuation (Candidate Specification)
 description: Candidate (not promoted) named DCC profile registry, profile composition by meet, Q(dcc) header mapping, contract_tag binding, and Q(rsi) OptCap boundary.
 nav_exclude: true
-version: v0.1.0-draft.8
-updated: 2026-12-14
+version: v0.1.0-draft.9
+updated: 2026-12-15
 ---
 
 # DCC Profile Registry & Monotonic Attenuation
 
-- **Version:** `v0.1.0-draft.8`
+- **Version:** `v0.1.0-draft.9`
 - **Status:** **Candidate Specification — Not Promoted**; QnLang `[PENDING]`, QnIR `[PENDING]`.
-- **Date:** 2026-12-14
+- **Date:** 2026-12-15
 - **Authority:** `docs/simemp.md` §1 (Dependencies Determinism `H(S_t | D(S_t)) = 0`), §4.3 (DCC = Dependencies, Constraints, Capabilities; structural indirection; telemetry schema), §4.4 (Layer-0 Hardware Telemetry Envelope, two-axis consequentiality), §7 (BOC two-stage); `docs/boc.md` §1.1 (provisional status / Qn artefact precedence), §2 (invocation domain), §7 (Tier-2 metrics, `ImplicitDeps = 0` at sealed gateway); `docs/qnlang.md` §2.1, §4 (`Q(dcc)`, `contract_tag`), §6.2 Gates 1–14, §7.1–§7.3; `docs/qnPrimitive.md` §1.15/§5.9 (`κ_dcc`, `κ_t`, Axiom 13/14).
 
 This page is a **new versioned artifact** under Axiom 13 (versioning creates a new immutable artifact; no in-place mutation of predecessors) and Axiom 14 (unverified candidates are explicitly tagged and cannot cross a SIMEMP gateway or achieve sealed execution without deterministic validation). It is **not** a change to any frozen source, corpus, glossary, or canonical spec. It defines the *shape* of a conformance contract; concrete parser/gate/validator enforcement is scoped to T93/T94 and later tasks.
@@ -43,6 +43,10 @@ Under Axiom 13 this is a new versioned artifact; the v0.1.0-draft.6 text and its
 ## Revision Record (v0.1.0-draft.8)
 
 Under Axiom 13 this is a new versioned artifact; the v0.1.0-draft.7 text and its records are preserved verbatim except the specification-version fields this record explicitly owns. This amendment is the `dcc_profile.md` leg of the coordinated **Two-Layer Duration Contract** package (`docs/simemp.md` v1.5.0 §4.3/§4.4; `docs/boc.md` v0.4.6 version sync; `docs/qphy.md` v1.1.4). §2's `telemetry_schema` gains the stored compute-side and clock-side fields `τ_compute` (cycles per `U` on the critical path), `f_clk_ref` (minimum sustained reference clock in hertz), and `L_exec` (execution-lane floor, constrained to `1` in Alpha), and records that `U_crit` and `T_phys` are *derived* from the declared critical-path record and never stored. §4 gains the fieldwise composition rules for the whole telemetry schema, which draft.7 left undeclared even though §5 evaluates `Admit(Q(reuse))` over `P_eff`. §1/§2/§5 extend the uncalibrated bar from `reuse` lookup advantage to `T_phys` duration claims, leaving the platform-invariant `U_crit` available. §6 records that no `T_phys` receipt vector exists. No profile value, ceiling, charge, fixture, digest, or registry row changes; no new glossary slug or `term.html` include is introduced.
+
+## Revision Record (v0.1.0-draft.9)
+
+Under Axiom 13 this is a new versioned artifact; the v0.1.0-draft.8 text and its records are preserved verbatim except the specification-version fields this record explicitly owns. This amendment closes the draft.7 residual recorded in §5: gates-only `--check` no longer remains `argc`-only — `qnlangc --check` now runs the same non-committing lowering analysis as `--expose` on gate-clean programs, so the exact `max(peak, max_b arity(b)) <= f_max` metric (T192) and declared-budget checks reject `--check` identically to the emission path, while gate-dirty programs short-circuit unchanged (T203). No profile value, ceiling, charge, or fixture number changes; no new glossary slug or `term.html` include is introduced.
 
 ## 1. Epistemic status, isolation, and frozen-core preservation
 
@@ -159,6 +163,8 @@ The fieldwise rules below describe `⊓`; under `◁` the `may_emit` rule is rep
 **Amendment (draft.6 — `f_max` status and `Q(bypass)` decoupling).** The baseline `f_max` sentence above is superseded for the current context: QnIR now enforces exact simultaneous-liveness `F_max` (T127) extended to every block's arity (`max(peak, max_b arity(b))`, T177) at the static gateway and runtime backstops in both artifacts. Honestly recorded residual gap: **qnlangc Gate 14 still checks callee `argc` only** — a callee whose peak simultaneous liveness (or non-entry block arity) exceeds `f_max` can pass Gate 14 and emit an envelope QnIR then rejects; compiler-side peak-liveness parity remains open. Separately, `Q(bypass)` admissibility no longer requires `calibrated = true` (decoupled per `simemp.md` v1.4.4 §4.4: governed solely by its `O(1)` algebraic identity preconditions); item 2 below is scoped accordingly.
 
 **Amendment (draft.7 — exact `f_max` peak-liveness parity landed; `T192`).** The residual gap recorded above is closed for the emission path: `lower_with_target` computes the exact QnIR gateway metric `max(peak, max_b arity(b))` per callee over the emitted blocks (backward liveness mirroring QnIR T127, arity term T177) and rejects with `E_SMAX_OR_BUDGET` — no envelope — when it exceeds the resolved profile's `f_max`. Gate 14's pre-lowering `argc` conjunct is retained; the gates-only `--check` mode remains `argc`-only (documented residual). No profile value, charge, or fixture number changes.
+
+**Amendment (draft.9 — `--check` lowering parity landed; `T203`).** The residual recorded above is closed for the CLI check path: `qnlangc --check` runs `analyze_with_target` on gate-clean programs and merges its diagnostics, so exact `F_max` peak-liveness and declared-budget exceedances reject `--check` with `E_SMAX_OR_BUDGET` identically to emission; Gate 14's pre-lowering `argc` conjunct is retained and gate-dirty programs short-circuit without lowering. No profile value, charge, or fixture number changes.
 
 **`Q(rsi)` admissibility (Step-6.3 OptCap boundary).** A candidate implementation `c` is admissible **only if all** of:
 
