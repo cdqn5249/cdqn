@@ -1803,7 +1803,12 @@ impl<'a> Machine<'a> {
                 } else if let Ok(c) = self.container_at(self.last_sid) {
                     format!("container(subtype={},len={},cap={})", c.subtype, c.len(), c.cap_bnd)
                 } else {
-                    format!("{}", self.ref_int(self.last_sid).unwrap_or(0))
+                    // T197 (A4): non-int / undefined results render "none",
+                    // matching Python `_out_summary`; never coerce to 0.
+                    match self.ref_int(self.last_sid) {
+                        Ok(v) => format!("{}", v),
+                        Err(_) => "none".to_string(),
+                    }
                 }
             } else {
                 "none".to_string()
