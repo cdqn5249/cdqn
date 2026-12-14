@@ -1995,7 +1995,10 @@ impl<'a> Machine<'a> {
             if c.elem_bnd > bounds[0] {
                 return Err(etc_err());
             }
-        } else if c.elem_bnd > bounds[1] || c.pairs().iter().any(|(k, _)| *k > bounds[0]) {
+        // T202: pairs are strictly ascending by construction at every
+        // mutator (set_index append, set_key/batch binary insertion), so
+        // the maximum key is the tail element — O(1), no extra metadata.
+        } else if c.elem_bnd > bounds[1] || c.pairs().last().map(|p| p.0 > bounds[0]).unwrap_or(false) {
             return Err(etc_err());
         }
         Ok(())

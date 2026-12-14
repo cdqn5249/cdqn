@@ -2074,7 +2074,10 @@ class Machine:
         if subtype == ARRAY_RRB16:
             if c.elem_bnd > bounds[0]:
                 raise Rejection("EXPRESSION_TOO_COMPLEX")
-        elif c.elem_bnd > bounds[1] or any(k > bounds[0] for k, _ in c.pairs):
+        # T202: pairs are strictly ascending by construction at every
+        # mutator (set_index append, set_key/batch bisect insertion), so
+        # the maximum key is the tail element — O(1), no extra metadata.
+        elif c.elem_bnd > bounds[1] or bool(c.pairs and c.pairs[-1][0] > bounds[0]):
             raise Rejection("EXPRESSION_TOO_COMPLEX")
 
     def do_OP_CALL(self, ins, pc, events, io_ids):
