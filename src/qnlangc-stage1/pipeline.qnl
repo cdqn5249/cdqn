@@ -181,8 +181,56 @@ Q(pattern) lex_all(srcb : Q(array)<u64, cap(16)>) -> Q(array)<u64, cap(16)> ![ma
 }
 
 Q(pattern) parse_all(toks : Q(array)<u64, cap(16)>) -> Q(array)<u64, cap(16)> ![may_emit(receipt)] {
-  Q(arr_len)(toks) -> tlen : u64;
-  Q(arr_set)(toks, tlen, Q(0)) -> toksx : Q(array)<u64, cap(16)>;
+  Q(arr_len)(toks) -> tln0 : u64;
+  (tln0 < Q(12)) -> tlt0 : u64;
+  tln0 * tlt0 -> tidx0 : u64;
+  Q(arr_set)(toks, tidx0, Q(0)) -> toksp0 : Q(array)<u64, cap(16)>;
+  Q(arr_len)(toksp0) -> tln1 : u64;
+  (tln1 < Q(12)) -> tlt1 : u64;
+  tln1 * tlt1 -> tidx1 : u64;
+  Q(arr_set)(toksp0, tidx1, Q(0)) -> toksp1 : Q(array)<u64, cap(16)>;
+  Q(arr_len)(toksp1) -> tln2 : u64;
+  (tln2 < Q(12)) -> tlt2 : u64;
+  tln2 * tlt2 -> tidx2 : u64;
+  Q(arr_set)(toksp1, tidx2, Q(0)) -> toksp2 : Q(array)<u64, cap(16)>;
+  Q(arr_len)(toksp2) -> tln3 : u64;
+  (tln3 < Q(12)) -> tlt3 : u64;
+  tln3 * tlt3 -> tidx3 : u64;
+  Q(arr_set)(toksp2, tidx3, Q(0)) -> toksp3 : Q(array)<u64, cap(16)>;
+  Q(arr_len)(toksp3) -> tln4 : u64;
+  (tln4 < Q(12)) -> tlt4 : u64;
+  tln4 * tlt4 -> tidx4 : u64;
+  Q(arr_set)(toksp3, tidx4, Q(0)) -> toksp4 : Q(array)<u64, cap(16)>;
+  Q(arr_len)(toksp4) -> tln5 : u64;
+  (tln5 < Q(12)) -> tlt5 : u64;
+  tln5 * tlt5 -> tidx5 : u64;
+  Q(arr_set)(toksp4, tidx5, Q(0)) -> toksp5 : Q(array)<u64, cap(16)>;
+  Q(arr_len)(toksp5) -> tln6 : u64;
+  (tln6 < Q(12)) -> tlt6 : u64;
+  tln6 * tlt6 -> tidx6 : u64;
+  Q(arr_set)(toksp5, tidx6, Q(0)) -> toksp6 : Q(array)<u64, cap(16)>;
+  Q(arr_len)(toksp6) -> tln7 : u64;
+  (tln7 < Q(12)) -> tlt7 : u64;
+  tln7 * tlt7 -> tidx7 : u64;
+  Q(arr_set)(toksp6, tidx7, Q(0)) -> toksp7 : Q(array)<u64, cap(16)>;
+  Q(arr_len)(toksp7) -> tln8 : u64;
+  (tln8 < Q(12)) -> tlt8 : u64;
+  tln8 * tlt8 -> tidx8 : u64;
+  Q(arr_set)(toksp7, tidx8, Q(0)) -> toksp8 : Q(array)<u64, cap(16)>;
+  Q(arr_len)(toksp8) -> tln9 : u64;
+  (tln9 < Q(12)) -> tlt9 : u64;
+  tln9 * tlt9 -> tidx9 : u64;
+  Q(arr_set)(toksp8, tidx9, Q(0)) -> toksp9 : Q(array)<u64, cap(16)>;
+  Q(arr_len)(toksp9) -> tln10 : u64;
+  (tln10 < Q(12)) -> tlt10 : u64;
+  tln10 * tlt10 -> tidx10 : u64;
+  Q(arr_set)(toksp9, tidx10, Q(0)) -> toksp10 : Q(array)<u64, cap(16)>;
+  Q(arr_len)(toksp10) -> tln11 : u64;
+  (tln11 < Q(12)) -> tlt11 : u64;
+  tln11 * tlt11 -> tidx11 : u64;
+  Q(arr_set)(toksp10, tidx11, Q(0)) -> toksp11 : Q(array)<u64, cap(16)>;
+  Q(arr_len)(toksp11) -> tlen : u64;
+  Q(arr_set)(toksp11, tlen, Q(0)) -> toksx : Q(array)<u64, cap(16)>;
   Q(fold) toksx over [Q(1)..<Q(13)] init(Q(arr_set)(Q(arr_new)<u64, cap(16)>, Q(0), Q(0))) as (pacc, j) {
     Q(arr_get)(pacc, Q(0)) -> st : u64;
     Q(arr_get)(pacc, Q(arr_len)(pacc) - Q(1)) -> plast : u64;

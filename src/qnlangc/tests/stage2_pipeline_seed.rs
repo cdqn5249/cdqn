@@ -296,7 +296,8 @@ fn run_case(tag: &str, stream: &str, expr: &str, len: usize, work: u64, n_insn: 
         "qir-enc-5 ({tag}): {:?}",
         ok5.diagnostics.iter().map(|x| &x.code).collect::<Vec<_>>()
     );
-    // Measured pipeline B_hat = 35956 for every case (same stage shapes);
+    // Measured pipeline B_hat = 38356 for every case (same stage shapes;
+    // T205 parse_all pad blocks included the 35956-era shapes +2400);
     // 40000 is the smallest honest round bound above it.
     assert!(ok5.b_hat.unwrap() <= 40000, "B_hat budget ({tag})");
 
@@ -430,7 +431,7 @@ fn pipeline_invalid_syntax_sentinel_empty_parity() {
         "qir-enc-5 (sentinel): {:?}",
         ok5.diagnostics.iter().map(|x| &x.code).collect::<Vec<_>>()
     );
-    // Same honest bound as run_case (measured pipeline B_hat = 35956).
+    // Same honest bound as run_case (measured pipeline B_hat = 38356).
     assert!(ok5.b_hat.unwrap() <= 40000, "B_hat budget (sentinel)");
 
     let cbor = d.join("driver.cbor");
@@ -446,6 +447,147 @@ fn pipeline_invalid_syntax_sentinel_empty_parity() {
         assert_eq!(key_lines(&rust), key_lines(&py), "Rust/Python summary parity (sentinel)");
         assert_eq!(trace_lines(&rust), trace_lines(&py), "Rust/Python trace parity (sentinel)");
         assert_eq!(last_scalar_i128(&py), Some(0), "sentinel must yield empty words (python): {py}");
+    }
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+// T205: via-stream sentinel E2E. The `3++4` stream previously fataled
+// inside parse_all at `arr_get(toksx, j)` (j == arr_len(toksx)) because
+// short token arrays (tlen <= 7) were never padded to 12; parse_all now
+// pad-folds toks to len 12 before the terminator append, so the invalid
+// transition's sentinel bind reaches emit_program, whose tail-select
+// returns the empty array (arr_len(words) == 0) in both artifacts.
+#[test]
+fn pipeline_short_invalid_stream_sentinel_empty_parity() {
+    assert!(qnir_cmd().exists(), "qnir binary required");
+    let d = setup("shortsentinel");
+    let stream = "3++4";
+    let mut codes: Vec<u64> = vec![0];
+    codes.extend(stream.bytes().map(|b| b as u64));
+    codes.push(0);
+    while codes.len() < 16 {
+        codes.push(0);
+    }
+    codes.truncate(16);
+    let mut text = String::new();
+    text.push_str("Q(dcc) d;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\n");
+    text.push_str(&format!(
+        "Q(use) pipeline : \"pipeline.qnl\" @ sha-256:{};\n",
+        pipeline_pin()
+    ));
+    text.push_str("Q(type) TT : u64;\nQ(anchor) zz : Q(0) : TT;\n");
+    text.push_str("Q(arr_new)<u64, cap(16)> -> arr : Q(array)<u64, cap(16)>;\n");
+    let mut prev = "arr".to_string();
+    for (i, c) in codes.iter().enumerate() {
+        text.push_str(&format!(
+            "Q(store)({prev}, Q({c})) -> b{i} : Q(array)<u64, cap(16)>;\n"
+        ));
+        prev = format!("b{i}");
+    }
+    text.push_str(&format!(
+        "pipeline::lex_all({prev}) -> toks : Q(array)<u64, cap(16)>;\n"
+    ));
+    text.push_str("pipeline::parse_all(toks) -> nodes : Q(array)<u64, cap(16)>;\n");
+    text.push_str("pipeline::emit_program(nodes) -> words : Q(array)<u64, cap(56)>;\n");
+    text.push_str("Q(arr_len)(words) -> ln : u64;\n");
+    text.push_str("Q(drop)(words);\n");
+    text.push_str("emit receipt;\n");
+
+    let driver = d.join("driver.qnl");
+    std::fs::write(&driver, &text).unwrap();
+    let p = modules::load_program(&driver).unwrap();
+    assert!(gates::check(&p, &text).is_empty(), "driver gates (short sentinel)");
+    let ok5 = lower::lower_with_target(&p, &text, "qir-enc-5");
+    assert!(
+        ok5.ok,
+        "qir-enc-5 (short sentinel): {:?}",
+        ok5.diagnostics.iter().map(|x| &x.code).collect::<Vec<_>>()
+    );
+    assert!(ok5.b_hat.unwrap() <= 40000, "B_hat budget (short sentinel)");
+
+    let cbor = d.join("driver.cbor");
+    std::fs::write(&cbor, ok5.cbor.as_ref().unwrap()).unwrap();
+    let rust = qnir_out(&cbor, 2000000);
+    assert!(rust.contains("outcome: SUCCESS"), "rust (short sentinel): {rust}");
+    assert_eq!(key_lines(&rust).len(), 5, "rust summary lines (short sentinel)");
+    assert_eq!(ok5.b_hat, Some(parse_bhat(&rust)), "lower != qnir B_hat (short sentinel)");
+    assert_eq!(last_scalar_i128(&rust), Some(0), "short invalid stream must yield empty words (rust): {rust}");
+
+    if let Some(py) = python_out(&cbor, 2000000) {
+        assert!(py.contains("outcome: SUCCESS"), "python (short sentinel): {py}");
+        assert_eq!(key_lines(&rust), key_lines(&py), "Rust/Python summary parity (short sentinel)");
+        assert_eq!(trace_lines(&rust), trace_lines(&py), "Rust/Python trace parity (short sentinel)");
+        assert_eq!(last_scalar_i128(&py), Some(0), "short invalid stream must yield empty words (python): {py}");
+    }
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+// T205: short *valid* stream parse parity. `3+4` has tlen == 4
+// (previously the same parse_all OOB), now padded; parse_all completes
+// all 12 fold steps and returns nodes of len 2 (state slot + the single
+// bind emitted at `+`). Scope stops at the parse boundary: driving the
+// result through emit_program fatals in its template build on the
+// missing second bind (separate recorded residual, T205 receipt).
+#[test]
+fn pipeline_short_valid_parse_parity() {
+    assert!(qnir_cmd().exists(), "qnir binary required");
+    let d = setup("shortvalid");
+    let stream = "3+4";
+    let mut codes: Vec<u64> = vec![0];
+    codes.extend(stream.bytes().map(|b| b as u64));
+    codes.push(0);
+    while codes.len() < 16 {
+        codes.push(0);
+    }
+    codes.truncate(16);
+    let mut text = String::new();
+    text.push_str("Q(dcc) d;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\n");
+    text.push_str(&format!(
+        "Q(use) pipeline : \"pipeline.qnl\" @ sha-256:{};\n",
+        pipeline_pin()
+    ));
+    text.push_str("Q(type) TT : u64;\nQ(anchor) zz : Q(0) : TT;\n");
+    text.push_str("Q(arr_new)<u64, cap(16)> -> arr : Q(array)<u64, cap(16)>;\n");
+    let mut prev = "arr".to_string();
+    for (i, c) in codes.iter().enumerate() {
+        text.push_str(&format!(
+            "Q(store)({prev}, Q({c})) -> b{i} : Q(array)<u64, cap(16)>;\n"
+        ));
+        prev = format!("b{i}");
+    }
+    text.push_str(&format!(
+        "pipeline::lex_all({prev}) -> toks : Q(array)<u64, cap(16)>;\n"
+    ));
+    text.push_str("pipeline::parse_all(toks) -> nodes : Q(array)<u64, cap(16)>;\n");
+    text.push_str("Q(arr_len)(nodes) -> ln : u64;\n");
+    text.push_str("Q(drop)(nodes);\n");
+    text.push_str("emit receipt;\n");
+
+    let driver = d.join("driver.qnl");
+    std::fs::write(&driver, &text).unwrap();
+    let p = modules::load_program(&driver).unwrap();
+    assert!(gates::check(&p, &text).is_empty(), "driver gates (short valid)");
+    let ok5 = lower::lower_with_target(&p, &text, "qir-enc-5");
+    assert!(
+        ok5.ok,
+        "qir-enc-5 (short valid): {:?}",
+        ok5.diagnostics.iter().map(|x| &x.code).collect::<Vec<_>>()
+    );
+    assert!(ok5.b_hat.unwrap() <= 40000, "B_hat budget (short valid)");
+
+    let cbor = d.join("driver.cbor");
+    std::fs::write(&cbor, ok5.cbor.as_ref().unwrap()).unwrap();
+    let rust = qnir_out(&cbor, 2000000);
+    assert!(rust.contains("outcome: SUCCESS"), "rust (short valid): {rust}");
+    assert_eq!(key_lines(&rust).len(), 5, "rust summary lines (short valid)");
+    assert_eq!(ok5.b_hat, Some(parse_bhat(&rust)), "lower != qnir B_hat (short valid)");
+    assert_eq!(last_scalar_i128(&rust), Some(2), "short valid nodes len (rust): {rust}");
+
+    if let Some(py) = python_out(&cbor, 2000000) {
+        assert!(py.contains("outcome: SUCCESS"), "python (short valid): {py}");
+        assert_eq!(key_lines(&rust), key_lines(&py), "Rust/Python summary parity (short valid)");
+        assert_eq!(trace_lines(&rust), trace_lines(&py), "Rust/Python trace parity (short valid)");
+        assert_eq!(last_scalar_i128(&py), Some(2), "short valid nodes len (python): {py}");
     }
     let _ = std::fs::remove_dir_all(&d);
 }
