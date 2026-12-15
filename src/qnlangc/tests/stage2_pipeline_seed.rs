@@ -174,6 +174,17 @@ fn chunks_to_bytes(chunks: &[u64], len: usize) -> Vec<u8> {
     bytes
 }
 
+fn parse_bhat(out: &str) -> u64 {
+    for l in out.lines() {
+        if let Some(rest) = l.trim().strip_prefix("B_hat = ") {
+            if let Ok(v) = rest.trim().parse() {
+                return v;
+            }
+        }
+    }
+    panic!("no B_hat in {out}");
+}
+
 fn last_scalar_i128(out: &str) -> Option<i128> {
     let mut last = None;
     for line in out.lines() {
@@ -367,4 +378,74 @@ fn pipeline_add34_byte_exact() {
 #[test]
 fn pipeline_add00_byte_exact() {
     run_case("add00", "0+0->x; a->b;;", "Q(0)+Q(0)", 412, 44, 6, 0);
+}
+
+// T204 (A5): pipeline.qnl `emit_program` sentinel guard end-to-end.
+// A lex->parse->emit stream cannot reach the guard: every invalid
+// transition tried (`3++4`, `-3+4`, `3+*4`, `3+4+5`, `++3` — CLI sweep
+// at T204) fatals inside `parse_all` (poisoned-state slot arithmetic
+// indexes out of bounds) before `emit_program` ever runs, even though
+// `parse_step` itself emits sentinel binds cleanly (stage1_parser
+// T193 tests). The guard's designed input boundary is the nodes
+// array, so this driver builds it directly: slot 1 carries the
+// sentinel bind word 4294967295 exactly as parser.qnl emits it, and
+// emit_program's seb/iserr tail-select must return the empty array.
+#[test]
+fn pipeline_invalid_syntax_sentinel_empty_parity() {
+    assert!(qnir_cmd().exists(), "qnir binary required");
+    let d = setup("sentinel");
+    // Same store-chain driver shape as driver_src, minus lex/parse:
+    // nodes[0] = 0 (state slot), nodes[1] = sentinel bind, rest 0.
+    let mut codes: Vec<u64> = vec![0; 16];
+    codes[1] = 4294967295;
+    let mut text = String::new();
+    text.push_str("Q(dcc) d;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\n");
+    text.push_str(&format!(
+        "Q(use) pipeline : \"pipeline.qnl\" @ sha-256:{};\n",
+        pipeline_pin()
+    ));
+    text.push_str("Q(type) TT : u64;\nQ(anchor) zz : Q(0) : TT;\n");
+    text.push_str("Q(arr_new)<u64, cap(16)> -> arr : Q(array)<u64, cap(16)>;\n");
+    let mut prev = "arr".to_string();
+    for (i, c) in codes.iter().enumerate() {
+        text.push_str(&format!(
+            "Q(store)({prev}, Q({c})) -> b{i} : Q(array)<u64, cap(16)>;\n"
+        ));
+        prev = format!("b{i}");
+    }
+    text.push_str(&format!(
+        "pipeline::emit_program({prev}) -> words : Q(array)<u64, cap(56)>;\n"
+    ));
+    text.push_str("Q(arr_len)(words) -> ln : u64;\n");
+    text.push_str("Q(drop)(words);\n");
+    text.push_str("emit receipt;\n");
+
+    let driver = d.join("driver.qnl");
+    std::fs::write(&driver, &text).unwrap();
+    let p = modules::load_program(&driver).unwrap();
+    assert!(gates::check(&p, &text).is_empty(), "driver gates (sentinel)");
+    let ok5 = lower::lower_with_target(&p, &text, "qir-enc-5");
+    assert!(
+        ok5.ok,
+        "qir-enc-5 (sentinel): {:?}",
+        ok5.diagnostics.iter().map(|x| &x.code).collect::<Vec<_>>()
+    );
+    // Same honest bound as run_case (measured pipeline B_hat = 35956).
+    assert!(ok5.b_hat.unwrap() <= 40000, "B_hat budget (sentinel)");
+
+    let cbor = d.join("driver.cbor");
+    std::fs::write(&cbor, ok5.cbor.as_ref().unwrap()).unwrap();
+    let rust = qnir_out(&cbor, 2000000);
+    assert!(rust.contains("outcome: SUCCESS"), "rust (sentinel): {rust}");
+    assert_eq!(key_lines(&rust).len(), 5, "rust summary lines (sentinel)");
+    assert_eq!(ok5.b_hat, Some(parse_bhat(&rust)), "lower != qnir B_hat (sentinel)");
+    assert_eq!(last_scalar_i128(&rust), Some(0), "sentinel must yield empty words (rust): {rust}");
+
+    if let Some(py) = python_out(&cbor, 2000000) {
+        assert!(py.contains("outcome: SUCCESS"), "python (sentinel): {py}");
+        assert_eq!(key_lines(&rust), key_lines(&py), "Rust/Python summary parity (sentinel)");
+        assert_eq!(trace_lines(&rust), trace_lines(&py), "Rust/Python trace parity (sentinel)");
+        assert_eq!(last_scalar_i128(&py), Some(0), "sentinel must yield empty words (python): {py}");
+    }
+    let _ = std::fs::remove_dir_all(&d);
 }
