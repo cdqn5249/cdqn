@@ -296,8 +296,9 @@ fn run_case(tag: &str, stream: &str, expr: &str, len: usize, work: u64, n_insn: 
         "qir-enc-5 ({tag}): {:?}",
         ok5.diagnostics.iter().map(|x| &x.code).collect::<Vec<_>>()
     );
-    // Measured pipeline B_hat = 38356 for every case (same stage shapes;
-    // T205 parse_all pad blocks included the 35956-era shapes +2400);
+    // Measured pipeline B_hat = 38572 for every case (same stage shapes;
+    // T205 parse_all pad blocks plus the T206 unpaired-bind guard and
+    // `astx`/`astbx` safe-word select, +216 over the 38356 baseline);
     // 40000 is the smallest honest round bound above it.
     assert!(ok5.b_hat.unwrap() <= 40000, "B_hat budget ({tag})");
 
@@ -431,7 +432,7 @@ fn pipeline_invalid_syntax_sentinel_empty_parity() {
         "qir-enc-5 (sentinel): {:?}",
         ok5.diagnostics.iter().map(|x| &x.code).collect::<Vec<_>>()
     );
-    // Same honest bound as run_case (measured pipeline B_hat = 38356).
+    // Same honest bound as run_case (measured pipeline B_hat = 38572).
     assert!(ok5.b_hat.unwrap() <= 40000, "B_hat budget (sentinel)");
 
     let cbor = d.join("driver.cbor");
@@ -525,9 +526,11 @@ fn pipeline_short_invalid_stream_sentinel_empty_parity() {
 // T205: short *valid* stream parse parity. `3+4` has tlen == 4
 // (previously the same parse_all OOB), now padded; parse_all completes
 // all 12 fold steps and returns nodes of len 2 (state slot + the single
-// bind emitted at `+`). Scope stops at the parse boundary: driving the
-// result through emit_program fatals in its template build on the
-// missing second bind (separate recorded residual, T205 receipt).
+// bind emitted at `+`). Scope stops at the parse boundary; the
+// downstream shape is covered separately by
+// `pipeline_incomplete_bind_streams_fail_closed`, which drives the same
+// nodes through emit_program and now gets the empty array back (T206
+// closed the T205-recorded template-build fatal).
 #[test]
 fn pipeline_short_valid_parse_parity() {
     assert!(qnir_cmd().exists(), "qnir binary required");
@@ -590,4 +593,119 @@ fn pipeline_short_valid_parse_parity() {
         assert_eq!(last_scalar_i128(&py), Some(2), "short valid nodes len (python): {py}");
     }
     let _ = std::fs::remove_dir_all(&d);
+}
+
+// T206: incomplete-bind fail-closed. `emit_program`'s template build
+// decodes AST bytes as `48` (absent) or `49..57` (digit). A shape with
+// no completed bind carries a zero AST word, and `emit_w24(0)` decodes
+// byte 16 as digit `0 - 48`, storing a negative word that qnir's
+// `ARR_SET` value bound (`containers.rs` `check_val`) rejects: the run
+// fataled instead of returning the empty program. The guard now ORs an
+// unpaired-bind term into `iserr`, and the build consumes a safe word
+// (`astx`/`astbx`) whenever `iserr` is set, so the modal result is the
+// empty array. Valid programs keep `iserr == 0`, hence `astx == asta`,
+// so their 54 words are bit-identical (T206 equivalence probe).
+//
+// The driver returns only `arr_len(words)`, so the empty result is
+// observable without an `arr_get` on slot 53 of a zero-length array.
+fn fail_closed_driver_src(codes: &[u64], via_stream: bool) -> String {
+    let mut s = String::new();
+    s.push_str("Q(dcc) d;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\n");
+    s.push_str(&format!(
+        "Q(use) pipeline : \"pipeline.qnl\" @ sha-256:{};\n",
+        pipeline_pin()
+    ));
+    s.push_str("Q(type) TT : u64;\nQ(anchor) zz : Q(0) : TT;\n");
+    s.push_str("Q(arr_new)<u64, cap(16)> -> arr : Q(array)<u64, cap(16)>;\n");
+    let mut prev = "arr".to_string();
+    for (i, c) in codes.iter().enumerate() {
+        s.push_str(&format!(
+            "Q(store)({prev}, Q({c})) -> b{i} : Q(array)<u64, cap(16)>;\n"
+        ));
+        prev = format!("b{i}");
+    }
+    if via_stream {
+        s.push_str(&format!(
+            "pipeline::lex_all({prev}) -> toks : Q(array)<u64, cap(16)>;\n"
+        ));
+        s.push_str("pipeline::parse_all(toks) -> nodes : Q(array)<u64, cap(16)>;\n");
+        s.push_str("pipeline::emit_program(nodes) -> words : Q(array)<u64, cap(56)>;\n");
+    } else {
+        s.push_str(&format!(
+            "pipeline::emit_program({prev}) -> words : Q(array)<u64, cap(56)>;\n"
+        ));
+    }
+    s.push_str("Q(arr_len)(words) -> ln : u64;\n");
+    s.push_str("Q(drop)(words);\n");
+    s.push_str("emit receipt;\n");
+    s
+}
+
+fn assert_fail_closed(tag: &str, codes: &[u64], via_stream: bool) {
+    assert!(qnir_cmd().exists(), "qnir binary required");
+    let d = setup(tag);
+    let text = fail_closed_driver_src(codes, via_stream);
+    let driver = d.join("driver.qnl");
+    std::fs::write(&driver, &text).unwrap();
+    let p = modules::load_program(&driver).unwrap();
+    assert!(gates::check(&p, &text).is_empty(), "driver gates ({tag})");
+    let ok5 = lower::lower_with_target(&p, &text, "qir-enc-5");
+    assert!(
+        ok5.ok,
+        "qir-enc-5 ({tag}): {:?}",
+        ok5.diagnostics.iter().map(|x| &x.code).collect::<Vec<_>>()
+    );
+    // Same honest bound as run_case (measured pipeline B_hat).
+    assert!(ok5.b_hat.unwrap() <= 40000, "B_hat budget ({tag})");
+
+    let cbor = d.join("driver.cbor");
+    std::fs::write(&cbor, ok5.cbor.as_ref().unwrap()).unwrap();
+    let rust = qnir_out(&cbor, 2000000);
+    assert!(rust.contains("outcome: SUCCESS"), "rust ({tag}): {rust}");
+    assert_eq!(key_lines(&rust).len(), 5, "rust summary lines ({tag})");
+    assert_eq!(ok5.b_hat, Some(parse_bhat(&rust)), "lower != qnir B_hat ({tag})");
+    assert_eq!(last_scalar_i128(&rust), Some(0), "fail-closed empty words (rust, {tag}): {rust}");
+
+    if let Some(py) = python_out(&cbor, 2000000) {
+        assert!(py.contains("outcome: SUCCESS"), "python ({tag}): {py}");
+        assert_eq!(key_lines(&rust), key_lines(&py), "Rust/Python summary parity ({tag})");
+        assert_eq!(trace_lines(&rust), trace_lines(&py), "Rust/Python trace parity ({tag})");
+        assert_eq!(last_scalar_i128(&py), Some(0), "fail-closed empty words (python, {tag}): {py}");
+    }
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+fn stream_codes(stream: &str) -> Vec<u64> {
+    let mut codes: Vec<u64> = vec![0];
+    codes.extend(stream.bytes().map(|b| b as u64));
+    codes.push(0);
+    while codes.len() < 16 {
+        codes.push(0);
+    }
+    codes.truncate(16);
+    codes
+}
+
+#[test]
+fn pipeline_incomplete_bind_streams_fail_closed() {
+    // `7;` parses to nodes [0] (state slot only: the bare literal never
+    // binds), `3+4;` to [0, op] (the ADD node has no `->x` target).
+    // Both previously fataled inside the template build.
+    for (tag, stream) in [("stream7", "7;"), ("stream34", "3+4;")] {
+        assert_fail_closed(tag, &stream_codes(stream), true);
+    }
+}
+
+#[test]
+fn pipeline_bind_then_op_nodes_fail_closed() {
+    // Mixed shape that the 16-code store chain cannot carry end-to-end
+    // (`1->x;3+4;` is 10 bytes but its parsed node array cannot be
+    // rebuilt through a 16-slot stream without truncation): the bind
+    // word for `x` followed by an unpaired ADD node word. `iserr` is set
+    // by the unpaired-op term, so the build is dropped.
+    assert_fail_closed(
+        "bindop",
+        &[0, 3407992, 3342848, 0, 0, 0, 0, 0],
+        false,
+    );
 }

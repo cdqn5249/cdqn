@@ -17,7 +17,7 @@ const PIN_TYPES_CRLF: &str = "be1e5d8919845ffdd5d3ab80576edb6a33df05855a1b8c5218
 const PIN_LEXER_LF: &str = "b768079d5be004d8f77269d37b5d51eeee76b43597b037c3fd2ff3a454fe9cc3";
 const PIN_PARSER_LF: &str = "39bb0068a4a91b40bb273bd1712ce2dbf9b55e014aa75761f25b94901b35301d";
 const PIN_EMIT_LF: &str = "af1df81a784e26da22626d734b75581dc311e30855cbae7cd57ed537d571484e";
-const PIN_PIPELINE_LF: &str = "40a05d331b81645e7f4371008d4ba00e7d321e34bcac68c2da812adbfb22f465";
+const PIN_PIPELINE_LF: &str = "ef55bf305cdb32477c13ca32c58da5a82656ca06c6041ae4f91b6eafda4c5544";
 const PIN_CBOR: &str = "67e02e4228d062926c353bbfb44af4798b42f27417cb46cfa72669770a34e766";
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -570,13 +570,15 @@ fn run_case_e2e(
 
 #[test]
 fn dynemit_pipeline_e2e_lit_zero_byte_exact() {
-    // Measured post-T168 builder: DP == QnIR == 58334; 60000 is the bound.
+    // Bound 60000 unchanged; T206 re-measured the builder (unpaired-bind
+    // guard added to dynemit) at DP == QnIR == 48192 on this host.
     run_case_e2e("e2e", "0->x;;;;", "Q(0)", 283, 36, 60000, 36, 4, 0);
 }
 
 #[test]
 fn dynemit_pipeline_e2e_multi2_byte_exact() {
-    // Measured post-T168 builder: DP == QnIR == 58534; 60000 is the bound.
+    // Bound 60000 unchanged; T206 re-measured the builder at
+    // DP == QnIR == 48392 on this host.
     run_case_e2e(
         "e2emulti",
         "3->a; 4->b;",
@@ -668,4 +670,22 @@ fn dynemit_four_binds_fail_closed_empty_frame() {
     // Four literal binds (over the 3-bind builder scope): slot 63 =
     // u64::MAX and the framed output is empty.
     run_error_case("err_binds4", &[3342433, 3407970, 3474467, 3539044]);
+}
+
+#[test]
+fn dynemit_incomplete_bind_fails_closed_empty_frame() {
+    // T206: the three unpaired-bind shapes. `[0]` is the node array of a
+    // stream whose only statement never completes a bind (`7;`);
+    // `[0, op]` is a bare operator (`3+4;`); `[0, bind, op]` is a bind
+    // followed by an unfinished statement. All three must land on the
+    // same fail-closed marker (slot 63 = u64::MAX, frame len 0, probe
+    // scalar 10) instead of building a frame from a partial bind.
+    let cases: [(&str, &[u64]); 3] = [
+        ("err_empty", &[]),
+        ("err_bare_op", &[3342848]),
+        ("err_bind_op", &[3407992, 3342848]),
+    ];
+    for (tag, binds) in cases {
+        run_error_case(tag, binds);
+    }
 }
