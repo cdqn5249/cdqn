@@ -355,10 +355,20 @@ fn dynemit_neg42_byte_exact() {
     run_case("neg42", &[5898616], "-Q(42)", 291, 37, 36, 4, -42);
 }
 
+// T213: three-digit positive literal — lv=248 (48+200), tg='x' (120):
+// (248<<16)|120. word_len=37 (37 outb words carry the 291 B envelope).
+#[test]
+fn dynemit_lit200_byte_exact() {
+    run_case("lit200", &[16253048], "Q(200)", 291, 37, 36, 4, 200);
+}
+
+// T213: lv=47 (48+255 mod 256), tg='x' (120): (47<<16)|120.
+#[test]
+fn dynemit_lit255_byte_exact() {
+    run_case("lit255", &[3080312], "Q(255)", 291, 37, 36, 4, 255);
+}
+
 // T212: lv=47 (48+255 mod 256), sign bit 8, tg='x': (47<<16)|(1<<8)|120.
-// Positive >=128 immediates diverge in dynemit's fixed word-count frame
-// templates (288 B emitted vs 291 B reference — see T212 receipt residual);
-// the negative lane is byte-exact today.
 #[test]
 fn dynemit_neg255_byte_exact() {
     run_case("neg255", &[3080568], "-Q(255)", 291, 37, 36, 4, -255);
