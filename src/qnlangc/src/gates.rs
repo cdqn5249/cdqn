@@ -55,6 +55,9 @@ struct Facts {
     /// T198: Q(break) sites rejected at walk (outside loop / in fold /
     /// in split / trip-1 profile), merged into check_inner diags.
     break_diags: Vec<(Span, String)>,
+    /// T208: Q(drop) sites in value position recorded at walk (its result
+    /// is `!`, never a value), merged into check_inner diags.
+    drop_value_diags: Vec<Span>,
     /// T198: loop ids (CtxFrame::Loop id) whose body contains a
     /// Q(break) targeting them, and (id, body_scope) for every loop.
     break_loop_ids: HashSet<u32>,
@@ -350,7 +353,7 @@ fn loop_tail_info(p: &Program, body: NodeId) -> (Vec<String>, Option<NodeId>) {
     }
 }
 
-fn walk(f: &mut Facts, p: &Program, id: NodeId) {
+fn walk(f: &mut Facts, p: &Program, id: NodeId, stmt: bool) {
     let node = p.node(id);
     let sp = node.span;
     match &node.kind {
@@ -374,7 +377,7 @@ fn walk(f: &mut Facts, p: &Program, id: NodeId) {
         }
         NodeKind::Tuple(v) => {
             for x in v {
-                walk(f, p, *x);
+                walk(f, p, *x, false);
             }
         }
         NodeKind::Block { stmts, tail } => {
@@ -388,15 +391,23 @@ fn walk(f: &mut Facts, p: &Program, id: NodeId) {
                 {
                     f.bare_drops.push(p.node(x).span);
                 }
-                walk(f, p, x);
+                walk(f, p, x, true);
             }
             if let Some(x) = tail {
-                walk(f, p, *x);
+                walk(f, p, *x, false);
             }
             f.current_scope = saved;
         }
         NodeKind::Call { name, args } => {
             f.calls.push((name.clone(), args.clone(), sp, f.current_scope, f.ctx_stack.clone(), id));
+            // T208: Q(drop) result is `!` (§5.2): admissible only as a bare
+            // statement expression (`Block.stmts` child or top-level $stmt).
+            let is_drop = name == "drop"
+                || (name == "call" && !args.is_empty()
+                    && matches!(&p.node(args[0]).kind, NodeKind::Ident(s) if s == "drop"));
+            if is_drop && !stmt {
+                f.drop_value_diags.push(sp);
+            }
             if name == "zoom" {
                 f.zoom_args.push((args.clone(), sp));
             }
@@ -407,12 +418,12 @@ fn walk(f: &mut Facts, p: &Program, id: NodeId) {
                 }
             }
             for &a in args {
-                walk(f, p, a);
+                walk(f, p, a, false);
             }
         }
         NodeKind::Ctor { .. } => {}
         NodeKind::Split { scrut, t, f: fb } => {
-            walk(f, p, *scrut);
+            walk(f, p, *scrut, false);
             // T129: record each arm with the scope its tail resolves in —
             // a Block arm's child scope id is the next id `new_scope` will
             // mint when the arm is walked immediately after.
@@ -427,7 +438,7 @@ fn walk(f: &mut Facts, p: &Program, id: NodeId) {
                     f.current_scope
                 };
                 f.splits.push((arm, sc, sp));
-                walk(f, p, arm);
+                walk(f, p, arm, false);
             }
             f.split_depth -= 1;
         }
@@ -436,7 +447,7 @@ fn walk(f: &mut Facts, p: &Program, id: NodeId) {
             // sequential guarded-sum Split): arms evaluate on isolated
             // snapshots and reconcile unanimously at the join, exactly
             // like Q(match) arms.
-            walk(f, p, *cond);
+            walk(f, p, *cond, false);
             let gid = f.next_group;
             f.next_group += 1;
             let mut arm_scopes: Vec<usize> = Vec::new();
@@ -448,13 +459,13 @@ fn walk(f: &mut Facts, p: &Program, id: NodeId) {
                 };
                 arm_scopes.push(sc);
                 f.ctx_stack.push(CtxFrame::Arm { group: gid, arm: ai as u32, scope: sc });
-                walk(f, p, *arm);
+                walk(f, p, *arm, false);
                 f.ctx_stack.pop();
             }
             f.branch_groups.insert(gid, arm_scopes);
         }
         NodeKind::Match { scrut, arms } => {
-            walk(f, p, *scrut);
+            walk(f, p, *scrut, false);
             let gid = f.next_group;
             f.next_group += 1;
             let mut arm_scopes: Vec<usize> = Vec::new();
@@ -466,7 +477,7 @@ fn walk(f: &mut Facts, p: &Program, id: NodeId) {
                 };
                 arm_scopes.push(sc);
                 f.ctx_stack.push(CtxFrame::Arm { group: gid, arm: ai as u32, scope: sc });
-                walk(f, p, *e);
+                walk(f, p, *e, false);
                 f.ctx_stack.pop();
             }
             f.branch_groups.insert(gid, arm_scopes);
@@ -492,8 +503,8 @@ fn walk(f: &mut Facts, p: &Program, id: NodeId) {
             for b in binders {
                 push_name(f, b, sp);
             }
-            walk(f, p, *seq);
-            walk(f, p, *init);
+            walk(f, p, *seq, false);
+            walk(f, p, *init, false);
             // T182: the body is a repeating path (loop-capture + per-arm
             // affine evaluation); binders are the fold-carried names.
             let body_scope = if matches!(p.node(*body).kind, NodeKind::Block { .. }) {
@@ -505,7 +516,7 @@ fn walk(f: &mut Facts, p: &Program, id: NodeId) {
             f.next_loop += 1;
             let (live_out, tail_node) = loop_tail_info(p, *body);
             f.ctx_stack.push(CtxFrame::Loop { id: lid, body_scope, binders: binders.clone(), live_out, tail_node });
-            walk(f, p, *body);
+            walk(f, p, *body, false);
             f.ctx_stack.pop();
         }
         NodeKind::Loop { trip, body } => {
@@ -522,7 +533,7 @@ fn walk(f: &mut Facts, p: &Program, id: NodeId) {
             let (live_out, tail_node) = loop_tail_info(p, *body);
             f.ctx_stack.push(CtxFrame::Loop { id: lid, body_scope, binders: Vec::new(), live_out, tail_node });
             f.break_loop_scopes.push((lid, body_scope));
-            walk(f, p, *body);
+            walk(f, p, *body, false);
             f.ctx_stack.pop();
         }
         NodeKind::Break { value } => {
@@ -556,14 +567,14 @@ fn walk(f: &mut Facts, p: &Program, id: NodeId) {
                 }
             }
             if let Some(v) = value {
-                walk(f, p, *v);
+                walk(f, p, *v, false);
             }
         }
         NodeKind::Load { tbl, key, target, or_else, .. } => {
             f.loads.push((or_else.is_some(), sp));
             push_name(f, target, sp);
-            walk(f, p, *tbl);
-            walk(f, p, *key);
+            walk(f, p, *tbl, false);
+            walk(f, p, *key, false);
             if let Some(b) = or_else {
                 // T182: or_else is branch arm 1 (the hit fallthrough is the
                 // implicit arm 0) for path-sensitive affine evaluation.
@@ -576,17 +587,17 @@ fn walk(f: &mut Facts, p: &Program, id: NodeId) {
                 };
                 f.branch_groups.insert(gid, vec![usize::MAX, sc]);
                 f.ctx_stack.push(CtxFrame::Arm { group: gid, arm: 1, scope: sc });
-                walk(f, p, *b);
+                walk(f, p, *b, false);
                 f.ctx_stack.pop();
             }
         }
         NodeKind::Binary { lhs, rhs, .. } => {
-            walk(f, p, *lhs);
-            walk(f, p, *rhs);
+            walk(f, p, *lhs, false);
+            walk(f, p, *rhs, false);
         }
         NodeKind::Range { lo, hi, .. } => {
-            walk(f, p, *lo);
-            walk(f, p, *hi);
+            walk(f, p, *lo, false);
+            walk(f, p, *hi, false);
         }
         NodeKind::Bind { target, ty, value } => {
             push_name(f, target, sp);
@@ -600,7 +611,7 @@ fn walk(f: &mut Facts, p: &Program, id: NodeId) {
                     f.qprim_bounds.push((c, Some(t.clone()), unit.clone(), sp));
                 }
             }
-            walk(f, p, *value);
+            walk(f, p, *value, false);
         }
         NodeKind::Postfix { base, ops } => {
             let nm = match &p.node(*base).kind {
@@ -620,7 +631,7 @@ fn walk(f: &mut Facts, p: &Program, id: NodeId) {
                     f.projections.push((*base, idx, sp, f.current_scope));
                 }
             }
-            walk(f, p, *base);
+            walk(f, p, *base, false);
         }
         NodeKind::Emit(_) => {
             // T94: recorded unconditionally; `check` rejects them when the
@@ -718,7 +729,7 @@ fn collect(p: &Program) -> Facts {
                 // T150: the body Block's child scope is the next minted
                 // scope; resolving the tail there sees body-local binds.
                 let body_scope = f.next_scope;
-                walk(&mut f, p, *body);
+                walk(&mut f, p, *body, false);
                 // T150: a container-typed tail return transfers ownership
                 // out (synthetic __ret consumption for the affine sweep).
                 if let NodeKind::Block { tail: Some(tid), .. } = &p.node(*body).kind {
@@ -744,7 +755,8 @@ fn collect(p: &Program) -> Facts {
                 f.current_scope = if is_top_stmt { 0 } else { new_scope(&mut f) };
                 scan_contract(&mut f, contract);
                 f.current_callee = if is_top_stmt { None } else { Some(name.clone()) };
-                walk(&mut f, p, *body);
+                // T208: a top-level $stmt body is a bare statement expression.
+                walk(&mut f, p, *body, is_top_stmt);
                 f.current_callee = None;
             }
             TopKind::Experiment { name, for_name, contract, .. } => {
@@ -1814,14 +1826,17 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
             }
             continue;
         }
-        let target = args.first().map(|a| p_node_name(p, *a)).unwrap_or_default();
+        // T208: match the effective callee name (generic `call` forms carry
+        // the callee ident in args[0]); the target is the first operand
+        // after it, not the callee ident itself.
+        let target = move_args.first().map(|a| p_node_name(p, *a)).unwrap_or_default();
         if target.is_empty() {
             continue;
         }
         let key = (container_decl_scope(&f, *scope, &target), target.clone());
-        match name.as_str() {
+        match effective {
             "store" | "arr_set" | "batch" | "drop" => {
-                if ev.captured(&key, *call_id, &parents, p, matches!(name.as_str(), "store" | "arr_set" | "batch")) {
+                if ev.captured(&key, *call_id, &parents, p, matches!(effective, "store" | "arr_set" | "batch")) {
                     d.push(Diag::new(
                         "E_AFFINE_DOUBLE_CONSUME",
                         *sp,
@@ -1884,6 +1899,17 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
         ));
     }
 
+    // T208: Q(drop) in value position recorded at walk.
+    for sp in &f.drop_value_diags {
+        d.push(Diag::new(
+            "E_LOWERING_AMBIGUOUS",
+            *sp,
+            "construct has no declared lowering",
+            "Q(drop) as a bare statement (its result is `!`, never a value)",
+            "Q(drop) in value position",
+            "use Q(drop)(c); as a statement; bind the container's fresh version instead",
+        ));
+    }
     // T198: Q(break) placement rejections recorded at walk.
     for (sp, msg) in &f.break_diags {
         d.push(Diag::new(

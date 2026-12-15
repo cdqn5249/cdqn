@@ -1721,6 +1721,15 @@ fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &
                                     "apply the declared arity of the identity"));
                                 return None;
                             }
+                            if fname == "may_emit" {
+                                // T208: the §5.2 result is `bool`: evaluate the
+                                // operand (preserving its diagnostics and
+                                // charges) under its own bound — the result
+                                // bound must not leak into it — discard its
+                                // ref, and emit bool CONST 1.
+                                let _ = self.value(rest[0], None)?;
+                                return Some(self.emit_bool_const(1));
+                            }
                             return self.value(rest[0], declared_ty);
                         }
                         if fname == "zoom" {
@@ -1982,6 +1991,11 @@ fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &
                             &format!("{} with {}", name, args.len()),
                             "apply the declared arity of the identity"));
                         return None;
+                    }
+                    if name == "may_emit" {
+                        // T208: see the generic-call form above.
+                        let _ = self.value(args[0], None)?;
+                        return Some(self.emit_bool_const(1));
                     }
                     return self.value(args[0], declared_ty);
                 }
