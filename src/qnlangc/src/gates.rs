@@ -805,15 +805,43 @@ pub fn gate_list() -> Vec<(usize, &'static str)> {
     GATES.iter().enumerate().map(|(i, g)| (i + 1, *g)).collect()
 }
 
+/// T210: deterministic gate metrics surfaced for `--verbose` telemetry.
+/// Every field is an exact integer computed from the AST and resolved DCC
+/// profile alone; no wall-clock or host measurement is ever recorded here.
+#[derive(Clone, Debug, Default)]
+pub struct GateMetrics {
+    /// Canonical resolved profile identifier.
+    pub profile_ident: String,
+    /// Structural loop-state count (SCC-additive sum or Cartesian/uniform
+    /// product, exactly as Gate 14 computed it; `u128::MAX` on overflow).
+    pub s_count: u128,
+    /// Profile `s_max` ceiling.
+    pub s_cap: u64,
+    /// Longest OP_CALL chain depth.
+    pub c_depth: u64,
+    /// Profile `c_max` ceiling.
+    pub c_cap: u64,
+    /// Profile `f_max` ceiling (the gates-only argc conjunct cap).
+    pub f_max_cap: u64,
+    /// Largest declared callee parameter count.
+    pub max_argc: u64,
+}
+
 /// Cartesian (`qir-enc-4`) checker. Every pre-T112 caller keeps this exact
 /// behavior; the target-aware variant is [`check_with_target`].
 pub fn check(p: &Program, source: &str) -> Vec<Diag> {
-    check_inner(p, source, false)
+    check_inner(p, source, false).0
 }
 
 /// Target-aware checker. `qir-enc-5` uses the SCC-additive loop-state sum at
 /// Gate 14; every other target keeps the Cartesian product.
 pub fn check_with_target(p: &Program, source: &str, target: &str) -> Vec<Diag> {
+    check_inner(p, source, target == "qir-enc-5").0
+}
+
+/// Target-aware checker plus the deterministic [`GateMetrics`] computed
+/// along the way (T210). Diagnostics are identical to [`check_with_target`].
+pub fn check_with_target_and_metrics(p: &Program, source: &str, target: &str) -> (Vec<Diag>, GateMetrics) {
     check_inner(p, source, target == "qir-enc-5")
 }
 
@@ -1095,12 +1123,22 @@ fn parent_map(p: &Program) -> HashMap<NodeId, NodeId> {
     m
 }
 
-fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
+fn check_inner(p: &Program, source: &str, scc_additive: bool) -> (Vec<Diag>, GateMetrics) {
     let mut f = collect(p);
     // T94: resolve the closed DCC registry entry; an unregistered identifier
     // falls back to the baseline for the remaining gates (G10 reports it).
     f.dcc = crate::dcc::profile_of(p).unwrap_or_default();
     let mut d = Vec::new();
+    // T210: deterministic metrics, filled as the gates compute them.
+    let mut gm = GateMetrics {
+        profile_ident: f.dcc.ident.clone(),
+        s_count: 0,
+        s_cap: f.dcc.s_max,
+        c_depth: 0,
+        c_cap: f.dcc.c_max,
+        f_max_cap: f.dcc.f_max,
+        max_argc: 0,
+    };
 
     // §8.2 / T56 / T150: OP_CALL/OP_RET transfer integers and, since the
     // `rtag = 2` linear container convention (§8.2.1, T149), admissible
@@ -1463,6 +1501,7 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
     // SCC-additive sum (`qir-enc-5`) must fit the profile's structural S_max.
     if scc_additive {
         let sum = loop_state_count(p, true, f.dcc.trip_ceiling > 1, f.dcc.trip_ceiling);
+        gm.s_count = sum;
         if sum > f.dcc.s_max as u128 {
             d.push(Diag::new("E_SMAX_OR_BUDGET", Span { line: 1, col: 1 }, "SCC-additive loop state sum above S_max", &format!("sum <= {} states", f.dcc.s_max), format!("{} states", sum), "reduce trip counts or nested loop sites in one SCC"));
         }
@@ -1473,6 +1512,7 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
         let sites = (f.loops.len() as u32).saturating_add(count_fold_nodes(p) as u32);
         let factor = (f.dcc.trip_ceiling as u128) + 1;
         let product = factor.checked_pow(sites);
+        gm.s_count = product.unwrap_or(u128::MAX);
         match product {
             Some(v) if v <= f.dcc.s_max as u128 => {}
             Some(v) => {
@@ -1493,6 +1533,7 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
                 }
             };
         }
+        gm.s_count = product;
         if product > f.dcc.s_max as u128 {
             d.push(Diag::new("E_SMAX_OR_BUDGET", Span { line: 1, col: 1 }, "loop state product above S_max", &format!("product <= {} states", f.dcc.s_max), format!("{} states", product), "reduce trip counts or nesting"));
         }
@@ -1535,6 +1576,7 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
             }
         }
         let max_depth = depth.values().copied().max().unwrap_or(0);
+        gm.c_depth = max_depth;
         if max_depth > f.dcc.c_max {
             d.push(Diag::new("E_SMAX_OR_BUDGET", Span { line: 1, col: 1 }, "call-chain depth above C_max", &format!("depth <= {}", f.dcc.c_max), format!("depth = {}", max_depth), "flatten the call chain or raise the profile"));
         }
@@ -1547,6 +1589,7 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
             })
             .max()
             .unwrap_or(0);
+        gm.max_argc = max_argc;
         if max_argc > f.dcc.f_max {
             d.push(Diag::new("E_SMAX_OR_BUDGET", Span { line: 1, col: 1 }, "frame arguments above F_max", &format!("argc <= {}", f.dcc.f_max), format!("argc = {}", max_argc), "reduce the callee's declared parameters"));
         }
@@ -2021,7 +2064,7 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
         }
     }
 
-    d
+    (d, gm)
 }
 
 /// T112: the declared `Qm[lo..hi]` interval of a (possibly contract-wrapped,

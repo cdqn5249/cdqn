@@ -59,6 +59,17 @@ pub struct LowerResult {
     /// `(declaration, declared budget U, source-level b_hat U)` in source
     /// order — the exact values the budget gate compared.
     pub budget_checks: Vec<(String, u64, u64)>,
+    /// T210: critical-path compute work `U_op_crit` — the longest-causal-
+    /// path charge incl. callee interiors folded per traversal, i.e.
+    /// `b_hat - 20` (gateway). The SIMEMP `U_crit` tier-hits term is 0 in
+    /// this flat per-op charge model (no tier table in `DccProfile`), so
+    /// this is the compute term only. Telemetry (`--verbose`) only; never
+    /// an admission input beyond the existing `b_hat` checks.
+    pub u_op_crit: Option<u64>,
+    /// T210: per-callee exact F_max metrics `(callee_id, peak_live,
+    /// max_block_arity, metric, f_max_cap)` in callee-id order — the values
+    /// the T192 post-lowering check compared.
+    pub f_max_metrics: Vec<(u64, u64, u64, u64, u64)>,
     /// T117: emitted block count of each key-9 callee stream, in callee id
     /// order. The entry stream's count is `blocks`. A multi-block callee is a
     /// valid §2.6 artifact; executing it needs a QnIR callee decoder that
@@ -3389,10 +3400,12 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
     // `max(peak, max_b arity(b)) <= f_max`, T127+T177). The entry stream
     // is not gated, matching the QnIR gateway's callee-only loop; the
     // pre-lowering argc conjunct stays in Gate 14 (gates.rs).
+    let mut f_max_metrics: Vec<(u64, u64, u64, u64, u64)> = Vec::new();
     for (cid, cblocks) in callee_blocks_list.iter().enumerate() {
         let peak = peak_live(cblocks);
         let max_arity = cblocks.iter().map(|b| b.arg_bnds.len() as u64).max().unwrap_or(0);
         let metric = peak.max(max_arity);
+        f_max_metrics.push((cid as u64, peak, max_arity, metric, dcc_prof.f_max));
         if metric > dcc_prof.f_max {
             em.diags.push(diag(
                 "E_SMAX_OR_BUDGET", Span { line: 1, col: 1 },
@@ -3540,6 +3553,8 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
         callee_blocks: callee_block_counts,
         budgets: erased.budgets.iter().map(|(n, _, v)| (n.clone(), *v)).collect(),
         budget_checks,
+        u_op_crit: Some(b_hat.saturating_sub(20)),
+        f_max_metrics,
         diagnostics: em.diags,
     }
 }

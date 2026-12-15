@@ -2,7 +2,7 @@
 layout: default
 title: QnLang — Rung-0 Candidate Specification (High-Level Authoring Language)
 description: QnLang v0.1 Rung-0 — CAE-AST semantic model, operator hygiene, formal EBNF, six-domain type system, zero-concession compiler, and R11' lowering overview
-version: 0.1.0-draft.27
+version: 0.1.0-draft.28
 updated: 2026-12-15
 author: Christophe Duy Quang Nguyen
 license: Scaling Source License (SSL) 1.0
@@ -70,7 +70,7 @@ terms_used:
 | Field | Specification |
 |---|---|
 | **Document Title** | QnLang — Rung-0 Candidate Specification (High-Level Authoring Language) |
-| **Version** | 0.1.0-draft.27 |
+| **Version** | 0.1.0-draft.28 |
 | **Last Updated** | 2026-12-15 |
 | **Author** | Christophe Duy Quang Nguyen |
 | **License** | [Scaling Source License (SSL 1.0)](https://github.com/cdqn5249/cdqn/blob/main/LICENSE.md) |
@@ -350,6 +350,8 @@ No production introduces an implicit value, a pointer, a floating literal, an un
 
 **Revision record (v0.1.0-draft.27, Axiom 13 — AST-accurate Gate-8/11/13 enforcement; `T209`).** This additive record preserves every prior record, table, and §6.4 program verbatim. §6.2 records that gates 8 and 13 no longer scan raw source text for `may_emit(`: authorization comes from parsed contract tags and expression `may_emit(...)` calls by effective callee name, a `may_emit = false` profile rejects both forms (plus `emit` and `Q(halt_with)` in either call form, closing the plain-form `halt_with(x)` evasion), and gate 11 fires only on a real `Q(0)` node when no `Q(anchor)` is declared. The dead `halt_withs` collection is removed. Gate 4's textual `PROMOTE` witness and the §3.1 lexical hygiene scan are unchanged (residuals in the T208/T209 receipts). No seed, pin, opcode, or envelope changes; no new glossary slug or `term.html` include; QnLang remains `[PENDING]`.
 
+**Revision record (v0.1.0-draft.28, Axiom 13 — `--verbose` deterministic telemetry and `u_op_crit`; `T210`).** This additive record preserves every prior record, table, and §6.4 program verbatim. §6.3/§7.1 record the strict telemetry workflow: `qnlangc --verbose` (all modes) reports exact-integer deterministic metrics already computed by gates and lowering (`b_hat`, `u_op_crit = b_hat − 20`, per-declaration budget pairs, per-callee `F_max` metrics, Gate-14 `S_max`/`C_max` counts against profile caps) plus observation-only host phase walls in integer ms, kept strictly separate from governed `U` accounting and never admitted into CBOR, the Exposer readback body, budgets, or any gate. Default output without `--verbose` is byte-identical. No seed, pin, opcode, charge, or envelope changes; no new glossary slug or `term.html` include; QnLang remains `[PENDING]`.
+
 ---
 
 ## 5. Type System, Built-in Signatures & Six Orthogonal Domains
@@ -485,6 +487,8 @@ qir-verbalizer-1: <code> at <file>:<line>:<col> — <short>; expected <expected>
 ```
 
 Both channels are emitted for every diagnostic. The {% include term.html id="receipt" text="receipt" %} is the shared evidence boundary; the NL summary is a rendering, not a second diagnosis.
+
+**Verbose telemetry (v0.1.0-draft.28; `T210`).** `qnlangc --verbose` (all modes) adds deterministic telemetry — `b_hat`, `u_op_crit` (= `b_hat − 20`, the critical-path compute term; the tier-hits term of `U_crit` is 0 in the flat per-op charge model, and no tier table is declared in the DCC profile), per-declaration budget pairs, per-callee `F_max` metrics, and Gate-14 `S_max`/`C_max` counts against profile caps, all exact integers — plus observation-only host phase walls (integer ms) kept in a separate `observation` object. Telemetry never enters CBOR, the Exposer readback body, budgets, or any admission decision; default output without `--verbose` is unchanged.
 
 ### 6.4 Worked reference examples
 
@@ -652,7 +656,7 @@ The {% include term.html id="terminal-exactness" text="Terminal Exactness" %} ru
 | `Q(loop) trip(K) B` / `Q(loop) @[trip(K)] B` | declared BR/JMP back-edge block with `trip(K)` ceiling; the branch condition is a `CMP` of the loop counter against `K`, the back edge carries the incremented counter, and the exit block binds the tail. Under `--target qir-enc-5` admission uses the SCC-additive count `Σ\|SCC_i\|·(K+1)^\|BE_i\| <= S_max = 4096`; under `qir-enc-4` the Cartesian `∏(K+1) <= S_max` applies (§6.2). Stage 0 emits the equivalent straight-line `trip(K)` unrolling in block 0 with the same charge and ceiling witness | `K·(body charge + CMP 4 + CONST 4)` U |
 | `Q(variant) V { A(a:T), B(b:T) }` / `Q(match)(v) { A -> eA; B -> eB; }` | variant value is a tagged `TUPLE [tag_idx, payload]` (`FIELD` tag 4 reads the tag); match emits one `CONST arm_idx` + `CMP(tag == arm_idx, rng [0..0])` + `MUL(cmp, lowered arm)` per arm and sums the guarded results with `ADD` — exhaustive deterministic dispatch with no implicit fallthrough. **T108**: the raw `OP_CMP` (`-1/0/1`) is first folded to `{0,1}` via `1 - cmp * cmp` before arm weighting/sum; Stage 0B evaluates all arm bodies eagerly in the single entry block, while future `BR`/`JMP` multi-block dispatch remains a separate structural task | `n·(CONST 4 + CMP 4 + MUL 4 + arm) + (n−1)·ADD 4` (T108 adds `CMP 1`, `MUL 4`, `CONST 4`, `SUB 4` per arm) |
 
-**Algorithm-Agility Boundary.** The `sha-256:` digest in `Q(use)` and the `4×u64` digest layout in `Q(hash)` are only the Rung-0 / `qir-enc-5` initial baseline; future hash algorithms extend through versioned profiles, migration receipts, and re-witnessing under `docs/simemp.md` §4.3 and `docs/boc.md` §9.6, never by silently changing a committed byte.
+**Algorithm-Agility Boundary.** The `sha-256:` digest in `Q(use)` and the `4×u64` digest layout in `Q(hash)` are only the Rung-0 / `qir-enc-5` initial baseline; future hash algorithms extend through versioned profiles, migration receipts, and re-witnessing under `docs/simemp.md` §4.3 and `docs/boc.md` §9.6, never by silently changing a committed byte. **`u_op_crit` (T210):** `B_hat = 20` (gateway) `+ U_op_crit`, where `U_op_crit` is the `max_path_charge` DP value (longest causal path including callee interiors folded per traversal); `qnlangc` reports it under `--verbose` only.
 
 Two §6.4 ambiguities are resolved here explicitly, not by inference:
 
