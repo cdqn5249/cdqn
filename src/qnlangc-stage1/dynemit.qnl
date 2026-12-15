@@ -383,7 +383,8 @@ Q(pattern) build_words(nodes : Q(array)<u64, cap(16)>) -> Q(array)<u64, cap(64)>
   (nlen > Q(1)) -> t327 : u64;
   Q(arr_get)(a179, Q(1)) -> t328 : u64;
   Q(band)(Q(bshr)(t328, Q(16)), Q(255)) -> t329 : u64;
-  t329 - Q(48) -> t330 : u64;
+  t329 + Q(208) -> t329208 : u64;
+  Q(band)(t329208, Q(255)) -> t330 : u64;
   Q(band)(Q(bshr)(t328, Q(8)), Q(1)) -> t331 : u64;
   Q(band)(t328, Q(255)) -> t332 : u64;
   (t332 != Q(0)) -> t333 : u64;
@@ -554,7 +555,8 @@ Q(pattern) build_words(nodes : Q(array)<u64, cap(16)>) -> Q(array)<u64, cap(64)>
   (nlen > Q(2)) -> t498 : u64;
   Q(arr_get)(a179, Q(2)) -> t499 : u64;
   Q(band)(Q(bshr)(t499, Q(16)), Q(255)) -> t500 : u64;
-  t500 - Q(48) -> t501 : u64;
+  t500 + Q(208) -> t500208 : u64;
+  Q(band)(t500208, Q(255)) -> t501 : u64;
   Q(band)(Q(bshr)(t499, Q(8)), Q(1)) -> t502 : u64;
   Q(band)(t499, Q(255)) -> t503 : u64;
   (t503 != Q(0)) -> t504 : u64;
@@ -725,7 +727,8 @@ Q(pattern) build_words(nodes : Q(array)<u64, cap(16)>) -> Q(array)<u64, cap(64)>
   (nlen > Q(3)) -> t669 : u64;
   Q(arr_get)(a179, Q(3)) -> t670 : u64;
   Q(band)(Q(bshr)(t670, Q(16)), Q(255)) -> t671 : u64;
-  t671 - Q(48) -> t672 : u64;
+  t671 + Q(208) -> t671208 : u64;
+  Q(band)(t671208, Q(255)) -> t672 : u64;
   Q(band)(Q(bshr)(t670, Q(8)), Q(1)) -> t673 : u64;
   Q(band)(t670, Q(255)) -> t674 : u64;
   (t674 != Q(0)) -> t675 : u64;

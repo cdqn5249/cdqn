@@ -3,8 +3,8 @@ Q(kappa) dyadic;
 Q(domain) Qm;
 Q(mode) L0;
 Q(use) lexer : "lexer.qnl" @ sha-256:b768079d5be004d8f77269d37b5d51eeee76b43597b037c3fd2ff3a454fe9cc3;
-Q(use) parser : "parser.qnl" @ sha-256:39bb0068a4a91b40bb273bd1712ce2dbf9b55e014aa75761f25b94901b35301d;
-Q(use) em : "emit.qnl" @ sha-256:af1df81a784e26da22626d734b75581dc311e30855cbae7cd57ed537d571484e;
+Q(use) parser : "parser.qnl" @ sha-256:98c4b622f1b02f4ef4ede7e42fba0028ae76296d459a8b9a428b1c3e2f2ee12f;
+Q(use) em : "emit.qnl" @ sha-256:c988dd149dd86c320493c1a6591b542022b6aa8ac49534b227a2bf16fb457007;
 
 Q(pattern) lex_all(srcb : Q(array)<u64, cap(16)>) -> Q(array)<u64, cap(16)> ![may_emit(receipt)] {
   Q(fold) srcb over [Q(1)..<Q(16)] init(Q(arr_set)(Q(arr_new)<u64, cap(16)>, Q(0), Q(0))) as (acc, i) {
@@ -363,10 +363,12 @@ Q(pattern) emit_program(nodes : Q(array)<u64, cap(16)>) -> Q(array)<u64, cap(56)
   bg1 + bg2 -> astbx : u64;
   Q(bshr)(astx, Q(16)) -> sha : u64;
   Q(band)(sha, Q(255)) -> lva : u64;
-  lva - Q(48) -> va : u64;
+  lva + Q(208) -> lva208 : u64;
+  Q(band)(lva208, Q(255)) -> va : u64;
   Q(bshr)(astbx, Q(16)) -> shb : u64;
   Q(band)(shb, Q(255)) -> lvb : u64;
-  lvb - Q(48) -> vb : u64;
+  lvb + Q(208) -> lvb208 : u64;
+  Q(band)(lvb208, Q(255)) -> vb : u64;
   (va != Q(0)) -> ne0a : u64;
   ne0a * ne0a -> sq0a : u64;
   Q(1) - sq0a -> eq0a : u64;

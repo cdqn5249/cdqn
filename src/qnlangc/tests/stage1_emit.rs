@@ -8,8 +8,8 @@ use std::process::Command;
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 const PIN_TYPES: &str = "be1e5d8919845ffdd5d3ab80576edb6a33df05855a1b8c5218ec7c6253865b0e";
 const PIN_LEXER: &str = "b768079d5be004d8f77269d37b5d51eeee76b43597b037c3fd2ff3a454fe9cc3";
-const PIN_PARSER: &str = "39bb0068a4a91b40bb273bd1712ce2dbf9b55e014aa75761f25b94901b35301d";
-const PIN_EMIT: &str = "af1df81a784e26da22626d734b75581dc311e30855cbae7cd57ed537d571484e";
+const PIN_PARSER: &str = "98c4b622f1b02f4ef4ede7e42fba0028ae76296d459a8b9a428b1c3e2f2ee12f";
+const PIN_EMIT: &str = "c988dd149dd86c320493c1a6591b542022b6aa8ac49534b227a2bf16fb457007";
 const PIN_CBOR: &str = "67e02e4228d062926c353bbfb44af4798b42f27417cb46cfa72669770a34e766";
 
 fn stage1(name: &str) -> PathBuf {

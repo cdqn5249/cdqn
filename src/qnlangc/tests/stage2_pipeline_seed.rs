@@ -17,8 +17,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 const PIN_TYPES_CRLF: &str = "be1e5d8919845ffdd5d3ab80576edb6a33df05855a1b8c5218ec7c6253865b0e";
 const PIN_LEXER_LF: &str = "b768079d5be004d8f77269d37b5d51eeee76b43597b037c3fd2ff3a454fe9cc3";
-const PIN_PARSER_LF: &str = "39bb0068a4a91b40bb273bd1712ce2dbf9b55e014aa75761f25b94901b35301d";
-const PIN_EMIT_LF: &str = "af1df81a784e26da22626d734b75581dc311e30855cbae7cd57ed537d571484e";
+const PIN_PARSER_LF: &str = "98c4b622f1b02f4ef4ede7e42fba0028ae76296d459a8b9a428b1c3e2f2ee12f";
+const PIN_EMIT_LF: &str = "c988dd149dd86c320493c1a6591b542022b6aa8ac49534b227a2bf16fb457007";
 const PIN_CBOR: &str = "67e02e4228d062926c353bbfb44af4798b42f27417cb46cfa72669770a34e766";
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -382,6 +382,12 @@ fn pipeline_add00_byte_exact() {
     run_case("add00", "0+0->x; a->b;;", "Q(0)+Q(0)", 412, 44, 6, 0);
 }
 
+// T212: three-digit literal lane (0..255) end-to-end byte-exact.
+#[test]
+fn pipeline_lit200_byte_exact() {
+    run_case("lit200", "200->x; a->b;;", "Q(200)", 291, 36, 4, 200);
+}
+
 // T204 (A5): pipeline.qnl `emit_program` sentinel guard end-to-end.
 // A lex->parse->emit stream cannot reach the guard: every invalid
 // transition tried (`3++4`, `-3+4`, `3+*4`, `3+4+5`, `++3` — CLI sweep
@@ -708,4 +714,11 @@ fn pipeline_bind_then_op_nodes_fail_closed() {
         &[0, 3407992, 3342848, 0, 0, 0, 0, 0],
         false,
     );
+}
+
+// T212: >255 literal overflow latches poison in parse_step; the sentinel
+// bind then makes emit_program select empty (no mod-256 wraparound).
+#[test]
+fn pipeline_overflow_256_fails_closed_empty() {
+    assert_fail_closed("ovf256", &stream_codes("256->x; a->b;;"), true);
 }
