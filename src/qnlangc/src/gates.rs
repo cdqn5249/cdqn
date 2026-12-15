@@ -20,6 +20,11 @@ enum CtxFrame {
         /// T182: names flowing out of the loop tail (carried versions).
         live_out: Vec<String>,
         tail_node: Option<NodeId>,
+        /// T211: the body ends in an unconditional direct `Q(break)`
+        /// (tail break, or last statement of a tail-less block), so the
+        /// fallthrough/latch path is unreachable and per-exit
+        /// reconciliation requires consumption only at break snapshots.
+        tail_is_break: bool,
     },
 }
 
@@ -514,7 +519,7 @@ fn walk(f: &mut Facts, p: &Program, id: NodeId, stmt: bool) {
             let lid = f.next_loop;
             f.next_loop += 1;
             let (live_out, tail_node) = loop_tail_info(p, *body);
-            f.ctx_stack.push(CtxFrame::Loop { id: lid, body_scope, binders: binders.clone(), live_out, tail_node });
+            f.ctx_stack.push(CtxFrame::Loop { id: lid, body_scope, binders: binders.clone(), live_out, tail_node, tail_is_break: false });
             walk(f, p, *body, false);
             f.ctx_stack.pop();
         }
@@ -530,7 +535,15 @@ fn walk(f: &mut Facts, p: &Program, id: NodeId, stmt: bool) {
             let lid = f.next_loop;
             f.next_loop += 1;
             let (live_out, tail_node) = loop_tail_info(p, *body);
-            f.ctx_stack.push(CtxFrame::Loop { id: lid, body_scope, binders: Vec::new(), live_out, tail_node });
+            // T211: unconditional direct break at the body tail?
+            let tail_is_break = match &p.node(*body).kind {
+                NodeKind::Block { stmts, tail } => match tail {
+                    Some(t) => matches!(&p.node(*t).kind, NodeKind::Break { .. }),
+                    None => stmts.last().map(|s| matches!(&p.node(*s).kind, NodeKind::Break { .. })).unwrap_or(false),
+                },
+                _ => matches!(&p.node(*body).kind, NodeKind::Break { .. }),
+            };
+            f.ctx_stack.push(CtxFrame::Loop { id: lid, body_scope, binders: Vec::new(), live_out, tail_node, tail_is_break });
             f.break_loop_scopes.push((lid, body_scope));
             walk(f, p, *body, false);
             f.ctx_stack.pop();
@@ -562,6 +575,9 @@ fn walk(f: &mut Facts, p: &Program, id: NodeId, stmt: bool) {
                         ));
                     } else {
                         f.break_loop_ids.insert(lid);
+                        // T211: synthetic break event for per-exit affine
+                        // reconciliation (mirrors the $wallclock synthetics).
+                        f.calls.push(("$break".into(), value.iter().map(|v| *v).collect(), sp, f.current_scope, f.ctx_stack.clone(), id));
                     }
                 }
             }
@@ -857,6 +873,10 @@ enum AffineFrame {
         arm_scopes: Vec<usize>,
         cur_arm: u32,
         cur_scope: usize,
+        /// T211: arm indices terminated by `Q(break)` — they do not flow
+        /// to the branch join and are excluded from join unanimity (their
+        /// consumption is reconciled per-exit at the enclosing loop).
+        arm_breaks: HashSet<usize>,
     },
     Loop {
         id: u32,
@@ -865,6 +885,12 @@ enum AffineFrame {
         live_out: Vec<String>,
         tail_node: Option<NodeId>,
         base: HashSet<(usize, String)>,
+        /// T211: consumed-state snapshots at each `$break` targeting this
+        /// loop (per-exit reconciliation at finalize).
+        break_states: Vec<HashSet<(usize, String)>>,
+        /// T211: body ends in an unconditional direct break (see
+        /// `CtxFrame::Loop.tail_is_break`).
+        tail_is_break: bool,
     },
 }
 
@@ -897,7 +923,7 @@ impl<'a> AffineState<'a> {
 
     fn finalize_top(&mut self, diags: &mut Vec<Diag>) {
         match self.stack.pop().expect("finalize on nonempty stack") {
-            AffineFrame::Branch { group, base, mut arm_states, mut arm_scopes, .. } => {
+            AffineFrame::Branch { group, base, mut arm_states, mut arm_scopes, arm_breaks, .. } => {
                 arm_states.push(self.consumed.clone());
                 // T182: arms with no recorded calls are untouched (base);
                 // metadata scopes keep relevance alignment for padded arms.
@@ -917,14 +943,22 @@ impl<'a> AffineState<'a> {
                     // relevant witnesses; declarations outside the branch
                     // must agree across every arm.
                     let decl_inside = arm_scopes.iter().any(|&sc| sc != usize::MAX && self.scope_inside(k.0, sc));
-                    let relevant: Vec<bool> = if decl_inside {
-                        arm_states.iter().zip(&arm_scopes)
-                            .filter(|(_, sc)| **sc != usize::MAX && self.scope_inside(k.0, **sc))
-                            .map(|(s, _)| s.contains(k))
-                            .collect()
-                    } else {
-                        arm_states.iter().map(|s| s.contains(k)).collect()
-                    };
+                    // T211: arms terminated by Q(break) do not flow to this
+                    // join and are excluded from unanimity (reconciled
+                    // per-exit at the enclosing loop frame instead).
+                    let mut relevant: Vec<bool> = Vec::new();
+                    for (idx, (s, sc)) in arm_states.iter().zip(&arm_scopes).enumerate() {
+                        if arm_breaks.contains(&idx) {
+                            continue;
+                        }
+                        if decl_inside && !(*sc != usize::MAX && self.scope_inside(k.0, *sc)) {
+                            continue;
+                        }
+                        relevant.push(s.contains(k));
+                    }
+                    if relevant.is_empty() {
+                        continue;
+                    }
                     let all = relevant.iter().all(|&x| x);
                     let any = relevant.iter().any(|&x| x);
                     if all {
@@ -947,7 +981,7 @@ impl<'a> AffineState<'a> {
                 }
                 self.consumed = post;
             }
-            AffineFrame::Loop { body_scope, base, .. } => {
+            AffineFrame::Loop { body_scope, base, break_states, tail_is_break, .. } => {
                 // Keep loop-external state; retain consumptions of
                 // containers declared inside the loop (for the sweep) and
                 // captured attempts (already diagnosed; avoid a duplicate
@@ -956,6 +990,53 @@ impl<'a> AffineState<'a> {
                 for k in self.consumed.iter() {
                     if self.scope_inside(k.0, body_scope) || !base.contains(k) {
                         post.insert(k.clone());
+                    }
+                }
+                // T211 per-exit reconciliation: a container first declared
+                // inside this body must be consumed on EVERY reachable
+                // exit — each recorded $break snapshot and the
+                // fallthrough/latch path (unless the body ends in an
+                // unconditional direct break). This replaces the T198 v1
+                // blanket ban on body-local containers in break loops.
+                let mut inside_keys: HashSet<(usize, String)> = HashSet::new();
+                for s in &break_states {
+                    for k in s {
+                        if self.scope_inside(k.0, body_scope) {
+                            inside_keys.insert(k.clone());
+                        }
+                    }
+                }
+                for k in self.consumed.iter() {
+                    if self.scope_inside(k.0, body_scope) {
+                        inside_keys.insert(k.clone());
+                    }
+                }
+                for (name, _, _, cscope) in &self.f.containers {
+                    if self.scope_inside(*cscope, body_scope) {
+                        inside_keys.insert((*cscope, name.clone()));
+                    }
+                }
+                for k in &inside_keys {
+                    let on_all_breaks = break_states.iter().all(|s| s.contains(k));
+                    let ok = on_all_breaks && (tail_is_break || self.consumed.contains(k));
+                    if ok {
+                        post.insert(k.clone());
+                    } else {
+                        post.remove(k);
+                        // A branch join may already have diagnosed this key
+                        // as inconsistent; do not double-report.
+                        if !self.inconsistent.contains(k) {
+                            self.inconsistent.insert(k.clone());
+                            let sp = self.first_span.get(k).copied().unwrap_or(Span { line: 1, col: 1 });
+                            diags.push(Diag::new(
+                                "E_AFFINE_MISSING_DROP",
+                                sp,
+                                "governed container consumed on only some loop exits",
+                                "consumed on every loop exit (each Q(break) and the fallthrough)",
+                                format!("{} outstanding on a loop exit", k.1),
+                                "consume the container before Q(break) and on the latch path, or declare it outside the loop",
+                            ));
+                        }
                     }
                 }
                 self.consumed = post;
@@ -1017,9 +1098,10 @@ impl<'a> AffineState<'a> {
                         base,
                         cur_arm: *arm,
                         cur_scope: *scope,
+                        arm_breaks: HashSet::new(),
                     });
                 }
-                CtxFrame::Loop { id, body_scope, binders, live_out, tail_node } => {
+                CtxFrame::Loop { id, body_scope, binders, live_out, tail_node, tail_is_break } => {
                     self.stack.push(AffineFrame::Loop {
                         id: *id,
                         body_scope: *body_scope,
@@ -1027,6 +1109,8 @@ impl<'a> AffineState<'a> {
                         live_out: live_out.clone(),
                         tail_node: *tail_node,
                         base: self.consumed.clone(),
+                        break_states: Vec::new(),
+                        tail_is_break: *tail_is_break,
                     });
                 }
             }
@@ -1825,6 +1909,26 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> (Vec<Diag>, Gat
     };
     for (name, args, sp, scope, ctx, call_id) in &f.calls {
         ev.adjust(ctx, &mut d);
+        if name == "$break" {
+            // T211: snapshot per-exit consumption onto the innermost loop
+            // frame and mark every enclosing branch arm break-terminated
+            // (such arms do not flow to the branch join).
+            let snapshot = ev.consumed.clone();
+            for fr in ev.stack.iter_mut() {
+                if let AffineFrame::Branch { arm_breaks, cur_arm, .. } = fr {
+                    arm_breaks.insert(*cur_arm as usize);
+                }
+            }
+            if let Some(frame) = ev.stack.iter_mut().rev().find_map(|fr| match fr {
+                AffineFrame::Loop { .. } => Some(fr),
+                _ => None,
+            }) {
+                if let AffineFrame::Loop { break_states, .. } = frame {
+                    break_states.push(snapshot);
+                }
+            }
+            continue;
+        }
         if name == "__ret" {
             // T150: container tail return transfers ownership out.
             let target = args.first().map(|a| p_node_name(p, *a)).unwrap_or_default();
@@ -1977,49 +2081,9 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> (Vec<Diag>, Gat
             "move Q(break) into a bounded Q(loop) body under dcc_loop_1 or remove it",
         ));
     }
-    // T198 affine v1: a loop whose body contains Q(break) may not
-    // declare governed containers inside the body (first declaration):
-    // consumption after the break point is unreachable on the break
-    // path, so walk-order consumption cannot witness it. Carried
-    // rebinds of containers first declared outside the body stay
-    // admitted. (Proper LoopExit reconciliation is a follow-up.)
-    {
-        let inside = |scope: usize, body_scope: usize| {
-            let mut cur = Some(scope);
-            while let Some(s) = cur {
-                if s == body_scope {
-                    return true;
-                }
-                cur = f.scope_parents.get(s).copied().flatten();
-            }
-            false
-        };
-        for (lid, body_scope) in &f.break_loop_scopes {
-            if !f.break_loop_ids.contains(lid) {
-                continue;
-            }
-            for (name, cspan, _, cscope) in &f.containers {
-                if !inside(*cscope, *body_scope) {
-                    continue;
-                }
-                let declared_outside = f
-                    .containers
-                    .iter()
-                    .any(|(n2, _, _, s2)| n2 == name && !inside(*s2, *body_scope));
-                if !declared_outside {
-                    d.push(Diag::new(
-                        "E_LOWERING_AMBIGUOUS",
-                        *cspan,
-                        "container declared inside a Q(break) loop body",
-                        "containers declared outside the loop body",
-                        &format!("{} first declared in loop body", name),
-                        "move the container declaration outside the loop (carried rebinds stay admitted) or drop it before Q(break)",
-                    ));
-                    break;
-                }
-            }
-        }
-    }
+    // T211: the T198 v1 blanket ban on body-local containers in
+    // Q(break) loops is superseded by per-exit reconciliation in
+    // AffineFrame::Loop finalize (see $break snapshots there).
 
     // §3.1 operator hygiene beyond the parser: bare '/' and '==='.
     let mut in_unit = 0i32;

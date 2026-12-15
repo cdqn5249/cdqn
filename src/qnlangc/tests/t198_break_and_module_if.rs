@@ -256,13 +256,18 @@ fn break_rejections_lowering() {
 }
 
 #[test]
-fn break_body_local_container_rejected() {
+fn break_body_local_container_per_exit_admitted() {
+    // T211: supersedes the T198 v1 blanket ban — the container is dropped
+    // before the branch on every path (break path included), so per-exit
+    // reconciliation admits it and it executes cleanly.
     let src = format!(
         "{}Q(loop) @[trip(3)] {{\n  Q(arr_new)<u64, cap(4)> -> la : Q(array)<u64, cap(4)>;\n  Q(arr_set)(la, Q(0), Q(7)) -> la2 : Q(array)<u64, cap(4)>;\n  Q(drop)(la2);\n  Q(2:if)(Q(1)) {{ T -> {{ Q(break)(Q(1)); }}; F -> {{ -> Q(0) }}; }};\n  -> Q(1)\n}} -> out : u64;\nemit receipt;\n",
         LOOP_GROUND
     );
     let codes = gate_codes(&src);
-    assert!(codes.iter().any(|c| c == "E_LOWERING_AMBIGUOUS"), "body-local container under break must reject: {codes:?}");
+    assert!(codes.is_empty(), "per-exit-consumed body-local container must admit: {codes:?}");
+    let trace = exec_ok(&src, "qir-enc-5", "body_local_per_exit");
+    assert!(trace.contains("outcome: SUCCESS"), "{trace}");
 }
 
 #[test]
