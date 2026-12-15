@@ -285,6 +285,19 @@ fn width_of_hi(hi: u64) -> u64 {
     if hi <= 255 { 8 } else if hi <= 65535 { 16 } else if hi <= u32::MAX as u64 { 32 } else { 64 }
 }
 
+/// T207: declared arity of the zero-cost identity surface (§7.1 step 2).
+/// `None` for every other callee name. A zero-argument application used to
+/// index an empty slice in `value`, so the arity is checked before the
+/// operand is read; `scale_leaf`/`align` are unary, the four erasure
+/// built-ins carry the value plus their declared witness argument.
+fn identity_arity(name: &str) -> Option<usize> {
+    match name {
+        "scale_leaf" | "align" | "cut" | "drop" | "reuse" => Some(1),
+        "leash" | "metabolic_cap" | "may_emit" | "modal_as" => Some(2),
+        _ => None,
+    }
+}
+
 
 /// First declared `cap(N)` in source order (legacy string scan).
 fn cap_any(t: &QType) -> Option<u64> {
@@ -304,7 +317,6 @@ fn ctor_cap(args: &str) -> Option<u64> {
 }
 
 struct Normalized {
-    bypass: HashMap<NodeId, NodeId>,
     commutative_sorted: HashMap<NodeId, (NodeId, NodeId)>,
     frozen_zoom: HashMap<NodeId, (i64, i64)>,
 }
@@ -353,7 +365,7 @@ fn zoom_normalize(q: i64, z: i64) -> (i64, i64) {
 }
 
 fn normalize(p: &Program) -> Normalized {
-    let mut n = Normalized { bypass: HashMap::new(), commutative_sorted: HashMap::new(), frozen_zoom: HashMap::new() };
+    let mut n = Normalized { commutative_sorted: HashMap::new(), frozen_zoom: HashMap::new() };
     // T108: constant bindings for the zoom mantissa, restricted to names bound
     // exactly once (a fold binder or block argument is never guessed).
     let mut bind_count: HashMap<String, usize> = HashMap::new();
@@ -380,9 +392,6 @@ fn normalize(p: &Program) -> Normalized {
     }
     for id in 0..p.arena.len() {
         match &p.arena[id].kind {
-            NodeKind::Call { name, args } if name == "Q(bypass)" && args.len() == 1 => {
-                n.bypass.insert(id, args[0]);
-            }
             NodeKind::Binary { op, lhs, rhs } if op == "+" || op == "*" => {
                 let (a, b) = if p.arena[*lhs].digest <= p.arena[*rhs].digest { (*lhs, *rhs) } else { (*rhs, *lhs) };
                 n.commutative_sorted.insert(id, (a, b));
@@ -1106,11 +1115,6 @@ fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &
     fn charge_now(&self) -> u64 {
         self.op_tags.iter().zip(&self.hash_bnds).map(|(t, b)| charge_at(*t, *b)).sum()
     }
-    fn resolve(&self, id: NodeId) -> NodeId {
-        let mut x = id;
-        while let Some(&y) = self.norm.bypass.get(&x) { x = y; }
-        x
-    }
 
     fn bind_ref(&mut self, name: String, ty: Option<&str>, r: u64) {
         self.refs.insert(name.clone(), r);
@@ -1550,7 +1554,6 @@ fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &
     }
 
     fn value(&mut self, id: NodeId, declared_ty: Option<&str>) -> Option<u64> {
-        let id = self.resolve(id);
         let node = self.p.node(id);
         let sp = node.span;
         let hi = declared_ty
@@ -1559,7 +1562,18 @@ fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &
             .unwrap_or(u64::MAX);
         match &node.kind {
             NodeKind::QPrim { core, neg, .. } => {
-                let v = core.parse::<u64>().unwrap_or(0);
+                // T207: only a numeric anchor is a constant. A symbolic head
+                // (`Q(bypass)`, `Q(6:sym)`) has no declared lowering; decoding
+                // it as `Q(0)` would silently zero a symbolic value.
+                let v = match core.parse::<u64>() {
+                    Ok(v) => v,
+                    Err(_) => {
+                        self.diags.push(diag("E_LOWERING_AMBIGUOUS", sp, "construct has no declared lowering",
+                            "a numeric Q(k) anchor value", &format!("symbolic qprim {}", core),
+                            "use a numeric anchor, a declared builtin call, or a declared binding"));
+                        return None;
+                    }
+                };
                 let mut imm = int_pos(v);
                 if *neg && v > 0 { imm[0] = TT_INT_NEG; }
                 let mut ops = imm;
@@ -1699,8 +1713,14 @@ fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &
                     if let NodeKind::Ident(fname) = &self.p.node(args[0]).kind {
                         let fname = fname.clone();
                         let rest = args[1..].to_vec();
-                        if matches!(fname.as_str(), "scale_leaf" | "align" | "leash" | "metabolic_cap"
-                            | "modal_as" | "may_emit" | "cut" | "drop" | "reuse") {
+                        if let Some(want) = identity_arity(fname.as_str()) {
+                            if rest.len() != want {
+                                self.diags.push(diag("E_LOWERING_AMBIGUOUS", sp, "construct has no declared lowering",
+                                    &format!("{} operand(s) for {}", want, fname),
+                                    &format!("{} with {}", fname, rest.len()),
+                                    "apply the declared arity of the identity"));
+                                return None;
+                            }
                             return self.value(rest[0], declared_ty);
                         }
                         if fname == "zoom" {
@@ -1955,8 +1975,14 @@ fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &
                 if name == "zoom" {
                     return self.emit_zoom(id, hi, sp);
                 }
-                if matches!(name.as_str(), "scale_leaf" | "align" | "leash" | "metabolic_cap"
-                    | "modal_as" | "may_emit" | "cut" | "drop" | "reuse") && !args.is_empty() {
+                if let Some(want) = identity_arity(name.as_str()) {
+                    if args.len() != want {
+                        self.diags.push(diag("E_LOWERING_AMBIGUOUS", sp, "construct has no declared lowering",
+                            &format!("{} operand(s) for {}", want, name),
+                            &format!("{} with {}", name, args.len()),
+                            "apply the declared arity of the identity"));
+                        return None;
+                    }
                     return self.value(args[0], declared_ty);
                 }
                 self.diags.push(diag("E_LOWERING_AMBIGUOUS", sp, "construct has no declared lowering",

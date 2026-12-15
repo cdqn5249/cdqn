@@ -57,3 +57,70 @@ fn declared_budget_exceedance_is_loud() {
     assert!(!r.ok && r.cbor.is_none());
     println!("{}", r.diagnostics.iter().find(|d| d.code == "E_SMAX_OR_BUDGET").unwrap().channel_b("budget.qnl"));
 }
+
+// T207: the zero-cost identity surface (§7.1 step 2) must lower to the same
+// SSA ref with no opcode. `scale_leaf`/`align` are unary identities; the
+// four erasure built-ins carry a declared witness argument.
+const T207_HEADER: &str = "Q(dcc) d;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\nQ(type) T : Qm[-255..255];\nQ(anchor) z : Q(0) : T;\nQ(metric) m : eta(1,1,1);\n";
+
+fn t207_lower(body: &str) -> lower::LowerResult {
+    let src = format!("{}{}", T207_HEADER, body);
+    let p = parser::parse_source(&src).unwrap();
+    lower::lower(&p, &src)
+}
+
+#[test]
+fn t207_identity_builtins_emit_no_opcode() {
+    let plain = t207_lower("Q(1) -> x : T;\nx + Q(2) -> w : T;\n");
+    assert!(plain.ok, "diagnostics: {:?}", plain.diagnostics.iter().map(|d| &d.code).collect::<Vec<_>>());
+    for wrapper in ["scale_leaf", "align"] {
+        let wrapped = t207_lower(&format!("Q(1) -> x : T;\n{wrapper}(x) -> xa : T;\nxa + Q(2) -> w : T;\n"));
+        assert!(wrapped.ok, "{wrapper} diagnostics: {:?}", wrapped.diagnostics.iter().map(|d| &d.code).collect::<Vec<_>>());
+        assert_eq!(wrapped.cbor, plain.cbor, "{wrapper} must not change the envelope");
+        assert_eq!(wrapped.b_hat, plain.b_hat, "{wrapper} must not change B_hat");
+        assert_eq!(wrapped.words, plain.words, "{wrapper} must not emit words");
+    }
+}
+
+#[test]
+fn t207_identity_builtins_require_declared_arity() {
+    for call in ["scale_leaf()", "align()", "leash()", "metabolic_cap()", "modal_as()", "may_emit()"] {
+        let r = t207_lower(&format!("Q(1) -> x : T;\n{call} -> y : T;\n"));
+        assert!(!r.ok, "{call} must fail closed");
+        assert!(r.cbor.is_none(), "{call} must emit no artifact");
+        assert!(
+            r.diagnostics.iter().any(|d| d.code == "E_LOWERING_AMBIGUOUS"),
+            "{call} diagnostics: {:?}",
+            r.diagnostics.iter().map(|d| (&d.code, &d.actual)).collect::<Vec<_>>()
+        );
+    }
+}
+
+#[test]
+fn t207_bypass_call_form_fails_closed() {
+    let r = t207_lower("Q(1) -> x : T;\nQ(bypass)(x) -> y : T;\n");
+    assert!(!r.ok, "Q(bypass)(x) must fail closed");
+    assert!(r.cbor.is_none());
+    assert!(
+        r.diagnostics.iter().any(|d| d.code == "E_LOWERING_AMBIGUOUS"),
+        "diagnostics: {:?}",
+        r.diagnostics.iter().map(|d| (&d.code, &d.actual)).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn t207_symbolic_qprim_values_fail_closed() {
+    for head in ["Q(bypass)", "Q(6:sym)"] {
+        let r = t207_lower(&format!("{head} -> y : T;\n"));
+        assert!(!r.ok, "{head} must fail closed");
+        assert!(r.cbor.is_none(), "{head} must not emit a constant");
+        assert!(
+            r.diagnostics.iter().any(|d| d.code == "E_LOWERING_AMBIGUOUS"),
+            "{head} diagnostics: {:?}",
+            r.diagnostics.iter().map(|d| (&d.code, &d.actual)).collect::<Vec<_>>()
+        );
+    }
+    // A numeric anchor value still lowers, so the check is not vacuous.
+    let ok = t207_lower("Q(7) -> y : T;\n");
+    assert!(ok.ok, "Q(7) diagnostics: {:?}", ok.diagnostics.iter().map(|d| &d.code).collect::<Vec<_>>());
+}

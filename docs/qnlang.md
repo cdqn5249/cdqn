@@ -2,7 +2,7 @@
 layout: default
 title: QnLang — Rung-0 Candidate Specification (High-Level Authoring Language)
 description: QnLang v0.1 Rung-0 — CAE-AST semantic model, operator hygiene, formal EBNF, six-domain type system, zero-concession compiler, and R11' lowering overview
-version: 0.1.0-draft.24
+version: 0.1.0-draft.25
 updated: 2026-12-15
 author: Christophe Duy Quang Nguyen
 license: Scaling Source License (SSL) 1.0
@@ -70,7 +70,7 @@ terms_used:
 | Field | Specification |
 |---|---|
 | **Document Title** | QnLang — Rung-0 Candidate Specification (High-Level Authoring Language) |
-| **Version** | 0.1.0-draft.24 |
+| **Version** | 0.1.0-draft.25 |
 | **Last Updated** | 2026-12-14 |
 | **Author** | Christophe Duy Quang Nguyen |
 | **License** | [Scaling Source License (SSL 1.0)](https://github.com/cdqn5249/cdqn/blob/main/LICENSE.md) |
@@ -179,7 +179,7 @@ Rung-0 fixes one meaning per token; a collision is a compile-time diagnostic:
 | `Q(8)` | frame/permutation anchor |
 | `Q(9)` | agent/delegation anchor |
 
-The {% include term.html id="q-bypass" text="Q(bypass)" %} suite of `Q(6:sym)` is the zero-cost identity surface; {% include term.html id="q-reuse" text="Q(reuse)" %} is the declared lookup surface; direct exact compute is the fallback under the two-axis breakeven of `docs/qnPrimitive.md` §1.15/§5.9.
+The {% include term.html id="q-bypass" text="Q(bypass)" %} suite of `Q(6:sym)` is the zero-cost identity surface; {% include term.html id="q-reuse" text="Q(reuse)" %} is the declared lookup surface; direct exact compute is the fallback under the two-axis breakeven of `docs/qnPrimitive.md` §1.15/§5.9. In the sealed `qnlangc` baseline this surface is `[PENDING]` (T207): the sixteen-rule suite is owned by `docs/qexpr.md` §4.6.1 at Layer 3, `Q(bypass)(e)` and bare `Q(bypass)` / `Q(6:sym)` values fail closed with `E_LOWERING_AMBIGUOUS`, and only the identity wrappers of §7.1 lower at zero cost.
 
 ---
 
@@ -344,6 +344,8 @@ No production introduces an implicit value, a pointer, a floating literal, an un
 
 **Revision record (v0.1.0-draft.24, Axiom 13 — incomplete-bind fail-closed guards in both Stage-2 seeds; `T206`).** This additive record preserves every prior record, table, and §6.4 program verbatim and closes the draft.23 `emit_program` template residual (and its `dynemit` analogue). §7.2 records that the fatal was a value-bound rejection in the template word build, not an index or capacity fault: an absent AST slot decodes as byte `0`, which the digit lane reads as `0 - 48`, yielding word `-0x30000000`, and the container store rejects that write, so a program whose statements never complete a bind (`7;`, `3+4;`, or a bind followed by an unfinished statement) fataled with `EXPRESSION_TOO_COMPLEX` instead of selecting the documented empty result. Both seeds now OR an unpaired-bind predicate into their existing error selectors (`iserr` in `emit_program`, `eerr` in `build_words`), gate the ADD lane with the negation of that selector (`isadd = nzadd * niserr`, identical to the sealed `1 - nztga` whenever the guard is clear), and feed the build the constant `3145728` in place of the raw slot whenever the selector is set, so no absent byte is ever decoded; the existing tail-select then returns the empty array (`emit_program`) or the slot-63 `u64::MAX` marker with an empty frame (`dynemit`). Term isolation was measured on a temp-only copy: the new unpaired terms alone select empty on `7;`, `3+4;` and bind-then-op nodes (`uinc`/`iserr` = `1`) and stay clear (`0`) on the valid single-bind shape, while removing them lets `7;` and `3+4;` fault again and removing the sealed sentinel terms wrongly admits the invalid shapes — so the added terms are load-bearing and do not overlap the sentinel coverage. Every valid program keeps the guard clear and is byte-identical (all six byte-exact pipeline cases and all seventeen `dynemit` cases still match their reference envelopes, with lower `B_hat` == QnIR `B_hat`). Measured `B_hat`: pipeline drivers `38356 -> 38572` (bound `40000` unchanged), `pipeline -> dynemit` e2e `48028 -> 48192`/`48392` (caps `60000` unchanged). Seed LF digests: pipeline `ef55bf30…` (`748` lines), `dynemit` `2039bca0…` (`2451` lines); `types`/`lexer`/`parser`/`emit`/`cbor` untouched. Coverage adds two pipeline tests (via-stream `7;` and `3+4;`; synthetic bind-then-op nodes) and one `dynemit` test (three incomplete shapes), `256` tests total, run as four shards under the runbook's `300s` ceiling. No opcode, charge, or fixture number changes; no new glossary slug or `term.html` include is introduced; QnLang remains `[PENDING]`.
 
+**Revision record (v0.1.0-draft.25, Axiom 13 — `Q(bypass)` contraction coverage and doc alignment; `T207`).** This additive record preserves every prior record, table, and §6.4 program verbatim and closes the recorded `Q(bypass)` zero-coverage residual. Verified at the sealed T206 baseline: the `lower.rs` normalization arm for a call literally named `Q(bypass)` was unreachable (the parser mints that head only as a symbolic `qprim`, never as a `Call`), so the map it filled was always empty, `Q(bypass)(e)` failed closed as an undeclared built-in call, and a bare symbolic `Q(bypass)` or `Q(6:sym)` value decoded silently as `Q(0)`. T207 deletes the dead arm and its resolver, makes a non-numeric symbolic `qprim` value fail closed (`E_LOWERING_AMBIGUOUS`, numeric anchors unchanged), and checks the declared arity of the nine-name zero-cost identity surface before its operand is read (a zero-argument application previously indexed an empty slice instead of diagnosing). The sixteen-rule `OP_BYPASS` suite remains a Layer-3 canonical contraction owned by `docs/qexpr.md` §4.6.1; `qnlangc` normalization does not apply it, and add-`Q(0)` / multiply-by-`Q(1)` shapes keep their ordinary emitted charges. §3.2 and §7.1 below record this sealed status. No opcode, charge, fixture, seed, or pin changes; no new glossary slug or `term.html` include; QnLang remains `[PENDING]`.
+
 ---
 
 ## 5. Type System, Built-in Signatures & Six Orthogonal Domains
@@ -377,14 +379,14 @@ All built-ins used by §4 or §6 have exactly one declared signature:
 | `Q(arr_get)` | `(arr : Q(array)<T, cap(N)>, idx : u64) -> T` | Immutable borrow; does not consume `arr`; static `idx >= N` or negative `idx` rejected by Gate 2/5; dynamic `idx >= len` resolves to `EXPRESSION_TOO_COMPLEX`. |
 | `Q(arr_set)` | `(arr : Q(array)<T, cap(N)>, idx : u64, v : T) -> Q(array)<T, cap(N)>` | Linear consume of `arr`, returning a fresh version; overwrite `0 <= idx < len`, or contiguous append `idx == len && len < N`; `idx > len` or `idx >= N`, negative `idx`, or out-of-bounds value resolves to `EXPRESSION_TOO_COMPLEX`; static violations rejected by Gate 2/5. |
 | `Q(store)` | `(arr : Q(array)<T, cap(N)>, v : T) -> Q(array)<T, cap(N)>` / `(tbl : Q(table)<K, V, cap(N)>, (k : K, v : V)) -> Q(table)<K, V, cap(N)>` | Linear consume returning a fresh version (append/overwrite); lowers to `ARR_SET` (tag 20) / `TBL_SET` (tag 27). |
-| `Q(drop)` | `(c : Q(array)<T, cap(N)> \| Q(table)<K, V, cap(N)>) -> !` | Terminal linear consumption point; unit result, never a value. |
+| `Q(drop)` | `(c : Q(array)<T, cap(N)> \| Q(table)<K, V, cap(N)>) -> !` | Terminal linear consumption point; unit result, never a value. As a statement it is the affine consumption point; its lowering is the same zero-cost identity (T207). |
 | `Q(2:cons)` | `(a : T, b : U) -> Q(tuple)<T, U>` | Pair construction; lowers to `TUPLE` (tag 3) with two field bounds. |
 | `Q(tbl_new)` | `<K, V, cap(N)> -> Q(table)<K, V, cap(N)>` | Linear table constructor. |
 | `Q(halt_with)` | `(r : receipt) -> !` | Terminal exit; requires `may_emit(r)`. |
 | `Q(cut)` | `(v : T) -> T` | Declared proof/search cut; preserves value. |
 | `Q(falsify)` | `Q(falsify) f(params) contract_tag block` | Proof-shaped declaration; requires `may_emit`. |
 | `Q(reuse)` | `(v : T) -> T` | Two-axis memoized reuse at declared tier. |
-| `may_emit` | `(v : T, tag : ident) -> bool` | Emission authorization under `Φ_status`. |
+| `may_emit` | `(v : T, tag : ident) -> bool` | Emission authorization under `Φ_status`. Lowering is the §7.1 zero-cost identity (operand ref returned, T207); the `bool` is the gate-level authorization result, not a lowered SSA value type. |
 | `leash` | `(e : Qphy<unit(U),T>, Emax : uint) -> Qphy<unit(U),T>` | Physical dissipation clamp. |
 | `metabolic_cap` | `(b : Blanket, cap : uint) -> Blanket` | Qbio metabolic clamp. |
 | `Q(band)` / `Q(bor)` / `Q(bxor)` | `(a : u w, b : u w) -> u w`, `w ∈ {8,16,32,64}` | Fixed-width bitwise; both operands must satisfy `0 <= x < 2^w` (`G2`/`G14`). Lowers to `qir-enc-5` tags `32`/`33`/`34`. |
@@ -607,7 +609,7 @@ The {% include term.html id="terminal-exactness" text="Terminal Exactness" %} ru
 
 `R11'` requires a simulation relation from source to QnIR. Rung-0 expresses it as three deterministic steps, not a proof of a theorem:
 
-1. **CAE-AST normalization** — hash-cons, apply `Q(bypass)` identities bottom-up, sort commutative children, freeze `z_min`.
+1. **CAE-AST normalization** — hash-cons, apply `Q(bypass)` identities bottom-up, sort commutative children, freeze `z_min`. (The `Q(bypass)` clause is `[PENDING]` in `qnlangc`; see the §7.1 table row below and `docs/qexpr.md` §4.6.1 for the Layer-3 suite, T207.)
 2. **Domain erasure** — `Qm`/`Qs`/`Qlog`/`Qphy`/`Qchem`/`Qbio` annotations become declared bounds, units, and receipt tags.
 3. **Encoding lowering** — normalized DAG flattens to the explicitly selected target (`qir-enc-4` or `qir-enc-5`) with explicit `trip(K)`, `cap(N)`, `budget(W U)`; byte grammar is owned by QnIR companions. `qnlangc --target qir-enc-4|qir-enc-5` is explicit; no target is guessed.
 
@@ -619,9 +621,10 @@ The {% include term.html id="terminal-exactness" text="Terminal Exactness" %} ru
 | `qprim` into an anchor type | same `CONST`, with the anchor's declared `bnd` | 4 U |
 | `[lo..hi]`, `[lo..<hi]` | `TUPLE` (tag 3) of two `CONST` endpoint values with the declared qtype bound; `..<` records the exclusive endpoint as declared (no implicit decrement) | 4 + 2·4 U |
 | `.exact?` on `Qm[..]` | `CMP` (tag 10) of the value against canonical zero `Q(0)` with `rng = [0..0]`, result `bnd bool <= 1` | 4 + 4 U |
-| `scale_leaf`, `align` | §7.1 normalization identities: fold into the operand's frozen mantissa and `z_min`; no opcode, same SSA ref | 0 U |
+| `scale_leaf`, `align` | §7.1 normalization identities: identity return of the operand ref (a static-constant application is also read by the zoom mantissa fold); no opcode, same SSA ref, one operand (T207) | 0 U |
+| `Q(bypass)(e)`, bare `Q(bypass)`, `Q(6:sym)` | `[PENDING]` no lowering in `qnlangc`: fails closed `E_LOWERING_AMBIGUOUS` in both call and value forms (T207); the sixteen-rule `OP_BYPASS` contraction is Layer-3 canonical semantics (`docs/qexpr.md` §4.6.1), not a `qnlangc` normalization step | no artifact |
 | `zoom(al, z_min)` | **T108**: normalize to `N(q, z_qnir)` with `z_qnir = -z_min` and odd mantissa (`z_min > 0` → `INT_NEG` exponent; canonical zero `(0,0)`). `z_qnir == 0` canonicalizes to an integer `CONST` (`INT_POS`/`INT_NEG`); `m > 0 && z_qnir != 0` emits `ZOOM(N(q), z_qnir)`; `m < 0 && z_qnir != 0` fails closed `E_LOWERING_AMBIGUOUS` under the frozen non-negative-mantissa contract (`value.rs:181–186`, qm.md §4.3) | 4 U |
-| `leash`, `metabolic_cap`, `may_emit`, `modal_as`, `cut`, `drop`, `reuse` | domain-erasure identities (§7.1 step 2): same SSA ref, authorization/affine burn recorded as a receipt witness; no opcode | 0 U |
+| `leash`, `metabolic_cap`, `may_emit`, `modal_as`, `cut`, `drop`, `reuse` | domain-erasure identities (§7.1 step 2): same SSA ref; no opcode and no receipt witness emitted (T207); declared arity is one operand for `cut`/`drop`/`reuse` and two (value plus declared witness) for `leash`/`metabolic_cap`/`may_emit`/`modal_as` | 0 U |
 | `Q(2:cons)(a,b)` | `TUPLE` (tag 3), `cnt = 2`, two field `bnd`s, refs `a, b` | 4 U |
 | `Q(metric_dot)(a,b)` | **T108**: scalar operands lower to `OP_MUL` (tag 7) with the declared element bound, then the enclosing `=` becomes `CMP` (tag 10) against `Q(0)` with `rng = [-1..1]`, result `bnd bool <= 1`; equal-arity `Q(tuple)` operands contract element-wise via `FIELD` (tag 4) + `MUL` + `ADD` instead of applying `MUL` to the tuples | 4 + 4 U (scalar); tuple contraction adds `FIELD`/`MUL`/`ADD` per element |
 | `Q(arr_new)<T,cap(N)>` | tag 17 with `bnd(cap N)`, `bnd(elem bound of T)`, `ext = 0` | 4 U |
