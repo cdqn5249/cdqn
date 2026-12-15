@@ -2,7 +2,7 @@
 layout: default
 title: QnLang — Rung-0 Candidate Specification (High-Level Authoring Language)
 description: QnLang v0.1 Rung-0 — CAE-AST semantic model, operator hygiene, formal EBNF, six-domain type system, zero-concession compiler, and R11' lowering overview
-version: 0.1.0-draft.26
+version: 0.1.0-draft.27
 updated: 2026-12-15
 author: Christophe Duy Quang Nguyen
 license: Scaling Source License (SSL) 1.0
@@ -70,7 +70,7 @@ terms_used:
 | Field | Specification |
 |---|---|
 | **Document Title** | QnLang — Rung-0 Candidate Specification (High-Level Authoring Language) |
-| **Version** | 0.1.0-draft.26 |
+| **Version** | 0.1.0-draft.27 |
 | **Last Updated** | 2026-12-15 |
 | **Author** | Christophe Duy Quang Nguyen |
 | **License** | [Scaling Source License (SSL 1.0)](https://github.com/cdqn5249/cdqn/blob/main/LICENSE.md) |
@@ -348,6 +348,8 @@ No production introduces an implicit value, a pointer, a floating literal, an un
 
 **Revision record (v0.1.0-draft.26, Axiom 13 — `may_emit` bool lowering and value-position `Q(drop)` rejection; `T208`).** This additive record preserves every prior record, table, and §6.4 program verbatim and closes the draft.25 `may_emit` result-type and `Q(drop)` value-form residuals. §5.2/§7.1 record that `may_emit(v, tag)` lowering now evaluates `v` under its own bound, discards the ref, and emits bool `CONST 1` at 4 U (the operand's value and bound no longer alias the result; `may_emit(Q(0), receipt)` and `may_emit(Q(42), receipt)` both execute as `Q(1)` and take the true arm of a `Q(2:if)`), and that `Q(drop)`/`drop` outside bare-statement position (bind target, operand, argument, or tail) is rejected at gates with `E_LOWERING_AMBIGUOUS` while statement-position consumption is unchanged. The affine consume switch now matches the effective callee name, so the plain `drop(c);` form consumes its container instead of the callee ident. Fixture envelopes for `qphy`/`qbio` change by the added bool `CONST` (recorded in the T208 receipt); no seed, pin, or opcode changes. No new glossary slug or `term.html` include; QnLang remains `[PENDING]`.
 
+**Revision record (v0.1.0-draft.27, Axiom 13 — AST-accurate Gate-8/11/13 enforcement; `T209`).** This additive record preserves every prior record, table, and §6.4 program verbatim. §6.2 records that gates 8 and 13 no longer scan raw source text for `may_emit(`: authorization comes from parsed contract tags and expression `may_emit(...)` calls by effective callee name, a `may_emit = false` profile rejects both forms (plus `emit` and `Q(halt_with)` in either call form, closing the plain-form `halt_with(x)` evasion), and gate 11 fires only on a real `Q(0)` node when no `Q(anchor)` is declared. The dead `halt_withs` collection is removed. Gate 4's textual `PROMOTE` witness and the §3.1 lexical hygiene scan are unchanged (residuals in the T208/T209 receipts). No seed, pin, opcode, or envelope changes; no new glossary slug or `term.html` include; QnLang remains `[PENDING]`.
+
 ---
 
 ## 5. Type System, Built-in Signatures & Six Orthogonal Domains
@@ -455,6 +457,8 @@ All built-ins used by §4 or §6 have exactly one declared signature:
 | 14 | `E_SMAX_OR_BUDGET` | Structural DP states exceed `S_max = 4096` or declared budget is insufficient. |
 
 Plus the standing invariant `E_NAMESPACE_COLLISION`: SSA names are never rebound. A program passing all gates is *admissible*, not proven.
+
+**Gate-8/11/13 AST enforcement (v0.1.0-draft.27; `T209`).** Gates 8 and 13 authorization is AST-accurate: a contract tag `![may_emit(...)]` (counted from the parsed contract items) or an expression `may_emit(...)` call (either form, by effective callee name) authorizes; a textual `may_emit(` inside a string literal authorizes nothing. Under a `may_emit = false` profile both forms reject with gate 13, alongside `emit` and `Q(halt_with)` in either call form. Gate 11 fires only on a real `Q(0)` qprim node in the arena when no `Q(anchor)` is declared; a textual `Q(0)` in a string does not fire. Gate 4's `PROMOTE` witness remains a textual check (no AST form exists), and the §3.1 lexical hygiene scan remains textual by design.
 
 **Bootstrap-profile gate refinements (v0.1.0-draft.4).** Under `--target qir-enc-5`, gate 2 (`E_BOUND_OVERFLOW`) rejects a bitwise operand outside `0..2^w-1` and a `Q(hash)` byte bound outside `1..=65536`; gate 14 (`E_SMAX_OR_BUDGET`) rejects `s >= w` on `Q(bshl)`/`Q(bshr)` and applies the SCC-additive structural count `Σ_i |SCC_i|·(trip+1)^|BE_i| <= 4096` to declared `trip(K)` loops. Under `--target qir-enc-4` the same constructs are rejected as target mismatches; no target is ever inferred from source.
 

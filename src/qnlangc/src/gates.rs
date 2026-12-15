@@ -85,7 +85,6 @@ struct Facts {
     headers: HashSet<String>,
     anchors: usize,
     may_emit: usize,
-    halt_withs: Vec<Span>,
     budgets: Vec<u64>,
     contracts: Vec<String>,
     /// T94: the resolved DCC profile of the program being checked.
@@ -1321,6 +1320,26 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
         }
     }
 
+    // T209: AST-accurate may_emit / halt_with sites by effective callee
+    // name (generic `call` forms carry the callee ident in args[0]);
+    // contract-tag authorizations remain counted in `f.may_emit`.
+    let eff_is = |name: &str, args: &[NodeId], want: &str| -> bool {
+        if name == "call" {
+            if let Some(a0) = args.first() {
+                if let NodeKind::Ident(s) = &p.node(*a0).kind {
+                    return s == want;
+                }
+            }
+        }
+        name == want
+    };
+    let may_emit_expr_spans: Vec<Span> = f.calls.iter()
+        .filter_map(|(name, args, sp, ..)| eff_is(name, args, "may_emit").then_some(*sp))
+        .collect();
+    let halt_with_spans: Vec<Span> = f.calls.iter()
+        .filter_map(|(name, args, sp, ..)| eff_is(name, args, "halt_with").then_some(*sp))
+        .collect();
+
     // G8 — modal/domain leakage.
     for (name, _, sp, ..) in &f.calls {
         if name == "$domain_leak" {
@@ -1329,7 +1348,7 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
     }
     if let Some(i) = f.domains.iter().position(|x| x == "Qs" || x == "Qlog") {
         let _ = i;
-        if f.may_emit == 0 && !source.contains("may_emit(") {
+        if f.may_emit == 0 && may_emit_expr_spans.is_empty() {
             d.push(Diag::new("E_GROUNDING_VIOLATION", Span { line: 1, col: 1 }, "Qs/Qlog domain without may_emit", "may_emit(...) authorization", "absent", "authorize emission explicitly"));
         }
     }
@@ -1365,7 +1384,9 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
     }
 
     // G11 — local genesis.
-    if f.anchors == 0 && source.contains("Q(0)") {
+    // T209: AST scan — a textual "Q(0)" (e.g. inside a Q(use) path string)
+    // is not a genesis use; only a real QPrim node counts.
+    if f.anchors == 0 && p.arena.iter().any(|n| matches!(&n.kind, NodeKind::QPrim { core, .. } if core == "0")) {
         d.push(Diag::new("E_LOCAL_GENESIS_HARDCODE", Span { line: 1, col: 1 }, "genesis used without Q(anchor)", "Q(anchor) declaration", "absent", "declare a local genesis anchor"));
     }
 
@@ -1377,15 +1398,9 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
     }
 
     // G13 — terminal status authorization.
-    let authorized = f.may_emit > 0 || source.contains("may_emit(");
-    for sp in &f.halt_withs {
+    let authorized = f.may_emit > 0 || !may_emit_expr_spans.is_empty();
+    for sp in &halt_with_spans {
         if !authorized {
-            d.push(Diag::new("E_UNDECLARED_TERMINAL_STATUS", *sp, "Q(halt_with) without may_emit", "may_emit(...) authorization", "absent", "authorize the terminal receipt"));
-        }
-    }
-    // halt_with calls were recorded as call name "halt_with".
-    for (name, _, sp, ..) in &f.calls {
-        if name == "halt_with" && !authorized {
             d.push(Diag::new("E_UNDECLARED_TERMINAL_STATUS", *sp, "terminal exit without may_emit", "may_emit(...) authorization", "absent", "authorize the terminal receipt"));
         }
     }
@@ -1395,16 +1410,14 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> Vec<Diag> {
         for sp in &f.emit_sites {
             d.push(Diag::new("E_UNDECLARED_TERMINAL_STATUS", *sp, "emit under a may_emit=false DCC profile", "a profile permitting emission", "emit", "use a profile with may_emit"));
         }
-        for sp in &f.halt_withs {
+        for sp in &halt_with_spans {
             d.push(Diag::new("E_UNDECLARED_TERMINAL_STATUS", *sp, "Q(halt_with) under a may_emit=false DCC profile", "a profile permitting emission", "halt_with", "use a profile with may_emit"));
         }
-        for (name, _, sp, ..) in &f.calls {
-            if name == "halt_with" {
-                d.push(Diag::new("E_UNDECLARED_TERMINAL_STATUS", *sp, "Q(halt_with) under a may_emit=false DCC profile", "a profile permitting emission", "halt_with", "use a profile with may_emit"));
-            }
-        }
-        if f.contracts.iter().any(|c| c.contains("may_emit(")) {
+        if f.may_emit > 0 {
             d.push(Diag::new("E_UNDECLARED_TERMINAL_STATUS", Span { line: 1, col: 1 }, "may_emit(...) under a may_emit=false DCC profile", "a profile permitting emission", "may_emit(...)", "use a profile with may_emit"));
+        }
+        for sp in &may_emit_expr_spans {
+            d.push(Diag::new("E_UNDECLARED_TERMINAL_STATUS", *sp, "may_emit(...) under a may_emit=false DCC profile", "a profile permitting emission", "may_emit(...)", "use a profile with may_emit"));
         }
     }
 
