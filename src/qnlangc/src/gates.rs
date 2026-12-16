@@ -357,6 +357,28 @@ fn new_scope(f: &mut Facts) -> usize {
 }
 
 /// T182: loop/fold body tail analysis for the carried-version exemption.
+/// T237: does executing `id` necessarily exit the innermost enclosing loop
+/// via `Q(break)` on every path? Direct breaks count; blocks count when any
+/// statement break-exits (later statements and the tail are then
+/// unreachable) or the tail does; `If`/`Match` count only when every arm
+/// does. Nested `Loop`/`Fold` nodes never count — breaks inside them target
+/// the inner loop, not the enclosing one — so they fall through to `false`
+/// without descending.
+fn node_break_exits(p: &Program, id: NodeId) -> bool {
+    match &p.node(id).kind {
+        NodeKind::Break { .. } => true,
+        NodeKind::Block { stmts, tail } => {
+            stmts.iter().any(|s| node_break_exits(p, *s))
+                || tail.map(|t| node_break_exits(p, t)).unwrap_or(false)
+        }
+        NodeKind::If { t, f: fb, .. } => node_break_exits(p, *t) && node_break_exits(p, *fb),
+        NodeKind::Match { arms, .. } => {
+            !arms.is_empty() && arms.iter().all(|(_, a)| node_break_exits(p, *a))
+        }
+        _ => false,
+    }
+}
+
 fn loop_tail_info(p: &Program, body: NodeId) -> (Vec<String>, Option<NodeId>) {
     let tail_id = match &p.node(body).kind {
         NodeKind::Block { tail, .. } => *tail,
@@ -578,14 +600,10 @@ fn walk(f: &mut Facts, p: &Program, id: NodeId, stmt: bool) {
             let lid = f.next_loop;
             f.next_loop += 1;
             let (live_out, tail_node) = loop_tail_info(p, *body);
-            // T211: unconditional direct break at the body tail?
-            let tail_is_break = match &p.node(*body).kind {
-                NodeKind::Block { stmts, tail } => match tail {
-                    Some(t) => matches!(&p.node(*t).kind, NodeKind::Break { .. }),
-                    None => stmts.last().map(|s| matches!(&p.node(*s).kind, NodeKind::Break { .. })).unwrap_or(false),
-                },
-                _ => matches!(&p.node(*body).kind, NodeKind::Break { .. }),
-            };
+            // T211+T237: unconditional break exit at the body tail — a direct
+            // break, or a branch tail whose every arm break-exits this loop
+            // (both-arms-break has no fallthrough exit; see `node_break_exits`).
+            let tail_is_break = node_break_exits(p, *body);
             f.ctx_stack.push(CtxFrame::Loop { id: lid, body_scope, binders: Vec::new(), live_out, tail_node, tail_is_break });
             f.break_loop_scopes.push((lid, body_scope));
             walk(f, p, *body, false);
