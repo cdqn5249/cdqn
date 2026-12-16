@@ -248,13 +248,20 @@ fn setup(tag: &str) -> PathBuf {
 }
 
 fn driver_src(stream: &str) -> String {
+    // T240: the 16-code driver budget (incl. both terminators) is asserted,
+    // never silently truncated — an overlong stream is a harness authoring
+    // error and must fail loudly with the cap named (seed-cap raises are a
+    // seed wave with re-pins, not a truncation).
+    assert!(
+        stream.len() <= 14,
+        "seed driver stream cap: {stream:?} exceeds the 14-byte stream budget (16 codes incl. terminators)"
+    );
     let mut codes: Vec<u64> = vec![0];
     codes.extend(stream.bytes().map(|b| b as u64));
     codes.push(0);
     while codes.len() < 16 {
         codes.push(0);
     }
-    codes.truncate(16);
     let mut s = String::new();
     s.push_str("Q(dcc) d;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\n");
     s.push_str(&format!(
@@ -721,4 +728,12 @@ fn pipeline_bind_then_op_nodes_fail_closed() {
 #[test]
 fn pipeline_overflow_256_fails_closed_empty() {
     assert_fail_closed("ovf256", &stream_codes("256->x; a->b;;"), true);
+}
+
+#[test]
+#[should_panic(expected = "seed driver stream cap")]
+fn pipeline_overlong_stream_rejected_loudly() {
+    // T240: streams over the 14-byte budget (16 codes incl. terminators)
+    // fail at harness construction with the cap named — never truncated.
+    let _ = driver_src("0123456789abcdef");
 }

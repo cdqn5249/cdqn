@@ -475,13 +475,18 @@ fn parse_bhat(out: &str) -> u64 {
 /// T165 end-to-end wiring driver: byte array -> `pipeline::lex_all` ->
 /// `pipeline::parse_all` -> `dynemit::build_words` -> `frame_envelope`.
 fn driver_src_e2e(stream: &str, word_len: usize) -> String {
+    // T240: same loud stream-cap discipline as the pipeline harness —
+    // assert the 14-byte budget (16 codes incl. terminators), never truncate.
+    assert!(
+        stream.len() <= 14,
+        "seed driver stream cap: {stream:?} exceeds the 14-byte stream budget (16 codes incl. terminators)"
+    );
     let mut codes: Vec<u64> = vec![0];
     codes.extend(stream.bytes().map(|b| b as u64));
     codes.push(0);
     while codes.len() < 16 {
         codes.push(0);
     }
-    codes.truncate(16);
     let mut s = String::new();
     s.push_str("Q(dcc) d;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\n");
     s.push_str(&format!(
@@ -707,4 +712,11 @@ fn dynemit_incomplete_bind_fails_closed_empty_frame() {
     for (tag, binds) in cases {
         run_error_case(tag, binds);
     }
+}
+
+#[test]
+#[should_panic(expected = "seed driver stream cap")]
+fn dynemit_overlong_stream_rejected_loudly() {
+    // T240: same loud stream-cap discipline as the pipeline harness.
+    let _ = driver_src_e2e("0123456789abcdef", 36);
 }
