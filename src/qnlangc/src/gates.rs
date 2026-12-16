@@ -882,6 +882,25 @@ pub fn gate_list() -> Vec<(usize, &'static str)> {
     GATES.iter().enumerate().map(|(i, g)| (i + 1, *g)).collect()
 }
 
+/// T239: BOC Tier-2 portability component `P_gap(c) = |R \ SupportedProfiles(c)|`
+/// (`docs/boc.md` §7.4, `docs/simemp.md` §7). `required` is the finite
+/// required-profile set `R` bound in the invocation context before
+/// evaluation; `supported` holds only profiles with admissible
+/// compatibility evidence. Both sides are treated as sets (duplicates
+/// collapse; support outside `R` never counts, conformance BOC-2-T06).
+/// An empty/unbound `R` is malformed for sealed-gateway invocations and
+/// returns `None` — `P_gap` MUST NOT default vacuously to 0 (BOC-2-T14).
+/// Dormant until a BOC invocation binds `R` and evidence: no caller in
+/// `qnlangc` binds a required set today, so no verdict is fabricated.
+pub fn p_gap(required: &[String], supported: &[String]) -> Option<u64> {
+    if required.is_empty() {
+        return None;
+    }
+    let req: std::collections::HashSet<&str> = required.iter().map(|s| s.as_str()).collect();
+    let sup: std::collections::HashSet<&str> = supported.iter().map(|s| s.as_str()).collect();
+    Some(req.difference(&sup).count() as u64)
+}
+
 /// T210: deterministic gate metrics surfaced for `--verbose` telemetry.
 /// Every field is an exact integer computed from the AST and resolved DCC
 /// profile alone; no wall-clock or host measurement is ever recorded here.
