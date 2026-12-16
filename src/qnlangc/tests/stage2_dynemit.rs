@@ -442,6 +442,12 @@ fn dynemit_mul34_byte_exact() {
 }
 
 #[test]
+#[ignore = "T242: e2e SUB probe — pipeline parser op-lane encoding for '-' plus dynemit tag-6 select both missing (see t241/t242 receipts); un-ignore when both seeds are regenerated"]
+fn dynemit_pipeline_e2e_sub94_byte_exact() {
+    run_case_e2e("e2esub", "9-4->x;;;;", "Q(9)-Q(4)", 428, 54, 60000, 44, 6, 5);
+}
+
+#[test]
 #[ignore = "T241: dynemit seed op-select has no SUB (tag 6) arm — emitted ADD (5) vs reference SUB (6) byte diff recorded in t241 receipt; un-ignore when the seed select is regenerated with tag 6"]
 fn dynemit_sub94_byte_exact() {
     // T241 probe: SUB (tag 6) between ADD (5) and MUL (7) op lanes:
