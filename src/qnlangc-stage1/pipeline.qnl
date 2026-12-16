@@ -345,7 +345,15 @@ Q(pattern) emit_program(nodes : Q(array)<u64, cap(16)>) -> Q(array)<u64, cap(56)
   seb1 + seb2 -> ses1 : u64;
   ses1 + seb3 -> ses2 : u64;
   ses2 + seb4 -> ses3 : u64;
-  ses3 + uinc -> sesum : u64;
+  ses3 + uinc -> sesum0 : u64;
+  Q(band)(Q(bshr)(asta, Q(11)), Q(1)) -> suba : u64;
+  Q(band)(Q(bshr)(astb, Q(11)), Q(1)) -> subb : u64;
+  Q(band)(Q(bshr)(astc, Q(11)), Q(1)) -> subc : u64;
+  Q(band)(Q(bshr)(astd, Q(11)), Q(1)) -> subd : u64;
+  suba + subb -> subab : u64;
+  subc + subd -> subcd : u64;
+  subab + subcd -> subany : u64;
+  sesum0 + subany -> sesum : u64;
   (sesum != Q(0)) -> iserr : u64;
   Q(drop)(pna44);
   Q(band)(asta, Q(255)) -> tga : u64;

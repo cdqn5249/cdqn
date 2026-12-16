@@ -20,7 +20,7 @@ const PIN_TYPES_CRLF: &str = "be1e5d8919845ffdd5d3ab80576edb6a33df05855a1b8c5218
 const PIN_LEXER_LF: &str = "b768079d5be004d8f77269d37b5d51eeee76b43597b037c3fd2ff3a454fe9cc3";
 const PIN_PARSER_LF: &str = "4fc0fcc616885d29f4f39dc6165caac75151c46c1e532e5b4be85faedc3fa990";
 const PIN_EMIT_LF: &str = "c988dd149dd86c320493c1a6591b542022b6aa8ac49534b227a2bf16fb457007";
-const PIN_PIPELINE_LF: &str = "23e34169725fc837da784fa776152c52bbefb31e45e1fd4fefc2b3f72a38904e";
+const PIN_PIPELINE_LF: &str = "d2e885cf16c365999ae5a602981d377827c00acc4f9c327dbad91f4e1d80a186";
 const PIN_CBOR: &str = "67e02e4228d062926c353bbfb44af4798b42f27417cb46cfa72669770a34e766";
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -350,6 +350,14 @@ fn dynemit_mixed_byte_exact() {
 #[test]
 fn dynemit_mul34_byte_exact() {
     run_case("mul34", &[3343360, 3407992], "Q(3)*Q(4)", 428, 54, 44, 6, 12);
+}
+
+#[test]
+#[ignore = "T248: dynemit orders binary operands by rank for every op; SUB is non-commutative, so 4-9 emits as 9-4 (operand-lane byte diff; evaluates 5, not -5). Closing it needs the per-slot swap ladder regenerated with an issub gate, not a one-line edit. Un-ignore when the select preserves source order for issub==1"]
+fn dynemit_sub49_byte_exact() {
+    // lhs op bind (parser-true): 0x340000 | bit11 = 3409920.
+    // rhs operand word: 0x390228 (digit 9 with the verified low-byte lane).
+    run_case("sub49", &[3409920, 3736104], "Q(4)-Q(9)", 428, 54, 44, 6, -5);
 }
 
 #[test]

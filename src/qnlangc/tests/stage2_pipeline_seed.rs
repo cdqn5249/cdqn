@@ -650,3 +650,12 @@ fn pipeline_overlong_stream_rejected_loudly() {
     // fail at harness construction with the cap named — never truncated.
     let _ = driver_src("0123456789abcdef");
 }
+
+#[test]
+fn pipeline_sub_emit_program_fails_closed() {
+    // T248: emit_program has no SUB selector (its template selects ADD only),
+    // so a bit-11 SUB bind must fail closed (empty program) instead of
+    // silently emitting OP_ADD. Valid ADD parity is preserved by the
+    // byte-exact cases above (lit0/add34/add00).
+    assert_fail_closed("sub94ep", &stream_codes("9-4->x; a->b;;"), true);
+}

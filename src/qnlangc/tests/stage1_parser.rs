@@ -134,7 +134,7 @@ fn plus_guards_emit_sentinel_on_invalid_ops() {
     // T169: the same guards generalize to `*` (signed first operand,
     // double operator, and mixed `3+4*5` — the second operator finds
     // plusd already set, so gplus/top is 0 and the transition invalidates).
-    let cases: [(&str, Vec<u64>); 7] = [
+    let cases: [(&str, Vec<u64>); 11] = [
         ("signed_first", vec![minus, dig(51), plus, dig(52), arrow, ident_x, semi]),
         ("double_plus", vec![dig(51), plus, dig(52), plus, dig(53), arrow, ident_x, semi]),
         ("signed_first_mul", vec![minus, dig(51), mul, dig(52), arrow, ident_x, semi]),
@@ -142,6 +142,14 @@ fn plus_guards_emit_sentinel_on_invalid_ops() {
         ("mixed_plus_mul", vec![dig(51), plus, dig(52), mul, dig(53), arrow, ident_x, semi]),
         ("multidigit_second", vec![dig(51), plus, dig(49), dig(50), arrow, ident_x, semi]),
         ("signed_second", vec![dig(51), plus, minus, dig(52), arrow, ident_x, semi]),
+        // T248: the minus lanes (badsub / pendbadsub) are the same invalid
+        // class - double operator, mixed operator, signed second operand,
+        // and multi-digit second operand after an operator all latch the
+        // sentinel bind instead of a dropped or wrapped bind.
+        ("double_minus", vec![dig(51), minus, dig(52), minus, dig(53), arrow, ident_x, semi]),
+        ("minus_plus", vec![dig(51), minus, dig(52), plus, dig(53), arrow, ident_x, semi]),
+        ("minus_signed_second", vec![dig(51), minus, minus, dig(52), arrow, ident_x, semi]),
+        ("minus_multidigit", vec![dig(51), minus, dig(49), dig(50), arrow, ident_x, semi]),
     ];
     for (label, toks) in cases {
         let src = plus_guard_driver(&toks);
