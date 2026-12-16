@@ -2456,7 +2456,12 @@ impl<'a> Machine<'a> {
                 {
                     return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: Cow::Borrowed("EXPRESSION_TOO_COMPLEX") });
                 }
-                let reserve = self.callee_bh[cid] + 6; // + charge(OP_RET)
+                // T222 (§8.4 as amended at draft.36.13): the frame reserve
+                // is the callee's maximal-prefix DP value V_callee(entry)
+                // excluding the gateway — already inclusive of
+                // charge(OP_RET) on exit-dominated prefixes and exclusive
+                // of it on pruned-latch prefixes; no separate +6 adder.
+                let reserve = self.callee_bh[cid].saturating_sub(self.profile.gateway);
                 let parent_root = self.stack_root.clone();
                 let suspended = self.config_p2(pc);
                 let mut pre = vec![0x30u8];

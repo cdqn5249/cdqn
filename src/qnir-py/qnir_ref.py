@@ -2112,7 +2112,10 @@ class Machine:
         if ins["argc"] > self.profile["f_max"] or self.callee_live[cid] > self.profile["f_max"]:
             raise Rejection("EXPRESSION_TOO_COMPLEX")
         cb, sids, interior, raw = self.callees[cid]
-        reserve = interior + 6
+        # T222 (§8.4 as amended at draft.36.13): reserve is the callee's
+        # maximal-prefix DP value excluding the gateway (inclusive of
+        # OP_RET only on exit-dominated prefixes); mirrors Rust interp.rs.
+        reserve = max(0, interior - self.profile["gateway"])
         parent = self.stack_root
         pre = b"\x30" + parent + self.p2_now(pc)
         self.stack_root = hashlib.sha256(pre).digest()
