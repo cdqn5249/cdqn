@@ -442,6 +442,14 @@ fn dynemit_mul34_byte_exact() {
 }
 
 #[test]
+#[ignore = "T241: dynemit seed op-select has no SUB (tag 6) arm — emitted ADD (5) vs reference SUB (6) byte diff recorded in t241 receipt; un-ignore when the seed select is regenerated with tag 6"]
+fn dynemit_sub94_byte_exact() {
+    // T241 probe: SUB (tag 6) between ADD (5) and MUL (7) op lanes:
+    // first bind = add34 lhs3 word 3342336 + 1*512 (tag) + 6*65536 (digit 3->9).
+    run_case("sub94", &[3736064, 3407992], "Q(9)-Q(4)", 428, 54, 44, 6, 5);
+}
+
+#[test]
 fn dynemit_mul00_byte_exact() {
     run_case("mul00", &[3146752, 3145848], "Q(0)*Q(0)", 412, 52, 44, 6, 0);
 }
