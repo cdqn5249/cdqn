@@ -2,8 +2,8 @@
 layout: default
 title: Qs History — Vision and Proposal for Historical Anchoring in the Qn Universe
 description: Operational vision and research proposal for Anchor Grounding Classes, the Source-Receipt Invariant, Calendar Projection Contracts, the Qs History Library, and the Anti-Poisoning Ingestion Firewall. All artifacts herein are propositions pending deterministic measurement and BOC selection.
-version: 0.2.0
-updated: 2026-11-19
+version: 0.2.1
+updated: 2026-12-16
 author: Christophe Duy Quang Nguyen
 license: Scaling Source License (SSL) 1.0
 license_file: LICENSE.md
@@ -43,8 +43,6 @@ terms_used:
   - q-event
   - q0
   - q1
-  - qexpr
-  - qm
   - qn
   - qn-rsi
   - qs-history-library
@@ -63,7 +61,7 @@ terms_used:
 | Field | Specification |
 |---|---|
 | **Document Title** | Qs History — Vision and Proposal for Historical Anchoring in the Qn Universe |
-| **Version** | 0.2.0 |
+| **Version** | 0.2.1 |
 | **Last Updated** | 2026-11-19 (Bao Loc, Vietnam) |
 | **Author** | Christophe Duy Quang Nguyen |
 | **License** | [Scaling Source License (SSL) 1.0](https://github.com/cdqn5249/cdqn/blob/main/LICENSE.md) |
@@ -76,6 +74,12 @@ terms_used:
 Under **Axiom 13** this is a new versioned artifact; the v0.1.2 proposal text and all prior reasoning are preserved, with status fences added rather than historical text deleted. **`Q5` (Grounding-Class Sealing) has fired** on the Standing Governance Queue's trigger `Deterministic measurement runs available`. The deterministic evidence is of record in [`docs/logs/qnir/qo17-part1-layer0-calibration.md`]({{ '/logs/qnir/qo17-part1-layer0-calibration.html' | relative_url }}) — the `QO-17` Part 1 Layer-0 calibration against `441b73f` — and in [`docs/logs/qnir/phase1-draft31-stabilization.md`]({{ '/logs/qnir/phase1-draft31-stabilization.html' | relative_url }}) — the draft.31 stabilization wave and its six artifact runs.
 
 This version seals **§1 (One Arrow, Two Predicates)** and **§2 (Anchor Grounding Classes: the I / P / S witness ladder)**, and seals the glossary entries `q-anchor` and `grounding-class` in `docs/_data/glossary/architecture.yml`. **§3 (`Source-Receipt Invariant`), §4 (`Calendar Projection Contracts`), §5 (`Historical Anchor Artifact`), and §6–§8 (`Qs History Library` and the remaining open questions) remain `CANDIDATE`**: their Section 8 triggers have not fired, and none of their text is sealed by this version. The four coined slugs (`grounding-class`, `calendar-projection-contract`, `historical-anchor-artifact`, `qs-history-library`) are registered in `terms_used`; sealing is limited to the two named above, and no new glossary-term includes are introduced.
+
+---
+
+## Revision Record (v0.2.1)
+
+Under **Axiom 13** this is a new versioned artifact; the `Revision Record (v0.2.0)` and all prior text are preserved verbatim except the synchronized specification-version fields this record explicitly owns. This amendment discharges GAP-1 of `docs/logs/qnlang/t224-universe-consistency-audit.md` for this document: `term.html` includes for `qs-history-library`, `historical-anchor-artifact`, `grounding-class`, and `calendar-projection-contract` are embedded at their first prose mentions with rendered text unchanged, and the `qexpr`/`qm` declarations are removed from `terms_used` because those slugs occur here only inside link and preformatted-diagram forms that cannot carry an include without breaking the artefacts (both slugs remain in the glossary and in use by other documents). No normative sentence changes; the sealed §1–§2 status and the §3–§8 CANDIDATE status are unchanged.
 
 ---
 
@@ -113,7 +117,7 @@ The consultation claims **no contradiction** in the existing canon. It records o
 Every {% include term.html id="q-anchor" text="Q(anchor)" %} declares **two** predicates instead of one:
 
 - The **structural predicate**, unchanged from existing canon: out-cone centrality at or above the declared threshold.
-- The **epistemic predicate**, newly named: a **grounding class**, taking one of three values.
+- The **epistemic predicate**, newly named: a **{% include term.html id="grounding-class" text="grounding class" %}**, taking one of three values.
 
 | Class | Name | Source structure | Witness | Consensus mechanism |
 |---|---|---|---|---|
@@ -154,7 +158,7 @@ Two cautions are recorded, and they are binding on any future implementation:
 
 The canon admits exactly one time: the local {% include term.html id="causal-arrow" %}. Distributed state ordering relies on causal chaining "rather than external wall-clock synchronization" ([`docs/simemp.md`]({{ '/simemp.html' | relative_url }})), and common knowledge across asynchronous nodes is established through acyclic causal message chains, not shared clocks ([`docs/chronosa.md`]({{ '/chronosa.html' | relative_url }}) §3.2). Human calendars are therefore proposed **not as parallel time systems** but as **projections**: deterministic mappings between calendar coordinates and intervals of the local causal index, hosted at the Qs layer in the same manner that the canon's domains project orthogonally across the execution core ([`docs/abstractionLayers.md`]({{ '/abstractionLayers.html' | relative_url }})).
 
-It is proposed that a **Calendar Projection Contract** declare three components:
+It is proposed that a **{% include term.html id="calendar-projection-contract" text="Calendar Projection Contract" %}** declare three components:
 
 | Component | Proposed class | Nature |
 |---|---|---|
@@ -170,7 +174,7 @@ On placement, the consultation enumerated candidates under the {% include term.h
 
 ## 5. Proposition 4 — The Qs History Library
 
-It is proposed that the Qn universe maintain a **Qs History Library**: a canonical, versioned collection of modality-typed **historical anchor artifacts**, each recording a past human event, its sources, and its spatiotemporal situation. The library is proposed as the concrete shape of the consensus-history ingestion capability noted as an open gap during the consultation (recorded internally as GAP2): the mechanism by which consensus past events may be loaded **after** node sealing, in complement to a QnLang compiler or CDQN runtime, without violating the Axiom 4 requirement that every local artifact trace to its local genesis origin.
+It is proposed that the Qn universe maintain a **{% include term.html id="qs-history-library" text="Qs History Library" %}**: a canonical, versioned collection of modality-typed **{% include term.html id="historical-anchor-artifact" text="historical anchor artifacts" %}**, each recording a past human event, its sources, and its spatiotemporal situation. The library is proposed as the concrete shape of the consensus-history ingestion capability noted as an open gap during the consultation (recorded internally as GAP2): the mechanism by which consensus past events may be loaded **after** node sealing, in complement to a QnLang compiler or CDQN runtime, without violating the Axiom 4 requirement that every local artifact trace to its local genesis origin.
 
 A proposed anatomy for the historical anchor artifact:
 

@@ -2,7 +2,7 @@
 layout: default
 title: BOC Decision, Comparison, and Receipt Specification
 description: BOC decision outcomes, comparison rules, and immutable auditable receipt requirements
-version: 0.4.7
+version: 0.4.8
 updated: 2026-12-16
 author: "Christophe Duy Quang Nguyen via GPT-6 (OpenAI) and Claude Sonnet 5.5 (Anthropic)"
 license: Scaling Source License (SSL) 1.0
@@ -16,7 +16,6 @@ terms_used:
   - dcc-profile
   - simemp-gateway
   - receipt
-  - dependencies-determinism
   - lineage
 ---
 
@@ -25,7 +24,7 @@ terms_used:
 | Field | Specification |
 |---|---|
 | **Document Title** | BOC: Decision, Comparison, and Receipt Specification |
-| **Version** | 0.4.7 |
+| **Version** | 0.4.8 |
 | **Last Updated** | 2026-12-16 |
 | **Author** | Christophe Duy Quang Nguyen via GPT-6 (OpenAI) and Claude Sonnet 5.5 (Anthropic) |
 | **Status** | Provisional implementation specification for the Qn-universe implementation; subject to replacement or binding by equivalent Qn artefacts |
@@ -58,6 +57,10 @@ Under **Axiom 13** this is a new versioned artifact; the `Revision Record (v0.4.
 
 Under **Axiom 13** this is a new versioned artifact; the `Revision Record (v0.4.6)` and every earlier record, table, and receipt shape are preserved verbatim except the synchronized specification-version fields this record explicitly owns. This amendment resolves the verified spec-internal tension C5 of `AiReviews/AiReviewQnIRv0.9_DeepReview.md` (Part II.2): §10.6 gains the pairwise-skip scope paragraph below, recording that a lexicographic skip is a pairwise ordering record only and never establishes a candidate's complete Tier-2 key — the §3.1 singleton fail-closed rule (and §8.3's blocking rule) therefore cannot be bypassed by pairing a candidate with a dominated decoy whose earlier components already order the pair. No result state, metric definition, invocation input, receipt field, or test outcome changes; `BOC-4-T07`/`BOC-4-T08` verdicts are unchanged. No new term includes are introduced.
 
+## Revision Record (v0.4.8)
+
+Under **Axiom 13** this is a new versioned artifact; the `Revision Record (v0.4.7)` and every earlier record, table, and receipt shape are preserved verbatim except the synchronized specification-version fields this record explicitly owns. This amendment discharges the verified declaration drift GAP-1 of `docs/logs/qnlang/t224-universe-consistency-audit.md` for this document: `term.html` includes for `boc-policy`, `dcc-profile`, `lineage`, `receipt`, and `simemp-gateway` are embedded at their first normative mentions with rendered text unchanged, and the `dependencies-determinism` declaration is removed from `terms_used` because this document carries no prose mention of that term to anchor an include (the slug remains in the glossary and in use by other documents). No normative sentence changes.
+
 ## 1. Purpose and scope
 
 The Best of Choices (BOC) policy defined in `docs/simemp.md` §7 uses two stages:
@@ -65,7 +68,7 @@ The Best of Choices (BOC) policy defined in `docs/simemp.md` §7 uses two stages
 1. Tier 1 is a hard admission gate.
 2. Tier 2 selects by constrained lexicographic minimization among admissible candidates.
 
-This document defines a provisional implementation-level BOC contract: invocation domain, result states, evidence discipline, temporal applicability, lineage requirements, Tier-2 metric domains, comparison semantics, decision-receipt requirements, and operational evaluation protocol. It operationalizes the parent policy in `docs/simemp.md` §7 for current Qn-universe implementation and integration work. It is not a declaration that these structures, encodings, algorithms, or receipt forms are native or canonical Qn artefacts. The parent policy and this document MUST be kept aligned while this provisional contract is in use.
+This document defines a provisional implementation-level BOC contract: invocation domain, result states, evidence discipline, temporal applicability, {% include term.html id="lineage" text="lineage" %} requirements, Tier-2 metric domains, comparison semantics, decision-receipt requirements, and operational evaluation protocol. It operationalizes the parent policy in `docs/simemp.md` §7 for current Qn-universe implementation and integration work. It is not a declaration that these structures, encodings, algorithms, or receipt forms are native or canonical Qn artefacts. The parent policy and this document MUST be kept aligned while this provisional contract is in use.
 
 A BOC result is a justified decision under a bound conditional context. It is not an eternal property of a candidate. Historical outcomes remain immutable, while their applicability to a later invocation may change as dependencies, workload, policy, evidence, or operating conditions change.
 
@@ -187,11 +190,11 @@ A candidate rejected by Tier 1 receives the existing terminal status `REJECTION_
 
 The declared evaluation budget was exhausted before the procedure could establish one of the other result states.
 
-The receipt MUST record the initial budget, amount consumed, stage and operation at exhaustion, completed evaluations, and remaining unevaluated work where determinable within budget.
+The {% include term.html id="receipt" text="receipt" %} MUST record the initial budget, amount consumed, stage and operation at exhaustion, completed evaluations, and remaining unevaluated work where determinable within budget.
 
 A partial ranking MUST NOT be promoted to `SELECTED`. A later attempt with a larger budget or revised evaluation plan is a new invocation.
 
-The gateway fee, where applicable, remains governed by the SIMEMP gateway-accounting rule. `BUDGET_EXHAUSTED` does not refund or waive a fee already incurred.
+The gateway fee, where applicable, remains governed by the {% include term.html id="simemp-gateway" text="SIMEMP gateway" %}-accounting rule. `BUDGET_EXHAUSTED` does not refund or waive a fee already incurred.
 
 ## 4. Invocation procedure
 
@@ -266,7 +269,7 @@ Tier 2 minimizes the following key:
 
 `LexKey(c) = ( ImplicitDeps(c), perm_π(ΔW_worst(c), M_coupling(c), P_gap(c)) )`
 
-`ImplicitDeps` is always the first component. The calling DCC profile declares `π`, a permutation of the three operational-agility components. Every invocation MUST also bind a finite required target-profile set `R` in its DCC decision context.
+`ImplicitDeps` is always the first component. The calling {% include term.html id="dcc-profile" text="DCC profile" %} declares `π`, a permutation of the three operational-agility components. Every invocation MUST also bind a finite required target-profile set `R` in its DCC decision context.
 
 **Stage-1 placement [v0.4.2].** At a sealed SIMEMP Gateway, `ImplicitDeps(c) = 0` is enforced as a **Stage-1** requirement under both the identity predicate `I_Id` and the security predicate `I_Sec`: a candidate with any discoverable undeclared dependency is inadmissible and never reaches Tier-2 ranking. The value `ImplicitDeps(c) > 0` is admissible **strictly inside pre-gateway synthesis/repair BOC profiles**, where it ranks candidate repairs before they cross the gateway. At a sealed SIMEMP Gateway, `LexKey(c)` retains its four-component schema with `ImplicitDeps(c) = 0` fixed in first position for every Tier-1-admitted candidate, while any candidate with `ImplicitDeps(c) > 0` is rejected at Stage 1 and never enters Tier-2 ranking. This placement leaves the Stage-1 three-valued logic and the §9 receipt serialization untouched.
 
@@ -559,7 +562,7 @@ The example intentionally uses placeholders and an illustrative unresolved resul
 
 ## 10. Operational evaluation protocol
 
-This section defines a provisional execution protocol for implementations of the BOC policy. It makes evaluation ordering, budget reservation, checkpoints, interruption, and recovery explicit without claiming that the protocol is a native Qn execution primitive. An equivalent accepted Qn artefact takes precedence under §1.1.
+This section defines a provisional execution protocol for implementations of the {% include term.html id="boc-policy" text="BOC policy" %}. It makes evaluation ordering, budget reservation, checkpoints, interruption, and recovery explicit without claiming that the protocol is a native Qn execution primitive. An equivalent accepted Qn artefact takes precedence under §1.1.
 
 ### 10.1. Execution lifecycle
 

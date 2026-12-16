@@ -157,18 +157,18 @@ No transition rule, opcode tag, word grammar, charge, bound, ledger equation, en
 
 ## Document Map (v0.3.0-draft.5-struct.1)
 
-The draft's body is split across eight files following the committed multi-file convention of the Qm documents; §2–§4 were moved content-identically by the struct.1 split, §6 is new at v0.3.0-draft.25, §7 is new at v0.3.0-draft.33 as the Step-6.1 container extension companion, §8 is new at v0.3.0-draft.35 as the Step-6.2 call extension companion, and §9 is new at v0.3.0-draft.37 as the Step-6.3a bootstrap extension companion (current stamp v0.3.0-draft.37.1); section numbering is global and unchanged, and the recommended reading order is the table order. The current companion stamps are `8.5.2` (§2), `8.3.2` (§3), `36.2` (§8), and `37.1` (§9), as recorded in the v0.3.0-draft.36.2 wave above:
+The draft's body is split across eight files following the committed multi-file convention of the Qm documents; §2–§4 were moved content-identically by the struct.1 split, §6 is new at v0.3.0-draft.25, §7 is new at v0.3.0-draft.33 as the Step-6.1 container extension companion, §8 is new at v0.3.0-draft.35 as the Step-6.2 call extension companion, and §9 is new at v0.3.0-draft.37 as the Step-6.3a bootstrap extension companion (current stamp v0.3.0-draft.37.4); section numbering is global and unchanged, and the recommended reading order is the table order. The current companion stamps are `8.5.2` (§2), `8.3.2` (§3), `36.2` (§8), and `37.1` (§9), as recorded in the v0.3.0-draft.36.2 wave above:
 
 | Part | File | Carries | Moved bytes |
 |---|---|---|---|
 | Program of record | [`docs/qnir.md`](https://github.com/cdqn5249/cdqn/blob/main/docs/qnir.md) (this file) | Field table, Status and every Wave record, §1 frozen core, §5 forward map, References | — (retained) |
-| Repair Step 2 | [`docs/qnir_semantics.md`](https://github.com/cdqn5249/cdqn/blob/main/docs/qnir_semantics.md) | §2 Operational Semantics (§2.1–§2.8) — current stamp v0.3.0-draft.8.5.2 | 40,839 |
-| Repair Step 3 | [`docs/qnir_accounting.md`](https://github.com/cdqn5249/cdqn/blob/main/docs/qnir_accounting.md) | §3 Work Accounting (§3.1–§3.6) — current stamp v0.3.0-draft.8.3.2 | 19,948 |
+| Repair Step 2 | [`docs/qnir_semantics.md`](https://github.com/cdqn5249/cdqn/blob/main/docs/qnir_semantics.md) | §2 Operational Semantics (§2.1–§2.8) — current stamp v0.3.0-draft.8.5.5 | 40,839 |
+| Repair Step 3 | [`docs/qnir_accounting.md`](https://github.com/cdqn5249/cdqn/blob/main/docs/qnir_accounting.md) | §3 Work Accounting (§3.1–§3.6) — current stamp v0.3.0-draft.8.3.4 | 19,948 |
 | Repair Step 4 | [`docs/qnir_conformance.md`](https://github.com/cdqn5249/cdqn/blob/main/docs/qnir_conformance.md) | §4 The Conformance Oracle (§4.1–§4.5) | 17,650 |
 | Repair Step 5 | [`docs/qnir_commitments.md`](https://github.com/cdqn5249/cdqn/blob/main/docs/qnir_commitments.md) | §6 Commitments (§6.1–§6.6) | — (new at v0.3.0-draft.25) |
-| Step 6.1 — Container extension | [`docs/qnir_containers.md`](https://github.com/cdqn5249/cdqn/blob/main/docs/qnir_containers.md) | §7 Container Extension (§7.1–§7.7) | — (new at v0.3.0-draft.33) |
-| Step 6.2 — Call extension | [`docs/qnir_calls.md`](https://github.com/cdqn5249/cdqn/blob/main/docs/qnir_calls.md) | §8 Call Extension (§8.1–§8.7) — current stamp v0.3.0-draft.36.2 | — (new at v0.3.0-draft.35) |
-| Step 6.3a — Bootstrap extension | [`docs/qnir_bootstrap.md`](https://github.com/cdqn5249/cdqn/blob/main/docs/qnir_bootstrap.md) | §9 Bootstrap Profile Extension (§9.1–§9.7), `qir-enc-5`, tags `32`–`37`, `B1`–`B6` — current stamp v0.3.0-draft.37.1 | — (new at v0.3.0-draft.37) |
+| Step 6.1 — Container extension | [`docs/qnir_containers.md`](https://github.com/cdqn5249/cdqn/blob/main/docs/qnir_containers.md) | §7 Container Extension (§7.1–§7.7) — current stamp v0.3.0-draft.34.5 | — (new at v0.3.0-draft.33) |
+| Step 6.2 — Call extension | [`docs/qnir_calls.md`](https://github.com/cdqn5249/cdqn/blob/main/docs/qnir_calls.md) | §8 Call Extension (§8.1–§8.7) — current stamp v0.3.0-draft.36.13 | — (new at v0.3.0-draft.35) |
+| Step 6.3a — Bootstrap extension | [`docs/qnir_bootstrap.md`](https://github.com/cdqn5249/cdqn/blob/main/docs/qnir_bootstrap.md) | §9 Bootstrap Profile Extension (§9.1–§9.7), `qir-enc-5`, tags `32`–`37`, `B1`–`B6` — current stamp v0.3.0-draft.37.4 | — (new at v0.3.0-draft.37) |
 
 Every cross-reference in the draft remains valid under the preserved global numbering; each companion file links back to this record, carries its own include-parity declaration, and repeats the DRAFT status and the non-promotion caveat of this record.
 

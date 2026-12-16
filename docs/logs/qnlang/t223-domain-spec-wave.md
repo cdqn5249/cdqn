@@ -48,7 +48,7 @@ No test runs: docs-only wave, no code path touched, so the QnIR `126/126`, `src/
 
 ## Residuals carried
 
-- `C7` (DCC `calibrated = false` bypass wording), `C9` (already closed at T221 as the five-state text), and `C6` (roadmap C3/Alpha-gate/Step-6.3–6.4 overclaims) remain: the profile/BOC text wave has `C4`/`C5`/`C9` sealed at T221, leaving `C7` and the roadmap corrections for their own ranked wave.
+- `C7` (already closed at T221 as the draft.10 calibrated-bypass scoping), `C9` (already closed at T221 as the five-state text), and `C6` (roadmap C3/Alpha-gate/Step-6.3–6.4 overclaims) remain at the time of writing: the profile/BOC text wave has `C4`/`C5`/`C7`/`C9` sealed at T221, leaving the roadmap corrections for their own ranked wave. (An earlier draft of this residual still listed `C7` as open; corrected in place at T230 under GAP-8.)
 - Pre-existing art-width exceedances at `qm.md:375` and `qs.md:162` are recorded, not fixed (neither is part of D12's qphy §5 item).
 - QnIR and QnLang remain `[PENDING]`; SIMEMP/Qphy remain CANDIDATE; no promotion claim is made.
 - Next ranked waves: dossier errata P1–P7 regeneration (docs-only), roadmap C6 corrections, `C7` dcc text, and the standing governance queue (`Q1`–`Q4`, `Q6`).
