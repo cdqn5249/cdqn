@@ -442,20 +442,20 @@ fn dynemit_mul34_byte_exact() {
 }
 
 #[test]
-#[ignore = "T241/T242/T243: dynemit seed op-select has no SUB (tag 6) arm for any operand values (sub94 + sub00 scope probes); un-ignore when the seed select is regenerated with tag 6"]
+#[ignore = "T241/T242/T243/T244: dynemit seed op-select has no SUB (tag 6) arm for any operand values (sub94 + sub00 scope probes); T244 surgical mirror reverted (lane overlap breaks e2e) — un-ignore when the seed is regenerated per t242 spec"]
 fn dynemit_sub00_byte_exact() {
     // Scope probe: zero operands. lhs word = add00 lhs 3145728 + 512 (tag 6 vs 5).
     run_case("sub00", &[3146240, 3145848], "Q(0)-Q(0)", 412, 52, 44, 6, 0);
 }
 
 #[test]
-#[ignore = "T242: e2e SUB probe — pipeline parser op-lane encoding for '-' plus dynemit tag-6 select both missing (see t241/t242 receipts); un-ignore when both seeds are regenerated"]
+#[ignore = "T242/T244: e2e SUB probe — pipeline parser op-lane encoding for '-' plus dynemit tag-6 select both missing (see t241/t242/t244 receipts); un-ignore when both seeds are regenerated"]
 fn dynemit_pipeline_e2e_sub94_byte_exact() {
     run_case_e2e("e2esub", "9-4->x;;;;", "Q(9)-Q(4)", 428, 54, 60000, 44, 6, 5);
 }
 
 #[test]
-#[ignore = "T241: dynemit seed op-select has no SUB (tag 6) arm — emitted ADD (5) vs reference SUB (6) byte diff recorded in t241 receipt; un-ignore when the seed select is regenerated with tag 6"]
+#[ignore = "T241/T244: dynemit seed op-select has no SUB (tag 6) arm — emitted ADD (5) vs reference SUB (6) byte diff recorded in t241 receipt; T244 surgical mirror reverted (see t244 receipt); un-ignore when the seed select is regenerated with tag 6"]
 fn dynemit_sub94_byte_exact() {
     // T241 probe: SUB (tag 6) between ADD (5) and MUL (7) op lanes:
     // first bind = add34 lhs3 word 3342336 + 1*512 (tag) + 6*65536 (digit 3->9).
