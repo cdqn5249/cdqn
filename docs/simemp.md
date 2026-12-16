@@ -2,8 +2,8 @@
 layout: default
 title: SIMEMP Constraints
 description: Foundational physical, computational, and architectural constraints for the Qn and cdqn stack
-version: 1.5.0
-updated: 2026-12-14
+version: 1.5.1
+updated: 2026-12-16
 author: "Christophe Duy Quang Nguyen via GPT-6 (OpenAI)"
 license: Scaling Source License (SSL) 1.0
 license_file: LICENSE.md
@@ -43,8 +43,8 @@ terms_used:
 | Field | Specification |
 |---|---|
 | **Document Title** | SIMEMP: Thesis and Constraints for the Qn and cdqn Stack |
-| **Version** | 1.5.0 |
-| **Last Updated** | 2026-12-14 |
+| **Version** | 1.5.1 |
+| **Last Updated** | 2026-12-16 |
 | **Author** | Christophe Duy Quang Nguyen; GPT-6 (OpenAI), under the direction of Christophe Duy Quang Nguyen |
 | **License** | [Scaling Source License (SSL) 1.0](https://github.com/cdqn5249/cdqn/blob/main/LICENSE.md) |
 | **Status** | Canonical Constitutional Specification — Foundational Invariants |
@@ -114,6 +114,10 @@ This additive amendment resolves the verified open findings of `AiReviews/AiRevi
 ## Alignment Record (v1.5.0)
 
 This additive amendment promotes the **Two-Layer Duration Contract** at the constitutional layer. Under **Axiom 13** this is a new versioned artifact: the `Alignment Record (v1.4.4)` and every earlier record and table are preserved verbatim. Two changes are stated here. First, §4.3's Telemetry Schema enumeration now declares the compute-side and clock-side parameters alongside `(α_compute, β_bus)`, `τ_U`, and `τ_t`: `τ_compute` (declared worst-case compute cycles per `U` on the critical path), `f_clk_ref` (declared minimum sustained reference clock in hertz, against which every declared cycle bound is expressed), and `L_exec` (declared execution-lane floor, dimensionless, constrained to `1` in Alpha). Second, §4.4 appends the Two-Layer Duration Contract: the universal logical reference duration `U_crit` in Abstract Compute Units `U`, and the node-projected physical duration `T_phys` as an exact rational SI-seconds upper bound derived from onboarding-qualified static bounds only. The earlier proposal spelling `D_crit` expressed in reference work units `τ_ref` is superseded by `U_crit` in `U`; `τ_ref` is not introduced as a unit, so `U` remains the single platform-invariant work quantum of §4.4. The contract adds no admission predicate, no logical-budget channel, and no runtime sample. No new term includes are introduced; the `terms_used` bijection is preserved exactly (24 == 24).
+
+## Alignment Record (v1.5.1)
+
+This additive amendment resolves the verified Tier-1 findings C1/C2 and minors C3a/C3b of `AiReviews/AiReviewQnIRv0.9_DeepReview.md` (Part II.1) at the constitutional layer. Under **Axiom 13** this is a new versioned artifact: the `Alignment Record (v1.5.0)` and every earlier record and table are preserved verbatim. §4.4 appends Amendment [v1.5.1]: the thermal leash is redeclared against a lower duration bound (or an enforced pacing window) instead of the `T_phys` upper bound; the `U_crit`/`T_phys` projections maximize over paths separately with the `hits_tier` scope fixed to `Q(reuse)` lookups and the `U_crit ≤ ΔW_worst(c)` relation restated under that partition; the `L_exec` denominator is read as `1` along any single causal path; and the `Π_D` binding sentence is extended to `(τ_U, τ_t, τ_compute)` with the never-feeds-back scope fixed to runtime-sampled values. No admission predicate, logical budget, charge, or receipt field changes; the contract remains CANDIDATE telemetry metadata under **Axiom 14**. No new term includes are introduced; the `terms_used` bijection is preserved exactly.
 
 ## Normative References
 
@@ -327,6 +331,8 @@ where `τ_compute` is the declared worst-case compute cycles per `U` on the crit
 5. **Exactness and never-feeds-back.** `T_phys` is declared as an exact rational upper bound (`num`/`den`, the `rat`/`Qleaf` discipline of `docs/qm.md`), and the reciprocal `1 / f_clk_ref` MUST NOT be evaluated in floating point. The thermal leash is checked by cross-multiplication, `E_phys · 1 ≤ P_thermal · T_phys`, so `unit(J/s) · unit(s) = unit(J)` holds without rounding. Both layers are Layer-0 telemetry metadata: they never feed back into a logical budget or into an admission predicate, so `H(S_t | D(S_t)) = 0` is preserved by construction. Until calibration receipts are physically realized on Layer 0 (§2.2), `T_phys` remains a CANDIDATE metadata contract under **Axiom 14**, and an uncalibrated profile may not claim a `T_phys` bound.
 
 No new term includes are introduced.
+
+**Amendment [v1.5.1 — bound direction, projection separation, and binding scope; supersedes the clauses replaced here for the current context].** Four repairs to the Two-Layer Duration Contract above. First, the thermal leash (condition 5): checking `E_phys · 1 ≤ P_thermal · T_phys` with `T_phys` an **upper** duration bound does not bound realized average power, since `E_phys / T_phys ≤ E_phys / T_actual` fails whenever `T_actual < T_phys` (faster-than-worst-case execution raises realized power while relaxing the check). The leash is therefore redeclared against a declared **lower** duration bound `T_phys_min` — an exact rational derived from declared best-case floors (`τ_compute` minimum, per-tier `τ_t` minima, `f_clk_max`) over the least-cost path — checked by cross-multiplication as `E_phys · 1 ≤ P_thermal · T_phys_min`; or, alternatively, `T_phys` may be declared as an enforced minimum pacing window before the next governed workload starts, in which case average power over the paced interval is genuinely bounded by `E_phys / T_phys`. Absent one of these two declarations, no thermal-rate claim is admissible from the `T_phys` upper bound alone. Second, the single critical-path record (condition 1): `U_crit` and the `T_phys` cycle numerator are **separate projections maximizing over paths under different weights** (`τ_U[tier]` work weights versus `τ_compute`/`τ_t[tier]` cycle weights); no single path need maximize both, and componentwise mixing of maxima across paths is forbidden. `hits_tier` counts declared `Q(reuse)` lookup accesses only — the memory class of condition 3 — and all other work, including container opcodes, is compute-class work inside `U_op_crit`. Third, the relation (condition 4) is restated under that fixed partition: `U_crit ≤ ΔW_worst(c)` holds for the work-maximizing projection under the same cost model and partition, because that path's partitioned work is bounded by the total worst-case work; the earlier unscoped claim is superseded. The `L_exec` denominator of Layer 2 is read as `1` along any single causal path (Alpha, and every individual path thereafter); `L_exec > 1` applies only across independent fork arms combined by maximum, never by dividing one path's cycle bound. Fourth, the `Π_D` binding sentence of §4.4 above is extended: the profile-fixed static tables `(τ_U, τ_t, τ_compute)` bind inside `Π_D(E)`, and `τ_compute` feeds the cycle axis of `Admit(Q(reuse))` through `Δt_compute_bound ≡ τ_compute · U_op_crit` (condition 4). Never-feeds-back is scoped to runtime-sampled values: no measured latency, clock, or calibration sample ever enters a logical budget or admission predicate, while the profile-fixed static tables govern deterministically; the `U_crit`/`T_phys`/`T_phys_min` projections themselves remain Layer-0 telemetry metadata and are read by no admission predicate. No new term includes are introduced.
 
 ---
 

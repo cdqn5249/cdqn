@@ -2,8 +2,8 @@
 layout: default
 title: Qphy — Quang Physics (Discrete Field Dynamics, Computational Thermodynamics, and Physical Entropy Accounting)
 description: Computational thermodynamics, discrete exterior field mechanics, physical Q(anchors), and the world model
-version: 1.1.4
-updated: 2026-12-14
+version: 1.1.5
+updated: 2026-12-16
 author: Christophe Duy Quang Nguyen
 license: Scaling Source License (SSL) 1.0
 license_file: LICENSE.md
@@ -51,8 +51,8 @@ terms_used:
 | Field | Specification |
 |---|---|
 | **Document Title** | Qphy — Quang Physics: Discrete Field Dynamics, Computational Thermodynamics, and Physical Entropy Accounting |
-| **Version** | 1.1.4 |
-| **Last Updated** | 2026-12-14 |
+| **Version** | 1.1.5 |
+| **Last Updated** | 2026-12-16 |
 | **Author** | Christophe Duy Quang Nguyen |
 | **License** | [Scaling Source License (SSL) 1.0](https://github.com/cdqn5249/cdqn/blob/main/LICENSE.md) |
 | **Status** | Candidate Domain Specification — Category D ({% include term.html id="complexity-degree" text="Complexity Degree 3" %}) |
@@ -102,6 +102,10 @@ Under **Axiom 13** this is a new versioned artifact; the `Revision Record (v1.1.
 ## Revision Record (v1.1.4)
 
 Under **Axiom 13** this is a new versioned artifact; the `Revision Record (v1.1.3)` and all prior records are preserved verbatim. This amendment is the `qphy.md` leg of the coordinated **Two-Layer Duration Contract** package (`docs/simemp.md` v1.5.0 §4.3/§4.4; `docs/dcc_profile.md` v0.1.0-draft.8; `docs/boc.md` v0.4.6 version sync). Four changes are stated here. First, §4.2 states the **time dual** of the Joule-per-`U` translation: the declared compute-side cycle bound `τ_compute` and the minimum sustained reference clock `f_clk_ref`, so the device translation is the pair `(τ_compute, f_clk_ref)` alongside `(α_compute, β_bus)`. Second, §4.3 identifies the frequency symbol `f` of the bus-dissipation formula as that declared reference clock `f_clk_ref`, closing a previously dangling symbol. Third, §5.1 anchors duration bounds as `Qphy<unit(s), T>` and power bounds as `Qphy<unit(J/s), T>` — both already admissible under the `unit_atom`/`unit_expr` grammar, and distinct under Gate 9 string equality, so neither may be abbreviated to `W`. Fourth, §6.2 supplies the missing **rate** coupling `E_phys · 1 ≤ P_thermal · T_phys`, cross-multiplied in exact rational arithmetic, which makes the previously declared-but-unused `P_thermal` cap enforceable. No term includes are introduced; the `terms_used` bijection is preserved exactly (32 == 32).
+
+## Revision Record (v1.1.5)
+
+Under **Axiom 13** this is a new versioned artifact; the `Revision Record (v1.1.4)` and all prior records are preserved verbatim. This amendment is the `qphy.md` leg of the duration-contract bound-direction repair (`docs/simemp.md` v1.5.1 §4.4, Deep Review v0.9 findings C1/D2). Two changes are stated here. First, §4.3 binds the frequency of the bus-dissipation formula at the declared **maximum** sustained clock `f_clk_max` — bus power grows with frequency, so the minimum reference clock under-bounds worst-case dissipation — while `f_clk_ref` remains the reference clock against which the cycle bounds `τ_t`/`τ_compute` are expressed for duration projection. Second, §6.2 redeclares the thermal rate check against the lower duration bound `T_phys_min` (or an enforced pacing window) of `docs/simemp.md` §4.4 v1.5.1, superseding the `T_phys` upper-bound reading of the v1.1.4 rate coupling. No anchor, unit typing, charge, or digest changes. No new term includes are introduced; the `terms_used` bijection is preserved exactly (32 == 32).
 
 ## Review Integration Record (v1.1.0)
 
@@ -244,6 +248,8 @@ $$P_{\mathrm{bus}} = \alpha C(\ell) V^2 f + I_{\mathrm{leak}} V$$
 
 **Reference-clock binding [v1.1.4].** The frequency symbol `f` in this dissipation formula is the profile's declared minimum sustained reference clock `f_clk_ref` of `docs/simemp.md` §4.4 (v1.5.0): the same clock that every declared per-tier cycle bound `τ_t` and the compute-side cycle bound `τ_compute` are expressed against, and the denominator of the node-projected duration `T_phys`. Bus dissipation and duration therefore share one declared reference clock rather than two independent frequency parameters.
 
+**Power-clock binding [v1.1.5 — supersedes the v1.1.4 binding for the dissipation formula].** Worst-case bus power grows with frequency, so the `f` of the dissipation formula above is bound at the profile's declared **maximum** sustained clock `f_clk_max`, not at the minimum reference clock: binding power at `f_clk_ref` under-bounds worst-case dissipation exactly when the bus runs faster than the reference. `f_clk_ref` remains the reference clock against which every declared cycle bound (`τ_t`, `τ_compute`) is expressed for the duration upper bound `T_phys` of `docs/simemp.md` §4.4 (v1.5.1); the two clocks carry distinct roles — cycle-bound reference for duration, ceiling clock for power — and neither role may be substituted for the other.
+
 1. **Distance-Dependent Transport Cost:** Transporting bits across the Memory Wall incurs a strictly greater metric cost than local register operations ($W_{\mathrm{bus}} \gg W_{\mathrm{register}}$).
 2. **Two-Axis Breakeven Grounding [v1.1.0 — CANDIDATE]:**  
    This physical impedance grounds the **work axis** of the Two-Axis Consequentiality Breakeven governing {% include term.html id="q-reuse" %}: the capacitive transport cost $P_{\mathrm{bus}}$ is the physical source of the declared per-tier lookup work bounds `τ_U[tier(h)]` and of the bus-dissipation term of the declared direct-path cost model, while the finite signal propagation horizon of the same interconnect — the physical Q(c) anchor of §5.1, built from local dielectric propagation delays — is the physical source of the **latency axis**: the declared per-tier worst-case lookup latency bounds `τ_t = { τ_reg, τ_L1, τ_L2, τ_L3, τ_DRAM, τ_storage, τ_remote }` (cycles against the node's declared reference clock) of the Latency Telemetry Envelope ([`docs/simemp.md`]({{ '/simemp.html' | relative_url }}) §4.4). Admission remains governed by the canonical predicate of [`docs/qnPrimitive.md`]({{ '/qnPrimitive.html' | relative_url }}) §1.15/§5.9, mirrored at `docs/qlog.md` §5.2:
@@ -330,6 +336,8 @@ If the computational cost of planning a path exceeds available energy budgets, e
 **Coupling [v1.1.3].** The two leashes above are coupled only through the Layer-0 Hardware Telemetry Envelope of `docs/simemp.md` §4.4: the Internal Leash's logical work `U_op`/`U_mem` converts to physical energy via the declared coefficients, and the External Leash is satisfiable only if that converted energy (plus the trajectory's kinetic/potential terms) fits `E_battery` — concretely, `α_compute · U_op + β_bus · U_mem <= E_battery` with `α_compute`/`β_bus` the profile-fixed worst-case coefficients. No direct identity between `U` and Joules exists; the envelope inequality is the sole coupling, and both leashes MUST be checked against it at admission.
 
 **Rate coupling [v1.1.4].** The envelope above bounds *energy*, not *power*, so a declared thermal cap in Watts was previously unenforceable: a rate needs a duration, and the envelope declared none. The Two-Layer Duration Contract of `docs/simemp.md` §4.4 (v1.5.0) supplies the node-projected `T_phys` in exact SI seconds, and the thermal leash becomes the cross-multiplied rate inequality `E_phys · 1 <= P_thermal · T_phys` — equivalently `P_thermal >= E_phys / T_phys` — with `P_thermal` declared as `Qphy<unit(J/s), T>` so that `unit(J/s) · unit(s) = unit(J)` holds by construction. The check MUST be performed by cross-multiplication in exact rational arithmetic, never by forming `1 / T_phys` or `1 / f_clk_ref` in floating point. Both sides remain Layer-0 telemetry metadata: they gate the leash at the node boundary and never feed back into a logical budget or an admission predicate.
+
+**Rate coupling correction [v1.1.5].** The v1.1.4 rate check against the upper duration bound `T_phys` is superseded for the current context: `E_phys / T_phys` under-bounds realized average power whenever actual duration is shorter than the worst-case bound. The thermal leash is checked by cross-multiplication against the declared lower duration bound `T_phys_min` of `docs/simemp.md` §4.4 (v1.5.1) — `E_phys · 1 <= P_thermal · T_phys_min` — or against an enforced pacing window declared in its place; the equivalence `P_thermal >= E_phys / T` holds only at that lower bound. The exact-rational, never-floating-point discipline of v1.1.4 is unchanged.
 
 ### 6.3. Symplectic Preservation and Drift-Free Trajectories
 Physical dynamical trajectories are integrated using discrete symplectic morphisms:
