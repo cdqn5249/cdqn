@@ -63,6 +63,10 @@ struct Facts {
     /// T208: Q(drop) sites in value position recorded at walk (its result
     /// is `!`, never a value), merged into check_inner diags.
     drop_value_diags: Vec<Span>,
+    /// T220: tuple-construction elements statically typed as governed
+    /// containers, recorded at walk (§5.2/§7.1: no container-in-tuple
+    /// representation; OP_TUPLE would pack the opaque scalar handle).
+    tuple_container_diags: Vec<Span>,
     /// T198: loop ids (CtxFrame::Loop id) whose body contains a
     /// Q(break) targeting them, and (id, body_scope) for every loop.
     break_loop_ids: HashSet<u32>,
@@ -301,6 +305,19 @@ fn bare_container_expr(p: &Program, f: &Facts, id: NodeId) -> bool {
     }
 }
 
+/// T220: a tuple element expression statically carrying a governed
+/// container (named binding, container ctor, version-producing builtin,
+/// or container-returning call), read through block tails.
+fn expr_has_container(p: &Program, f: &Facts, scope: usize, id: NodeId) -> bool {
+    match &p.node(id).kind {
+        NodeKind::Ident(s) => type_at(f, scope, s).map(|t| has_container(t)).unwrap_or(false),
+        NodeKind::Ctor { name, .. } => name == "arr_new" || name == "tbl_new",
+        NodeKind::Call { .. } => bare_container_expr(p, f, id),
+        NodeKind::Block { tail: Some(t), .. } => expr_has_container(p, f, scope, *t),
+        _ => false,
+    }
+}
+
 fn pattern_ret_has_container(p: &Program, f: &Facts, name: &str) -> bool {
     p.tops.iter().any(|t| match &t.kind {
         TopKind::Pattern { name: n, ret, .. } | TopKind::Workflow { name: n, ret, .. } => {
@@ -380,6 +397,14 @@ fn walk(f: &mut Facts, p: &Program, id: NodeId, stmt: bool) {
             }
         }
         NodeKind::Tuple(v) => {
+            // T220: a governed container element has no tuple
+            // representation (§7.1); OP_TUPLE would pack its opaque
+            // scalar handle instead of the container body.
+            for x in v {
+                if expr_has_container(p, f, f.current_scope, *x) {
+                    f.tuple_container_diags.push(p.node(*x).span);
+                }
+            }
             for x in v {
                 walk(f, p, *x, false);
             }
@@ -414,6 +439,24 @@ fn walk(f: &mut Facts, p: &Program, id: NodeId, stmt: bool) {
             }
             if name == "zoom" {
                 f.zoom_args.push((args.clone(), sp));
+            }
+            // T220: Q(2:cons) tuple construction with a governed
+            // container operand rejects like the tuple literal above.
+            let cons_operands: Option<&[NodeId]> = if name == "2:cons" {
+                Some(args.as_slice())
+            } else if name == "call" && !args.is_empty()
+                && matches!(&p.node(args[0]).kind, NodeKind::Ident(s) if s == "2:cons")
+            {
+                Some(&args[1..])
+            } else {
+                None
+            };
+            if let Some(ops) = cons_operands {
+                for a in ops {
+                    if expr_has_container(p, f, f.current_scope, *a) {
+                        f.tuple_container_diags.push(p.node(*a).span);
+                    }
+                }
             }
             // T94: record call-graph edges for the declared depth ceiling.
             if name == "call" && !args.is_empty() {
@@ -2068,6 +2111,17 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> (Vec<Diag>, Gat
             "Q(drop) as a bare statement (its result is `!`, never a value)",
             "Q(drop) in value position",
             "use Q(drop)(c); as a statement; bind the container's fresh version instead",
+        ));
+    }
+    // T220: governed containers inside tuple constructions recorded at walk.
+    for sp in &f.tuple_container_diags {
+        d.push(Diag::new(
+            "E_UNSUPPORTED_TUPLE_CONTAINER",
+            *sp,
+            "governed container inside tuple construction",
+            "scalar tuple elements (no container-in-tuple representation)",
+            "Q(array)/Q(table) tuple element",
+            "keep the container in its own binding; place scalar data in the tuple",
         ));
     }
     // T198: Q(break) placement rejections recorded at walk.

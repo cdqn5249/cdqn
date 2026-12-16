@@ -2,8 +2,8 @@
 layout: default
 title: QnLang — Rung-0 Candidate Specification (High-Level Authoring Language)
 description: QnLang v0.1 Rung-0 — CAE-AST semantic model, operator hygiene, formal EBNF, six-domain type system, zero-concession compiler, and R11' lowering overview
-version: 0.1.0-draft.32
-updated: 2026-12-15
+version: 0.1.0-draft.33
+updated: 2026-12-16
 author: Christophe Duy Quang Nguyen
 license: Scaling Source License (SSL) 1.0
 license_file: LICENSE.md
@@ -70,8 +70,8 @@ terms_used:
 | Field | Specification |
 |---|---|
 | **Document Title** | QnLang — Rung-0 Candidate Specification (High-Level Authoring Language) |
-| **Version** | 0.1.0-draft.32 |
-| **Last Updated** | 2026-12-15 |
+| **Version** | 0.1.0-draft.33 |
+| **Last Updated** | 2026-12-16 |
 | **Author** | Christophe Duy Quang Nguyen |
 | **License** | [Scaling Source License (SSL 1.0)](https://github.com/cdqn5249/cdqn/blob/main/LICENSE.md) |
 | **Status** | Candidate Specification — QnLang Rung-0 (Not Promoted; QnLang remains [PENDING]) |
@@ -137,6 +137,8 @@ Choosing linear vs COW, and deciding when `z_min` normalization pays for itself,
 
 **Affine evaluation rulings (v0.1.0-draft.13; `T182`).** Affine linearity is evaluated path-sensitively: `Q(match)` and `Q(load)` `or_else` arms evaluate on isolated consumption snapshots reconciled at the join — an outer container consumed in mutually exclusive arms is admitted, while consumption on only some arms rejects (`E_AFFINE_MISSING_DROP` at the first consuming span, reconciled to the unanimous state). `Q(2:split)` arms are **sequential**, not branches: the guarded-sum lowering evaluates both arms, so both-consume is `E_AFFINE_DOUBLE_CONSUME`. Inside `Q(loop)`/`Q(fold)` bodies, consuming an outer-scope linear container (drop, version-producing `Q(arr_set)`/`Q(store)`/`Q(batch)` without a carried result, or a consuming call) is rejected as a loop capture; loop-local containers, fold binders, and version chains whose result is rebound under the same name or flows to the loop tail (the T144 carried-bind shape) remain admitted. A bare expression statement (`expr;`) discarding a container-typed result (`Q(arr_new)`, `Q(tbl_new)`, `Q(arr_set)`, `Q(store)`, a container-returning call) rejects with `E_AFFINE_MISSING_DROP`. The standing `E_NAMESPACE_COLLISION` invariant governs **source** binds (per scope root): loop-carried threading is a lowering-internal mechanism that binds carried values to block arguments, not a source re-mint, so T144 carried shapes do not collide with it. `Q(2:if)` arms are lazy branches evaluated on isolated snapshots reconciled unanimously at the join (like `Q(match)`), never sequential like `Q(2:split)`; a tail-less `Q(2:if)` or `Q(match)` arm is admitted only when every non-halting arm is tail-less (arity-0 join) or the arm halts, and mixed value/no-value arms fail closed at lowering. `Q(break)` (T198) is admitted only inside a `trip_ceiling > 1` `Q(loop)` body (never in `Q(fold)`, `Q(2:split)` arms, or trip-1 profiles): its value, when present, replaces the loop tail on the break edge itself. **Loop-exit reconciliation (v0.1.0-draft.29; `T211`, superseding the T198 v1 restriction in this paragraph):** a governed container first declared inside a loop body is admitted iff it is consumed on every reachable exit — each `Q(break)` exit and the fallthrough/latch path (a body ending in an unconditional direct break has no fallthrough requirement); branch arms terminated by `Q(break)` do not flow to their join and are reconciled per-exit instead of by join unanimity; missing consumption on any exit is `E_AFFINE_MISSING_DROP`, double consumption stays `E_AFFINE_DOUBLE_CONSUME`, and the T182 loop-capture ban on outer containers is unchanged.
 
+**Tail/break transfer clarification (v0.1.0-draft.33; `T220`).** Yielding a container as a branch-arm tail (`-> c`), loop tail, or `Q(break)(c)` value does not by itself consume the source name: consumption is recorded only by the consuming operations (`Q(store)`, `Q(arr_set)`, `Q(batch)`, `Q(drop)`, consuming calls) on that path, reconciled by snapshot unanimity at joins and per-exit at loop finalize, plus the pattern-tail return transfer to the caller (§6.2, T150). The join/exit binding is a fresh owned name over the copy-on-write registration; the source name remains governed until consumed on the path, so a profile that yields an outer container and also consumes it after the join holds two owned names over one immutable body (per-`sid` invalidation only). Loop tails deliver their value only on exit edges (fallthrough and `Q(break)` exits); the latch re-feeds loop-input versions (pre-loop names and fold binders), so produced-version threading across iterations is the `Q(fold)` binder shape, while a body-local version yielded as the loop tail reaches the result only at exit. A `Q(halt_with)`-terminated arm is **not** excluded from join unanimity (contrast break-terminated arms): containers live in a halting arm must be consumed on that path like any other arm. Conservative residual: a branch whose arms both break (no fallthrough arm) may be rejected by the narrowing reconciliation; this is recorded behavior, not a silent admission. Local tuple construction (`Q(2:cons)` and tuple literals) with a governed-container element rejects at gates with `E_UNSUPPORTED_TUPLE_CONTAINER` (T220); the call-boundary rejection of container-in-tuple shapes is unchanged.
+
 ### 2.4 Domain substrate
 
 The six orthogonal domains are vertical projections across Layers 1–3: {% include term.html id="qm" text="Qm" %}, {% include term.html id="qs" text="Qs" %}, {% include term.html id="qlog" text="Qlog" %}, {% include term.html id="qphy" text="Qphy" %}, {% include term.html id="qchem" text="Qchem" %}, and {% include term.html id="qbio" text="Qbio" %}. All share the CAE-AST carrier, the work unit {% include term.html id="compute-unit-u" text="U" %}, and the receipt discipline of §6.
@@ -185,7 +187,7 @@ The {% include term.html id="q-bypass" text="Q(bypass)" %} suite of `Q(6:sym)` i
 
 ## 4. Formal EBNF Grammar — Rung-0 Complete
 
-The grammar is unambiguous and profile-bound. `:=` is the **meta-production** operator and never appears in source programs. `⟨...⟩` marks prose non-terminals; quoted tokens are literals; `[...]` is optional; `{...}` is repetition with a declared ceiling; `|` is alternation. Every bound is a source token, never an inferred default. The only `/` admitted in source is the dimensional ratio inside `unit(...)`; it is never value division. The only `..` admitted is inside `qtype` bounds and `range`.
+The grammar is unambiguous and profile-bound. `:=` is the **meta-production** operator and never appears in source programs. `⟨...⟩` marks prose non-terminals; quoted tokens are literals; `[...]` is optional; `{...}` is repetition with a declared ceiling; `|` is alternation. Every bound is a source token, never an inferred default. The only `/` admitted in source is the dimensional ratio inside `unit(...)`; it is never value division. The only `..` admitted is inside `qtype` bounds and `range`. Two parser precedence rules are normative (v0.1.0-draft.33): `binary` admits **at most one** binary operator over `unary` operands — nesting requires explicit parentheses, and a second unparenthesized operator is a grammar rejection, there is no precedence or associativity table; and `primary` head dispatch tries constructors, then declared builtins, then structured heads, with `qprim` as the fallback, so a postfix call suffix on a non-builtin `qprim` head is a symbolic call with no declared lowering (fails closed, T207).
 
 ```ebnf
 program          := { header_decl } { top_decl | stmt } ;
@@ -292,8 +294,8 @@ match_head       := qprim | "else" | qualified_ident ;
 
 postfix          := primary { "." ( uint | ident | ident "?" ) | "(" [ expr_list ] ")" } ;
 unary            := [ "-" | "~" ] postfix ;
-binary           := unary { ( "+" | "-" | "*" | "=" | "!=" | "~="
-                         | "<" | "<=" | ">" | ">=" | "&&" | "||" ) unary } ;
+binary           := unary [ ( "+" | "-" | "*" | "=" | "!=" | "~="
+                         | "<" | "<=" | ">" | ">=" | "&&" | "||" ) unary ] ;
 range            := "[" expr ( ".." | "..<" ) expr "]" ;
 expr             := binary | range ;
 
@@ -360,6 +362,8 @@ No production introduces an implicit value, a pointer, a floating literal, an un
 
 **Revision record (v0.1.0-draft.32, Axiom 13 — dynamic `Q(store)` append index and minor corrections; `T218`).** This additive record supersedes the static-ordinal reading of the §7.1 `Q(store)(arr,v)` row and clarifies the §5.2 `Q(store)` row: the array append index is the dynamic `ARR_LEN(arr)` result, replacing the former source-order `CONST` ordinal, which miscompiled under `Q(2:if)` arms, `Q(fold)`/`Q(loop)` iterations, and interleaved containers. The charge is unchanged (`ARR_LEN` 4 U in place of `CONST` 4 U, plus `ARR_SET` 10 U) and `B_hat`/`F_max` peak liveness are unchanged; envelope bytes for array-store programs move and their test pins are re-harvested (`qchem` sha/bytes in `tests/fold.rs`). No seed `.qnl` uses `Q(store)`, so all seed pins are unchanged; the table form (`TBL_SET`) is unchanged. Minor corrections recorded here: the draft.29 record now cites §7.1 (not §7.2) for the LoopExit rows; the draft.13 §2.3 `Q(batch)` mention is superseded (draft.8 dropped it and no `Q(batch)` production exists in §4/§5.2); the §4 `arr_len`/`arr_get`/`arr_set` alternatives are realigned; the §5.2 `leash`/`metabolic_cap` second parameters read `qprim`; the §7.1 match charge cell reads `CMP 4` with the fold reusing the existing `CMP`; and the §6.4 `step` example (and its `qs_qlog.qnl` fixture) now tail-returns the joined `out : StepOut` instead of the hit-path-only `hit`. No new glossary slug or `term.html` include; QnLang remains `[PENDING]`.
 
+**Revision record (v0.1.0-draft.33, Axiom 13 — affine tail-transfer rules, tuple-container rejection, grammar precedence; `T220`).** This additive record preserves every prior record verbatim and closes the Q1/Q2/Q3 spec items of Deep Review v0.9. §2.3 gains the tail/break transfer clarification: a tail or break yield records no consumption by itself (consumption is by the consuming operations on the path, unanimity-reconciled, plus pattern-tail transfer), loop tails deliver only on exit edges while the latch re-feeds loop inputs (fold binders are the produced-version threading shape), `Q(halt_with)` arms participate in join unanimity, and the both-arms-break narrowing is recorded. §5.2 records that local tuple construction with a governed-container element rejects at gates with `E_UNSUPPORTED_TUPLE_CONTAINER` (previously admitted, packing the opaque scalar handle). §4 declares the parser precedence actually implemented: `binary` admits one operator over unary operands (nesting parenthesized), and head dispatch tries constructors, builtins, structured heads, then `qprim`. §5.7 gains the Rung-0 demarcation scoping `Q(bypass)` catalysis beyond Rung-0. Gates behavior for previously admitted legal programs is unchanged except the new container-in-tuple rejection; no seed, pin, opcode, or charge changes; no new glossary slug or `term.html` include; QnLang remains `[PENDING]`.
+
 ---
 
 ## 5. Type System, Built-in Signatures & Six Orthogonal Domains
@@ -394,7 +398,7 @@ All built-ins used by §4 or §6 have exactly one declared signature:
 | `Q(arr_set)` | `(arr : Q(array)<T, cap(N)>, idx : u64, v : T) -> Q(array)<T, cap(N)>` | Linear consume of `arr`, returning a fresh version; overwrite `0 <= idx < len`, or contiguous append `idx == len && len < N`; `idx > len` or `idx >= N`, negative `idx`, or out-of-bounds value resolves to `EXPRESSION_TOO_COMPLEX`; static violations rejected by Gate 2/5. |
 | `Q(store)` | `(arr : Q(array)<T, cap(N)>, v : T) -> Q(array)<T, cap(N)>` / `(tbl : Q(table)<K, V, cap(N)>, (k : K, v : V)) -> Q(table)<K, V, cap(N)>` | Linear consume returning a fresh version (array form appends at the dynamic `ARR_LEN` index; table form overwrites by key); lowers to `ARR_SET` (tag 20) / `TBL_SET` (tag 27). |
 | `Q(drop)` | `(c : Q(array)<T, cap(N)> \| Q(table)<K, V, cap(N)>) -> !` | Terminal linear consumption point; unit result, never a value. As a statement it is the affine consumption point; its lowering is the same zero-cost identity (T207). Value-position uses (bind target, operand, argument, or tail) are rejected at gates (T208). |
-| `Q(2:cons)` | `(a : T, b : U) -> Q(tuple)<T, U>` | Pair construction; lowers to `TUPLE` (tag 3) with two field bounds. |
+| `Q(2:cons)` | `(a : T, b : U) -> Q(tuple)<T, U>` | Pair construction; lowers to `TUPLE` (tag 3) with two field bounds. Governed-container operands (and container elements of tuple literals) reject with `E_UNSUPPORTED_TUPLE_CONTAINER` (T220): no container-in-tuple representation exists, so `OP_TUPLE` would pack the opaque scalar handle. |
 | `Q(tbl_new)` | `<K, V, cap(N)> -> Q(table)<K, V, cap(N)>` | Linear table constructor. |
 | `Q(halt_with)` | `(r : receipt) -> !` | Terminal exit; requires `may_emit(r)`. |
 | `Q(cut)` | `(v : T) -> T` | Declared proof/search cut; preserves value. |
@@ -429,7 +433,7 @@ All built-ins used by §4 or §6 have exactly one declared signature:
 
 ### 5.7 `Qchem`
 
-`Qchem` requires `∩ C_Qs = empty`, `S·v = Q(0)` expressed in source as `Q(metric_dot)(S, v) = Q(0)` (zero Unicode dot), explicit `Q(2:chirality)`, and `Q(bypass)` catalysis. A `Q(domain) (Qchem, Qm)` header enforces abiotic isolation mechanically: no `Qs` identifier may appear in a `Qchem` example. Stoichiometry is exact under `Qm`.
+`Qchem` requires `∩ C_Qs = empty`, `S·v = Q(0)` expressed in source as `Q(metric_dot)(S, v) = Q(0)` (zero Unicode dot), explicit `Q(2:chirality)`, and `Q(bypass)` catalysis. A `Q(domain) (Qchem, Qm)` header enforces abiotic isolation mechanically: no `Qs` identifier may appear in a `Qchem` example. Stoichiometry is exact under `Qm`. **Rung-0 demarcation (v0.1.0-draft.33):** the catalysis and chirality requirements above are scoped beyond Rung-0 — at Rung-0 `Q(bypass)` and bare symbolic `Q(6:sym)` values fail closed with `E_LOWERING_AMBIGUOUS` (T207, §3.2), so no Rung-0 program can satisfy the catalysis clause, and the §6.4 worked example is read under this demarcation.
 
 ### 5.8 `Qbio`
 
