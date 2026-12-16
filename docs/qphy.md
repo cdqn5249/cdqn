@@ -2,7 +2,7 @@
 layout: default
 title: Qphy — Quang Physics (Discrete Field Dynamics, Computational Thermodynamics, and Physical Entropy Accounting)
 description: Computational thermodynamics, discrete exterior field mechanics, physical Q(anchors), and the world model
-version: 1.1.5
+version: 1.1.6
 updated: 2026-12-16
 author: Christophe Duy Quang Nguyen
 license: Scaling Source License (SSL) 1.0
@@ -51,7 +51,7 @@ terms_used:
 | Field | Specification |
 |---|---|
 | **Document Title** | Qphy — Quang Physics: Discrete Field Dynamics, Computational Thermodynamics, and Physical Entropy Accounting |
-| **Version** | 1.1.5 |
+| **Version** | 1.1.6 |
 | **Last Updated** | 2026-12-16 |
 | **Author** | Christophe Duy Quang Nguyen |
 | **License** | [Scaling Source License (SSL) 1.0](https://github.com/cdqn5249/cdqn/blob/main/LICENSE.md) |
@@ -106,6 +106,10 @@ Under **Axiom 13** this is a new versioned artifact; the `Revision Record (v1.1.
 ## Revision Record (v1.1.5)
 
 Under **Axiom 13** this is a new versioned artifact; the `Revision Record (v1.1.4)` and all prior records are preserved verbatim. This amendment is the `qphy.md` leg of the duration-contract bound-direction repair (`docs/simemp.md` v1.5.1 §4.4, Deep Review v0.9 findings C1/D2). Two changes are stated here. First, §4.3 binds the frequency of the bus-dissipation formula at the declared **maximum** sustained clock `f_clk_max` — bus power grows with frequency, so the minimum reference clock under-bounds worst-case dissipation — while `f_clk_ref` remains the reference clock against which the cycle bounds `τ_t`/`τ_compute` are expressed for duration projection. Second, §6.2 redeclares the thermal rate check against the lower duration bound `T_phys_min` (or an enforced pacing window) of `docs/simemp.md` §4.4 v1.5.1, superseding the `T_phys` upper-bound reading of the v1.1.4 rate coupling. No anchor, unit typing, charge, or digest changes. No new term includes are introduced; the `terms_used` bijection is preserved exactly (32 == 32).
+
+## Revision Record (v1.1.6)
+
+Under **Axiom 13** this is a new versioned artifact; the `Revision Record (v1.1.5)` and all prior records are preserved verbatim. This amendment resolves the verified open domain findings of `AiReviews/AiReviewQnIRv0.9_DeepReview.md` (triage items D1, D8, D10, D12): §6.2's coupling formula now carries the trajectory's kinetic/potential terms (`ΔE_kinetic + ΔE_potential + α_compute · U_op + β_bus · U_mem <= E_battery`), which the prose and the external-leash item already required — the earlier formula checked only converted compute energy and left the external leash outside the inequality; §4.3 term provenance restates the two-axis lookup-bound tables as profile-fixed static bounds qualified/verified at Layer-0 onboarding, matching `docs/simemp.md` §4.4 v1.4.4; §8.2 item 1's `G = 1.0` float literal is restated as the exact construct `G = 1`; and the §5 anchor table's two overlong `Q(c)` and `Q(Z_bus)` rows are reflowed to the table's 80-column width with no content removed. No anchor name, unit, coefficient, or committed byte changes; no new glossary slug and no new term include is introduced, and the `terms_used` bijection is preserved exactly (32 == 32).
 
 ## Review Integration Record (v1.1.0)
 
@@ -256,7 +260,7 @@ $$P_{\mathrm{bus}} = \alpha C(\ell) V^2 f + I_{\mathrm{leak}} V$$
 
 `Admit(Q(reuse)) ⟺ ( ΔW_compute > κ_dcc · (τ_U[tier(h)] + ε_U) ) ∧ ( Δt_compute_bound > κ_t · (τ_t[tier(h)] + ε_t) )`
 
-   **Term provenance [v1.1.0 — CANDIDATE].** `h` is the referenced commitment and `tier(h)` its declared memory tier; `ΔW_compute` and `Δt_compute_bound` are the DCC-declared worst-case work and latency bounds of the direct compute path under the profile's declared cost model; `τ_U[tier(h)]` and `τ_t[tier(h)]` are the declared per-tier worst-case lookup bounds of the two-axis envelope, calibrated at Layer-0 onboarding through the Historical Calibration Benchmark receipt class of `docs/simemp.md` §4.4; `ε_U` and `ε_t` are the declared gateway overhead slacks; `κ_dcc` and `κ_t` are the declared advantage margins within the governance-bounded range `[1, 64]` (recommended preset `κ_dcc = 2`, `κ_t = 4`, inherited unchanged from `docs/qnPrimitive.md` §5.9). All quantities are declared, never runtime-sampled; an undeclared quantity forces the safe Direct-Compute fallback, and ties resolve to Direct Compute. Every admitted reuse executes under the Admission Ledger (`W_gross_reserve`, `W_actual_charge`, `W_refund`, `W_net`) of `docs/qnPrimitive.md` §5.9. An energetically cheap but latency-slower lookup converts the Memory Wall from a harvestable resource into a pure stall: the transport impedance formalized in this section is harvested rather than suffered only under the two-axis verdict.
+   **Term provenance [v1.1.0 — CANDIDATE].** `h` is the referenced commitment and `tier(h)` its declared memory tier; `ΔW_compute` and `Δt_compute_bound` are the DCC-declared worst-case work and latency bounds of the direct compute path under the profile's declared cost model; `τ_U[tier(h)]` and `τ_t[tier(h)]` are the declared per-tier worst-case lookup bounds of the two-axis envelope, **profile-fixed static bounds qualified/verified at Layer-0 onboarding** through the Historical Calibration Benchmark receipt class of `docs/simemp.md` §4.4 (v1.4.4); `ε_U` and `ε_t` are the declared gateway overhead slacks; `κ_dcc` and `κ_t` are the declared advantage margins within the governance-bounded range `[1, 64]` (recommended preset `κ_dcc = 2`, `κ_t = 4`, inherited unchanged from `docs/qnPrimitive.md` §5.9). All quantities are declared, never runtime-sampled; an undeclared quantity forces the safe Direct-Compute fallback, and ties resolve to Direct Compute. Every admitted reuse executes under the Admission Ledger (`W_gross_reserve`, `W_actual_charge`, `W_refund`, `W_net`) of `docs/qnPrimitive.md` §5.9. An energetically cheap but latency-slower lookup converts the Memory Wall from a harvestable resource into a pure stall: the transport impedance formalized in this section is harvested rather than suffered only under the two-axis verdict.
 
 ---
 
@@ -272,14 +276,16 @@ In $\mathrm{Qphy}$, physical constants are not hardcoded static variables. They 
  │ Q(th_2)  │ DCC_ANCHOR_SECOND_LAW_v1    │ Calibrated via hardware sensor temp│
  │          │ (Entropy & Landauer Bound)  │ T, Q(1), and DCC_ANCHOR_LN2.       │
  ├──────────┼─────────────────────────────┼────────────────────────────────────┤
- │ Q(c)     │ DCC_ANCHOR_CAUSAL_HORIZON_v1│ Calibrated via interconnect dielectric│
- │          │ (Finite Speed of Light c)   │ velocity in Minkowski frame Cl(1,3)│
+ │ Q(c)     │ DCC_ANCHOR_CAUSAL_HORIZON_v1│ Calibrated via interconnect        │
+ │          │ (Finite Speed of Light c)   │ dielectric velocity in the         │
+ │          │                             │ Minkowski frame Cl(1,3)            │
  ├──────────┼─────────────────────────────┼────────────────────────────────────┤
  │ Q(ℏ)     │ DCC_ANCHOR_ACTION_PLANCK_v1 │ Calibrated via Northcott height    │
  │          │ (Bekenstein-Margolus Limit) │ ceilings and discrete state quantum│
  ├──────────┼─────────────────────────────┼────────────────────────────────────┤
  │ Q(Z_bus) │ DCC_ANCHOR_MEMORY_WALL_v1   │ Calibrated via bus line capacitance│
- │          │ (Ohmic Line Dissipation)    │ impedance and static leakage current. │
+ │          │ (Ohmic Line Dissipation)    │ impedance and static leakage       │
+ │          │                             │ current.                           │
  ├──────────┼─────────────────────────────┼────────────────────────────────────┤
  │ Q(gauge) │ DCC_ANCHOR_DEC_D_v1         │ Verified via discrete coboundary   │
  │          │ (Poincaré Coboundary d²≡0)  │ topological nilpotency on mesh K.  │
@@ -333,7 +339,7 @@ Autonomous agents executing in the physical world are governed by two coupled en
 
 If the computational cost of planning a path exceeds available energy budgets, execution halts, forcing lower-complexity fallback actions.
 
-**Coupling [v1.1.3].** The two leashes above are coupled only through the Layer-0 Hardware Telemetry Envelope of `docs/simemp.md` §4.4: the Internal Leash's logical work `U_op`/`U_mem` converts to physical energy via the declared coefficients, and the External Leash is satisfiable only if that converted energy (plus the trajectory's kinetic/potential terms) fits `E_battery` — concretely, `α_compute · U_op + β_bus · U_mem <= E_battery` with `α_compute`/`β_bus` the profile-fixed worst-case coefficients. No direct identity between `U` and Joules exists; the envelope inequality is the sole coupling, and both leashes MUST be checked against it at admission.
+**Coupling [v1.1.3; formula corrected at v1.1.6 — D1].** The two leashes above are coupled only through the Layer-0 Hardware Telemetry Envelope of `docs/simemp.md` §4.4: the Internal Leash's logical work `U_op`/`U_mem` converts to physical energy via the declared coefficients, and the External Leash is satisfiable only if that converted energy **plus the trajectory's kinetic/potential terms** fits `E_battery` — concretely, `ΔE_kinetic + ΔE_potential + α_compute · U_op + β_bus · U_mem <= E_battery` with `ΔE_kinetic`/`ΔE_potential` the exact rational trajectory energy deltas of item 1 and `α_compute`/`β_bus` the profile-fixed worst-case coefficients. The earlier v1.1.3 formula omitted the trajectory terms while its prose and item 1 both required them, leaving the external leash outside the checked inequality. No direct identity between `U` and Joules exists; the envelope inequality is the sole coupling, and both leashes MUST be checked against it at admission.
 
 **Rate coupling [v1.1.4].** The envelope above bounds *energy*, not *power*, so a declared thermal cap in Watts was previously unenforceable: a rate needs a duration, and the envelope declared none. The Two-Layer Duration Contract of `docs/simemp.md` §4.4 (v1.5.0) supplies the node-projected `T_phys` in exact SI seconds, and the thermal leash becomes the cross-multiplied rate inequality `E_phys · 1 <= P_thermal · T_phys` — equivalently `P_thermal >= E_phys / T_phys` — with `P_thermal` declared as `Qphy<unit(J/s), T>` so that `unit(J/s) · unit(s) = unit(J)` holds by construction. The check MUST be performed by cross-multiplication in exact rational arithmetic, never by forming `1 / T_phys` or `1 / f_clk_ref` in floating point. Both sides remain Layer-0 telemetry metadata: they gate the leash at the node boundary and never feed back into a logical budget or an admission predicate.
 
@@ -394,7 +400,7 @@ In empirical observational physics across the {% include term.html id="historica
 
 $$\text{Given } S_{\mathrm{obs}} \implies \text{Find } \big\langle S_0, \, \mathcal{H}_{\mathrm{sys}} \big\rangle \quad \text{such that} \quad \mathcal{H}(S_0) \equiv S_{\mathrm{obs}}$$
 
-1. **Receipt Anchoring:** The observed state is ingested via verified hardware sensor receipts (`MODAL_EMPIRICAL`, $G = 1.0$).
+1. **Receipt Anchoring:** The observed state is ingested via verified hardware sensor receipts (`MODAL_EMPIRICAL`, $G = 1$).
 2. **Candidate Hypothesis Generation:** Stochastic or neural modules propose ancestral Hamiltonians ($H_1 \dots H_n$).
 3. **BOC Abductive Resolution:** The {% include term.html id="boc-policy" text="BOC Policy" %} first applies Tier-1 admission (`C_valid`: `I_Id ∧ I_Met ∧ I_Sec`) and then minimizes the declared lexicographic key `LexKey(H) = ( ImplicitDeps(H), perm_π(ΔW_worst(H), M_coupling(H), P_gap(H)) )` (`docs/simemp.md` §7; `docs/boc.md` §7), selecting the physical law that minimizes unmeasured entropy ($H(S \mid \mathcal{D}) \to 0$) and Landauer dissipation as expressed through those declared metrics. Ties are adjudicated under `docs/boc.md` §6, never by a scalar compliance score.
 4. **Law Sealing:** The verified physical trajectory is sealed as an emergent `Q(pattern)`, joining the empirical physical registry.

@@ -2,8 +2,8 @@
 layout: default
 title: Qm — Quang Mathematics (Constructive Numeric and Relational Substrate)
 description: Canonical specification of the constructive numeric, relational, and algebraic substrate
-version: 1.4.4
-updated: 2026-12-13
+version: 1.4.5
+updated: 2026-12-16
 author: Christophe Duy Quang Nguyen
 license: Scaling Source License (SSL) 1.0
 license_file: LICENSE.md
@@ -54,8 +54,8 @@ terms_used:
 | Field | Specification |
 |---|---|
 | **Document Title** | Qm — Quang Mathematics: Constructive Numeric and Relational Substrate |
-| **Version** | 1.4.4 |
-| **Last Updated** | 2026-12-13 |
+| **Version** | 1.4.5 |
+| **Last Updated** | 2026-12-16 |
 | **Author** | Christophe Duy Quang Nguyen |
 | **License** | [Scaling Source License (SSL) 1.0](https://github.com/cdqn5249/cdqn/blob/main/LICENSE.md) |
 | **Status** | Canonical Domain Specification — Category D (Local-First Base Domain) |
@@ -99,6 +99,10 @@ Under **Axiom 13** this is a new versioned artifact; the `Alignment Record (v1.4
 ## Alignment Record (v1.4.4)
 
 Under **Axiom 13** this is a new versioned artifact; the `Alignment Record (v1.4.3)` and all prior records and tables are preserved verbatim except the two unbalanced-delimiter typos this record explicitly owns. This amendment resolves the verified open findings of `AiReviews/AiReviewQnIRv0.8_DeepReview.md` (Part II.3): §3.4's Form 1 collapsed residual is corrected to identically `Q(0)` (nonzero residuals are Form 2 handles, §5.7 rational pairs, or finer-quantum numerators); §4.3's `ZOOM=4` lowering is restricted to nonnegative mantissas per the frozen QnIR contract (negative dyadic leaves lower via `TUPLE` rational/sign wrapper or reject); §5.3/§5.6.III align negative factorials on the sealed `DIVISION_BY_ZERO_REJECTED` status and §5.5.III binds the indeterminate-origin receipt to `REJECTION_BY_GATEWAY` (both per `docs/abstractionLayers.md` §3.6); the §3.6/§4.3/§6 hash-equality clauses are qualified by F6/QO-24 canonical pre-image verification; and the unbalanced delimiters in §5.5.IV are corrected (the §5.5.II zoom delimiter was already balanced). No new term includes are introduced; the `terms_used` bijection is preserved exactly (35 == 35).
+
+## Alignment Record (v1.4.5)
+
+Under **Axiom 13** this is a new versioned artifact; the `Alignment Record (v1.4.4)` and all prior records and tables are preserved verbatim. This amendment resolves the verified open domain findings of `AiReviews/AiReviewQnIRv0.9_DeepReview.md` (triage items D4a, D4b, D5, D6, D9) without changing any arithmetic, encoding, or committed byte: §5.3 scopes the Euclidean remainder orientation `σ_R ≡ ⊕` to `R > Q(0)` and collapses an exact-division remainder onto the unique signed-zero origin form `⊙` (§3.1), removing the unsigned-zero alias; §5.3's quotient parenthetical is corrected — a negative `A` with `|A| < |B|` yields `C ≠ Q(0)` (`C = -1` when `B > Q(0)`, `C = +1` when `B < Q(0)`, both with `R = |B| - |A|`), while `A >= Q(0)` yields `C = Q(0)`, so the earlier blanket claim that a negative `A` gives `C < 0` failed for `A = -1, B = -3` (which gives `C = +1, R = 2`); §3.3 states the **divisibility chain** `κ(k-1) | κ(k)` (with `κ(0) = Q(1)`) as a property of the resolution lattice function, which §4.1's incremental-digit bound and consolidated quotient silently presupposed, and the DCC extension discipline repeats it; §5.6.III and the v1.4.4 record now state the negative-factorial terminal status on both paths (pre-dispatch `REJECTION_BY_GATEWAY`/`ERR_DIV_ZERO` for a statically known divisor, runtime `DIVISION_BY_ZERO_REJECTED`) exactly as §5.3 already distinguished them; and §3.6 rule 1 is scoped to the hash-governing binary radix `B = Q(2)`, noting that an octal innermost seed may be any digit `Q(1)`–`Q(7)` with uniqueness carried by rules 2–3 and the binary canonical form. No new glossary slug and no new term include is introduced; the `terms_used` bijection is unchanged.
 
 ## Review Integration Record (v1.3.0)
 
@@ -256,7 +260,7 @@ Conforming to **Axiom 9**, scale is decoupled from arbitrary positional radices 
 
 $$\delta_z(d) = \frac{Q(1)_d}{\kappa(z)}$$
 
-where $$\kappa: \mathbb{N} \to \mathbb{N}$$ is a strictly monotonic resolution lattice function.
+where $$\kappa: \mathbb{N} \to \mathbb{N}$$ is a strictly monotonic **and divisibility-chained** resolution lattice function: $$\kappa(0) = Q(1)$$ and $$\kappa(k-1)$$ divides $$\kappa(k)$$ for every $$k \ge 1$$ (integral step ratios, so every incremental digit and consolidated quotient of §4.1 is an exact integer artifact rather than a truncated projection).
 
 **[v1.3.0 — CANDIDATE, Review Integration QO-4]** The resolution function is **not fixed globally by this specification**. Leaving $$\kappa$$ unbound would make leaf tuples structurally incomparable across nodes and operations, violating {% include term.html id="dependencies-determinism" %}. Under the {% include term.html id="no-implicit-rule" %}, $$\kappa(z)$$ is therefore **bound per artifact inside the active DCC profile** (`DCC_ref`), which must declare exactly one canonical schedule:
 
@@ -268,7 +272,7 @@ where $$\kappa: \mathbb{N} \to \mathbb{N}$$ is a strictly monotonic resolution l
 
 - A gateway evaluating, comparing, or hashing tuples whose DCC profile declares no $$\kappa$$ schedule rejects the transition deterministically with status `REJECTION_BY_GATEWAY` and reason code `ERR_KAPPA_UNDECLARED` — no ambient resolution lattice exists (Axiom 6 closed status set).
 - Cross-node contracts ({% include term.html id="q-anchor" text="Q(anchor)" %} schemas, §8) must declare matching $$\kappa$$ schedules; tuples under mismatched schedules are structurally incomparable and require explicit metered re-projection at a gateway before any cross-node equality claim.
-- Additional schedules are admissible only through the explicit DCC contract extension discipline (deterministic, strictly monotonic, receipted); heuristic or runtime-negotiated $$\kappa$$ is prohibited.
+- Additional schedules are admissible only through the explicit DCC contract extension discipline (deterministic, strictly monotonic, divisibility-chained — $$\kappa(k-1) \mid \kappa(k)$$ for all $$k \ge 1$$ — and receipted); heuristic or runtime-negotiated $$\kappa$$ is prohibited.
 
 ### 3.4. Conserved Residual ({% include term.html id="remainder-r" text="Remainder r" %})
 The residual $$r_z$$ is the exact difference between the unscaled value and its discrete quotient:
@@ -309,7 +313,7 @@ with explicit lineage $$\mathrm{Parent}(q) = \{B, \, q_{\mathrm{high}}, \, d_{\m
 
 **Canonical uniqueness rules.**
 
-1. **Non-zero innermost seed:** the deepest digit of any non-zero integer is $$Q(1)$$ — leading-zero aliases are unencodable.
+1. **Non-zero innermost seed (hash-governing binary form):** under the canonical radix `B = Q(2)` the innermost seed of any non-zero integer is $$Q(1)$$ — leading-zero aliases are unencodable. Under `B = Q(8)` the innermost seed may be any digit $$Q(1)$$–$$Q(7)$$ (e.g. `16 = Cons_8(Q(2), Q(0))`); canonical uniqueness there is carried by rules 2–3 (origin collapse and a non-zero outer digit) together with the binary canonical form that defines hashing (§3.6 final paragraph), so the octal rendering never licenses a second canonical Cons-tree.
 2. **Origin collapse:** $$\mathrm{Cons}_B(Q(0), Q(0)) \to Q(0)$$, recognized as an identity via {% include term.html id="q-bypass" %} (the representation of zero is the origin itself, never a constructed chain).
 3. **Digit range:** $$0 \le d_{\mathrm{low}} \lt B$$ and $$q_{\mathrm{high}} \neq Q(0)$$ unless $$q = Q(0)$$.
 
@@ -381,7 +385,7 @@ $$r_z = \Big( d_{z+1} \cdot \delta_{z+1}(d) \Big) + r_{z+1}$$
 
 **[v1.3.0 — CANDIDATE, Review Integration Segment 2 Point 2]** Notation discipline (No-Implicit Rule). The cascade and the canonical tuple use two distinct, explicitly related quantities:
 
-- **Incremental digits** $$d_k \in \{0, 1, \dots, \kappa(k)/\kappa(k-1) - 1\}$$ for $$k \ge 1$$ are the per-step quotients produced by the cascade, with $$d_0 \equiv q_0 \in \mathbb{N}_{\le H_{\mathrm{max}}}$$. The bound follows from $$r_z = d_{z+1} \cdot \delta_{z+1}(d) + r_{z+1}$$ with $$0 \le r_z \lt \delta_z(d) = Q(1)/\kappa(z)$$; it is stated as $$d_k \lt \kappa(k)/\kappa(k-1)$$ (the earlier $$\kappa(k+1)/\kappa(k)$$ was off by one step, masked under constant-ratio schedules but violated under `Factorial`). The cascade equation above is stated over incremental digits.
+- **Incremental digits** $$d_k \in \{0, 1, \dots, \kappa(k)/\kappa(k-1) - 1\}$$ for $$k \ge 1$$ are the per-step quotients produced by the cascade, with $$d_0 \equiv q_0 \in \mathbb{N}_{\le H_{\mathrm{max}}}$$. The bound follows from $$r_z = d_{z+1} \cdot \delta_{z+1}(d) + r_{z+1}$$ with $$0 \le r_z \lt \delta_z(d) = Q(1)/\kappa(z)$$; it is stated as $$d_k \lt \kappa(k)/\kappa(k-1)$$ (the earlier $$\kappa(k+1)/\kappa(k)$$ was off by one step, masked under constant-ratio schedules but violated under `Factorial`). Both this digit bound and the consolidated quotient below rely on the §3.3 divisibility chain, so every ratio used is an exact integer; a schedule that failed divisibility would leave incremental digits ill-defined. The cascade equation above is stated over incremental digits.
 - **Consolidated quotient** $$q_z$$ is the single self-contained magnitude carried by the canonical leaf tuple §3:
 
 $$q_z \;=\; \sum_{k=0}^{z} d_k \cdot \frac{\kappa(z)}{\kappa(k)}$$
@@ -466,10 +470,10 @@ $$A = (B \times C) + R$$
 
 **[v1.3.0 — CANDIDATE, Review Integration Segment 2 Point 4]** The bound $$0 \le \lvert R \rvert \lt \lvert B \rvert$$ constrains only magnitude; without fixing the orientation $$\sigma_R$$ of the remainder, two distinct solutions exist whenever $$B \nmid A$$ and negative orientations are involved (Euclidean floor division vs. truncation toward zero), violating {% include term.html id="dependencies-determinism" %}. $$\mathrm{Qm}$$ therefore fixes the **Euclidean orientation** as part of the constraint system:
 
-$$A = (B \times C) + R, \qquad B \neq Q(0), \qquad 0 \le R \lt \lvert B \rvert, \qquad \sigma_R \equiv \oplus$$
+$$A = (B \times C) + R, \qquad B \neq Q(0), \qquad 0 \le R \lt \lvert B \rvert, \qquad \sigma_R \equiv \oplus \ \ (R \gt Q(0))$$
 
-- **Remainder orientation:** $$\sigma_R \equiv \oplus$$ always. The remainder is a non-negative unsigned metric residual, matching the residual convention of §3.4 exactly — no additional orientation field is introduced on $$R$$ (minimal implicit state).
-- **Quotient determination:** $$C$$ is uniquely determined by the constraint equation; $$\sigma_C = \mathrm{sgn}(C)$$, with the **signed-zero guard** $$\sigma_C \to \odot$$ whenever $$C = Q(0)$$ (which occurs exactly when $$0 \le A \lt \lvert B \rvert$$; for a negative $$A$$ the Euclidean constraint yields $$C \lt 0$$ even when $$\lvert A \rvert \lt \lvert B \rvert$$ — e.g. $$A = -1, B = 3$$ gives $$C = -1, R = 2$$; §3.1).
+- **Remainder orientation:** $$\sigma_R \equiv \oplus$$ whenever $$R \gt Q(0)$$; when $$R = Q(0)$$ (exact division) the remainder collapses to the unique signed-zero origin form $$\odot$$ of §3.1, so no second zero representation exists. The remainder is a non-negative unsigned metric residual, matching the residual convention of §3.4 exactly — no additional orientation field is introduced on $$R$$ (minimal implicit state).
+- **Quotient determination:** $$C$$ is uniquely determined by the constraint equation; $$\sigma_C = \mathrm{sgn}(C)$$, with the **signed-zero guard** $$\sigma_C \to \odot$$ whenever $$C = Q(0)$$ (which occurs exactly when $$0 \le A \lt \lvert B \rvert$$; for a negative $$A$$ with $$\lvert A \rvert \lt \lvert B \rvert$$ the Euclidean constraint yields $$C \neq Q(0)$$ — $$C = -1$$ with $$R = \lvert B \rvert - \lvert A \rvert$$ when $$B \gt Q(0)$$ (e.g. $$A = -1, B = 3$$ gives $$C = -1, R = 2$$), and $$C = +1$$ with the same remainder when $$B \lt Q(0)$$ (e.g. $$A = -1, B = -3$$ gives $$C = +1, R = 2$$), whereas $$A \ge Q(0)$$ with $$\lvert A \rvert \lt \lvert B \rvert$$ yields $$C = Q(0)$$ and the signed-zero guard applies; the earlier blanket claim that a negative $$A$$ yields $$C \lt 0$$ held only for $$B \gt Q(0)$$; §3.1).
 - **Exact-division parity:** when $$R = Q(0)$$, the parity composition of §5.2 holds identically: $$\sigma_C = \sigma_A \otimes \sigma_B$$.
 - **Uniqueness:** for every sign combination of $$\sigma_A, \sigma_B$$ there is exactly one pair $$(C, R)$$ satisfying the four conditions above. The solution space is a singleton, so the morphism is a function, not a relation.
 - **Orientation closure (§5.1-§5.3):** §5.1-§5.2 state magnitude and orientation separately (sign-magnitude reading); this section's Euclidean remainder is the canonical closure, and where the two readings differ the Euclidean orientation fixed here governs.
@@ -503,7 +507,7 @@ Therefore, candidate solutions in $$\mathrm{Qm}$$ inhabit a finite discrete latt
 
 This distinction is normative across the corpus: conflating bounded search failure with impossibility is a semantic drift and is rejected at gateways.
 
-**Amendment [v1.4.4 — negative-factorial terminal status].** The example above naming the negative-factorial argument of §5.6.III as a `NO_SOLUTION` case is corrected: `(−k)!` is intercepted as division by origin (§5.6.III) and records the sealed Axiom-6 terminal status `DIVISION_BY_ZERO_REJECTED` (`docs/abstractionLayers.md` §3.6 closed twelve-status set). `NO_SOLUTION` remains reserved for constructive impossibility proofs proper (for example the §5.5.IV even-root obstruction); bounded-search exhaustion remains `RECEIPT_BUDGET_EXHAUSTED` as stated.
+**Amendment [v1.4.4 — negative-factorial terminal status].** The example above naming the negative-factorial argument of §5.6.III as a `NO_SOLUTION` case is corrected: `(−k)!` is intercepted as division by origin (§5.6.III) and records the sealed Axiom-6 terminal status `DIVISION_BY_ZERO_REJECTED` on the runtime path, or `REJECTION_BY_GATEWAY` with code `ERR_DIV_ZERO` when the divisor is statically known and intercepted pre-dispatch (§5.3 terminal-rejection paragraph; `docs/abstractionLayers.md` §3.6 closed twelve-status set). `NO_SOLUTION` remains reserved for constructive impossibility proofs proper (for example the §5.5.IV even-root obstruction); bounded-search exhaustion remains `RECEIPT_BUDGET_EXHAUSTED` as stated.
 
 #### Terminal Rejection
 
@@ -598,7 +602,7 @@ $$(-1)! = \frac{0!}{0} = \frac{Q(1)}{Q(0)}$$
 
 $$\forall k \in \mathcal{Q}^+, \quad (-k)! = \frac{Q(1)}{Q(0) \times \prod_{j=1}^{k-1} (-j)}$$
 
-Because division by origin $$Q(0)$$ is an absolute constitutional prohibition in $$\mathrm{Qm}$$ (§5.3), and actual infinite poles are non-realizable under **Axiom 2**, the factorial of a negative integer cannot exist. Any attempt to compute $$(\ominus k)!$$ is intercepted deterministically at the SIMEMP Gateway, emitting `RECEIPT_DIVISION_BY_ZERO_REJECTED`. This is a constructive impossibility proof; per §5.3 the terminal status recorded is within the closed set (division rejection), and the argument — not a bounded-search outcome — is what licenses the impossibility claim.
+Because division by origin $$Q(0)$$ is an absolute constitutional prohibition in $$\mathrm{Qm}$$ (§5.3), and actual infinite poles are non-realizable under **Axiom 2**, the factorial of a negative integer cannot exist. Any attempt to compute $$(\ominus k)!$$ is intercepted deterministically: a negative factorial whose divisor is statically known is intercepted pre-dispatch at the SIMEMP Gateway with the sealed terminal status `REJECTION_BY_GATEWAY` and code `ERR_DIV_ZERO`, while an operand-dependent zero divisor reached inside the runtime lifts to `DIVISION_BY_ZERO_REJECTED` (`docs/qnir_semantics.md` §2.5, `DOMAIN_ERROR`), the receipt being `RECEIPT_DIVISION_BY_ZERO_REJECTED` on that path; the two paths are distinguished exactly as in the §5.3 terminal-rejection paragraph. This is a constructive impossibility proof; the terminal status recorded is within the closed set (division rejection), and the argument — not a bounded-search outcome — is what licenses the impossibility claim.
 
 ### 5.7. Canonical Negative Rationals **[v1.3.0 — CANDIDATE]**
 

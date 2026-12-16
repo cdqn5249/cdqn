@@ -2,8 +2,8 @@
 layout: default
 title: Qlog — Quang Logics (Constructive Type Theory, Pattern Verification, and Epistemic Deduction)
 description: Canonical Qlog specification — constructive type theory, inferential modes, and pattern verification
-version: 1.2.3
-updated: 2026-12-13
+version: 1.2.4
+updated: 2026-12-16
 author: Christophe Duy Quang Nguyen
 license: Scaling Source License (SSL) 1.0
 license_file: LICENSE.md
@@ -47,8 +47,8 @@ terms_used:
 | Field | Specification |
 |---|---|
 | **Document Title** | Qlog — Quang Logics: Constructive Type Theory, Pattern Verification, and Epistemic Deduction |
-| **Version** | 1.2.3 |
-| **Last Updated** | 2026-12-13 |
+| **Version** | 1.2.4 |
+| **Last Updated** | 2026-12-16 |
 | **Author** | Christophe Duy Quang Nguyen |
 | **License** | [Scaling Source License (SSL) 1.0](https://github.com/cdqn5249/cdqn/blob/main/LICENSE.md) |
 | **Status** | Candidate Domain Specification — Category D ({% include term.html id="complexity-degree" text="Complexity Degree 3" %}) |
@@ -92,6 +92,10 @@ Under **Axiom 13** this is a new versioned artifact; the `Revision Record (v1.2.
 ## Revision Record (v1.2.3)
 
 Under **Axiom 13** this is a new versioned artifact; the `Revision Record (v1.2.2)` and all prior records are preserved verbatim. This amendment resolves the verified open findings of `AiReviews/AiReviewQnIRv0.8_DeepReview.md` (Part II.3 items 3 and 6, item 8 in part): §2.3 gains the `Q(reuse)` Rung-0 erasure clarification; §6 gains the harvester ephemeral/advisory bound and the Rung-1+ hardware-hypothesis framing; §4.3 item 3's ceiling is renamed to logical-work wording. The v1.2.0 record row 2 `H(S_t` escaped-pipe rendering was checked and is correct Markdown table escaping inside its table cell — no change. No new term includes are introduced; the `terms_used` bijection is preserved exactly (28 == 28).
+
+## Revision Record (v1.2.4)
+
+Under **Axiom 13** this is a new versioned artifact; the `Revision Record (v1.2.3)` and all prior records are preserved verbatim. This amendment resolves the verified open domain findings of `AiReviews/AiReviewQnIRv0.9_DeepReview.md` (triage items D8 and D10): §5.2's term provenance restates the two-axis lookup-bound tables as **profile-fixed static bounds qualified/verified at Layer-0 onboarding**, matching the `docs/simemp.md` §4.4 v1.4.4 harmonization, rather than the superseded "calibrated at Layer-0 onboarding" phrasing; and §7.2 item 1's `G = 1.0` float literal is restated as the exact construct `G = 1` (Axiom 10 admits no floating literals). No predicate, margin, receipt, or committed byte changes; no new glossary slug and no new term include is introduced, and the `terms_used` bijection is preserved exactly (28 == 28).
 
 ## Review Integration Record (v1.2.0)
 
@@ -286,7 +290,7 @@ When intermediate `Q(patterns)` or sub-workflows are verified, they are indexed 
 
 `Admit(Q(reuse)) ⟺ ( ΔW_compute > κ_dcc · (τ_U[tier(h)] + ε_U) ) ∧ ( Δt_compute_bound > κ_t · (τ_t[tier(h)] + ε_t) )`
 
-**Term provenance [v1.2.0 — CANDIDATE].** Every term of the conjunction is a declared deterministic quantity, never a runtime sample. `h` is the referenced lemma commitment; `tier(h)` is its declared memory tier, fixed by the referencing DCC profile's storage binding. `ΔW_compute` is the DCC-declared upper-bound work of direct inferential re-derivation — the search work this domain historically names `ΔW_search`, carried here under the canonical token of `docs/qnPrimitive.md` §1.15 so that admission decisions replay identically across files — produced by the cost model declared in the morphism's DCC profile. `Δt_compute_bound` is the DCC-declared worst-case latency bound of the direct inferential path, a static declared bound under the declared-bound discipline (Loop-2 finding F1 of `docs/AiReviews/AiReviewQnIRv0.2.md`), never a runtime measurement. `τ_U[tier(h)]` and `τ_t[tier(h)]` are the declared per-tier worst-case lookup bounds of the two-axis envelope, calibrated at Layer-0 onboarding through the Historical Calibration Benchmark receipt class; `ε_U` and `ε_t` are the DCC-declared fixed gateway overhead slacks. `κ_dcc` and `κ_t` are the DCC-declared advantage margins within the governance-bounded range `[1, 64]` and recommended preset (`κ_dcc = 2`, `κ_t = 4`) adjudicated at `docs/qnPrimitive.md` §5.9 — the floor excludes bare breakeven. All quantities **MUST** be declared; an undeclared quantity forces the safe fallback to direct inferential compute — trivial single-step inferences execute directly on integer ALUs (§5.1) without hash-table probes — and ties resolve to Direct Inferential Compute. Every admitted reuse executes under the **Admission Ledger** (`W_gross_reserve`, `W_actual_charge`, `W_refund`, `W_net`) of `docs/qnPrimitive.md` §5.9: the executed path pays only the declared lookup charge `W_net = τ_U[tier(h)] + ε_U`, never the reserved direct-compute ceiling. Combinatorially deep derivations therefore never re-derive recurring sub-graphs — the residual cost of a reference is the declared ledger charge, not zero and not a runtime sample.
+**Term provenance [v1.2.0 — CANDIDATE].** Every term of the conjunction is a declared deterministic quantity, never a runtime sample. `h` is the referenced lemma commitment; `tier(h)` is its declared memory tier, fixed by the referencing DCC profile's storage binding. `ΔW_compute` is the DCC-declared upper-bound work of direct inferential re-derivation — the search work this domain historically names `ΔW_search`, carried here under the canonical token of `docs/qnPrimitive.md` §1.15 so that admission decisions replay identically across files — produced by the cost model declared in the morphism's DCC profile. `Δt_compute_bound` is the DCC-declared worst-case latency bound of the direct inferential path, a static declared bound under the declared-bound discipline (Loop-2 finding F1 of `docs/AiReviews/AiReviewQnIRv0.2.md`), never a runtime measurement. `τ_U[tier(h)]` and `τ_t[tier(h)]` are the declared per-tier worst-case lookup bounds of the two-axis envelope, **profile-fixed static bounds qualified/verified at Layer-0 onboarding** through the Historical Calibration Benchmark receipt class (`docs/simemp.md` §4.4 v1.4.4); `ε_U` and `ε_t` are the DCC-declared fixed gateway overhead slacks. `κ_dcc` and `κ_t` are the DCC-declared advantage margins within the governance-bounded range `[1, 64]` and recommended preset (`κ_dcc = 2`, `κ_t = 4`) adjudicated at `docs/qnPrimitive.md` §5.9 — the floor excludes bare breakeven. All quantities **MUST** be declared; an undeclared quantity forces the safe fallback to direct inferential compute — trivial single-step inferences execute directly on integer ALUs (§5.1) without hash-table probes — and ties resolve to Direct Inferential Compute. Every admitted reuse executes under the **Admission Ledger** (`W_gross_reserve`, `W_actual_charge`, `W_refund`, `W_net`) of `docs/qnPrimitive.md` §5.9: the executed path pays only the declared lookup charge `W_net = τ_U[tier(h)] + ε_U`, never the reserved direct-compute ceiling. Combinatorially deep derivations therefore never re-derive recurring sub-graphs — the residual cost of a reference is the declared ledger charge, not zero and not a runtime sample.
 
 ---
 
@@ -361,7 +365,7 @@ In empirical science, observers measure an empirical terminal physical state $S_
 
 $$\text{Given } S_{\mathrm{obs}} \implies \text{Find } \big\langle S_0, \, \mathcal{W} \big\rangle \quad \text{such that} \quad \mathcal{W}(S_0) \equiv S_{\mathrm{obs}}$$
 
-1. **Empirical Receipt Ingestion:** Observed physical telemetry is anchored via verified sensor receipts (`MODAL_EMPIRICAL`, $G = 1.0$).
+1. **Empirical Receipt Ingestion:** Observed physical telemetry is anchored via verified sensor receipts (`MODAL_EMPIRICAL`, $G = 1$).
 2. **Candidate Hypothesis Generation:** Stochastic modules propose ancestral trajectories ($H_1 \dots H_n$), tagged as `State: CANDIDATE` under **Axiom 14**.
 3. **BOC Abductive Resolution:** If multiple candidate trajectories explain the observed state, the **BOC Policy** first applies Tier-1 admission and then minimizes the declared lexicographic key (unmeasured conditional entropy and Landauer dissipation are expressed through `ΔW_worst` and `M_coupling`, never a scalar score):
 

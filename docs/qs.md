@@ -2,8 +2,8 @@
 layout: default
 title: Qs — Quang Semantics (Constructive Relational Intent and Epistemic Grounding)
 description: Canonical specification of the constructive semantic base domain, multi-axial Clifford language frames, epistemic modal spectrum, human-agent intent contracts, and AI alignment under SIMEMP constraints.
-version: 1.3.5
-updated: 2026-12-13
+version: 1.3.6
+updated: 2026-12-16
 author: Christophe Duy Quang Nguyen
 license: Scaling Source License (SSL) 1.0
 license_file: LICENSE.md
@@ -48,8 +48,8 @@ terms_used:
 | Field | Specification |
 |---|---|
 | **Document Title** | Qs — Quang Semantics: Constructive Relational Intent and Epistemic Grounding |
-| **Version** | 1.3.5 |
-| **Last Updated** | 2026-12-13 |
+| **Version** | 1.3.6 |
+| **Last Updated** | 2026-12-16 |
 | **Author** | Christophe Duy Quang Nguyen |
 | **License** | [Scaling Source License (SSL) 1.0](https://github.com/cdqn5249/cdqn/blob/main/LICENSE.md) |
 | **Status** | Canonical Domain Specification — Category D (Local-First Base Domain) |
@@ -84,6 +84,10 @@ Under **Axiom 13** this is a new versioned artifact; the v1.3.3 record and all p
 ## Revision Record (v1.3.5)
 
 Under **Axiom 13** this is a new versioned artifact; the `Revision Record (v1.3.4)` and all prior records and tables are preserved verbatim. This amendment resolves the verified open findings of `AiReviews/AiReviewQnIRv0.8_DeepReview.md` (Part II.3 item 6 and item 7): an explicit Rung-0 vs Rung-1+ demarcation note is appended at the end of §1; §4's grounding metric is given a constructive rational/tier definition superseding the diagram's float bounds; §5.3's handle scope is re-targeted from the retired `qir-enc-1` to a future post-`qir-enc-5` extension slot; and §6's lifecycle wording is aligned with `docs/boc.md` §10 (PAUSED checkpoint record vs COMPLETED rejection receipt). No new term includes are introduced; the `terms_used` bijection is preserved exactly (29 == 29).
+
+## Revision Record (v1.3.6)
+
+Under **Axiom 13** this is a new versioned artifact; the `Revision Record (v1.3.5)` and all prior records and tables are preserved verbatim. This amendment resolves the verified open domain findings of `AiReviews/AiReviewQnIRv0.9_DeepReview.md` (triage items D3, D7a, D7b, D11, plus the residual `G = 1.0` float literals of the §4 diagram that the v1.3.5 correction had retired only for the hypothesis band): §1's Rung-0 demarcation no longer claims the whole §6 pipeline — the executable surface is the typed deterministic substrate (typed source parsing and gate checking, deterministic measurement of an authored Rung-0 program, and `R11'` lowering), while stochastic generation, an automated BOC selector, the `Q(rsi)` generative sealing loop deferred to Step 6.3, verbalization, and the §6.1 handshake remain Rung-1+; §4's grounding tiers gain the missing explicit `G = 0` row (mapped to `MODAL_UNANCHORED`), sharpen the `∅` row, and guard `required = 0` so no `0/0` fraction is formed and neither `MODAL_EMPIRICAL` nor `MODAL_CONSTRUCTIVE` can vacuously pass on a zero-requirement declaration; §6's degenerate-tie sentence drops the conjunctive "and unresolved evidence" precondition so that any non-isomorphic equal-key tie is `INCONCLUSIVE` under `docs/boc.md` §6, matching the sealed tie rule; the §5 intent-contract diagram's `Epistemic Scope` row is re-aligned to the box and the remaining diagram float literals (`G = 1.0`, `0.3 < G < 1.0`) are restated in exact rational form. No new glossary slug and no new term include is introduced; the `terms_used` bijection is preserved exactly (29 == 29).
 
 ## Review Integration Record (v1.3.0)
 
@@ -164,7 +168,7 @@ Operational validity is verified empirically via {% include term.html id="comput
 
 ---
 
-**Rung-0 demarcation [v1.3.5].** The following constructs specified in this file remain `[CANDIDATE]` specification with no Rung-0 implementation in `qnlangc` or `src/qnir`: Clifford semantic blades and Rational Cayley Rotors (§2–§3), the §6.1 Round-Trip Paraphrase & Co-Signing Handshake as an executed protocol (its §6.2 receipts are specified, not executed), `W_verbalize` as a computed charge (declared fee only; no verbalizer runs in Rung-0 code), and `r_social` beyond its opaque-handle scoping (§5.3). The Rung-0 executable surface is the typed pipeline of §6 steps 1–4 minus the handshake step; everything named here is a Rung-1+ design target and MUST NOT be read as implemented behavior.
+**Rung-0 demarcation [v1.3.5].** The following constructs specified in this file remain `[CANDIDATE]` specification with no Rung-0 implementation in `qnlangc` or `src/qnir`: Clifford semantic blades and Rational Cayley Rotors (§2–§3), the §6.1 Round-Trip Paraphrase & Co-Signing Handshake as an executed protocol (its §6.2 receipts are specified, not executed), `W_verbalize` as a computed charge (declared fee only; no verbalizer runs in Rung-0 code), and `r_social` beyond its opaque-handle scoping (§5.3). The Rung-0 executable surface is the **typed, deterministic substrate** of §6 — typed source parsing and gate checking, deterministic measurement of an already-authored Rung-0 program, and its `R11'` lowering to QnIR — not the whole pipeline: stochastic generation (step 1's LLM/swarm parse), an automated BOC selector for step 3, the `Q(rsi)` generative sealing loop of step 4 (deferred to Step 6.3; `docs/qnlang.md` §1.3 and `docs/logs/boc-u-guided-discovery-roadmap.md` §1.3), the verbalization fee, and the §6.1 handshake are all Rung-1+ design targets and MUST NOT be read as implemented behavior.
 
 ## 2. Vertical Abstraction Layer Projection of Qs
 
@@ -274,15 +278,15 @@ To eliminate AI hallucinations, $\mathrm{Qs}$ outlaws ungrounded assertions unde
 ```
                        THE EPISTEMIC ANCHORAGE SPECTRUM
  ┌─────────────────────────────────────────────────────────────────────────────┐
- │ 1. MODAL_EMPIRICAL (Grounding G = 1.0)                                      │
+ │ 1. MODAL_EMPIRICAL (Grounding G = 1)                                        │
  │    Anchored directly to Layer 0 physical sensor receipts (NIST entropy,     │
  │    thermocouple, camera, bus telemetry) via a SIMEMP Gateway.               │
  ├─────────────────────────────────────────────────────────────────────────────┤
- │ 2. MODAL_CONSTRUCTIVE (Grounding G = 1.0)                                   │
+ │ 2. MODAL_CONSTRUCTIVE (Grounding G = 1)                                     │
  │    Algebraic closure proven via Qm / DEC; remainder r = Q(0) (Terminal      │
  │    Exactness receipt). Cannot drift or hallucinate by construction.         │
  ├─────────────────────────────────────────────────────────────────────────────┤
- │ 3. MODAL_HYPOTHESIS (Grounding 0.3 < G < 1.0)                               │
+ │ 3. MODAL_HYPOTHESIS (Grounding 0 < G < 1)                                   │
  │    Explicitly bounded within the Recursive Search Loop (simemp.md §2).      │
  │    Declared as a working conjecture awaiting physical binary falsification. │
  ├─────────────────────────────────────────────────────────────────────────────┤
@@ -296,7 +300,7 @@ To eliminate AI hallucinations, $\mathrm{Qs}$ outlaws ungrounded assertions unde
  └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
-**Grounding metric correction [v1.3.5; supersedes the float bounds in the spectrum diagram above].** The diagram's `0.3 < G < 1.0` notation is retired (Axiom 10 admits no floating literals). `G` is a constructive rational quantity: the exact fraction (present-and-verified anchorage receipts over required anchorage receipts, an exact `Qm` rational) of the statement's required anchorage — L0 sensor receipts for `MODAL_EMPIRICAL`, closure receipts for `MODAL_CONSTRUCTIVE`. The tiers are discrete and total over all `G >= 0`: `G = 1` (classes 1–2); `3/10 < G < 1` (`MODAL_HYPOTHESIS`); `0 < G <= 3/10` (`MODAL_HYPOTHESIS`, weak sub-tier); absent/`∅` (`MODAL_UNANCHORED`, rejected at the gateway). `MODAL_NARRATIVE` carries no `G` (context-sealed by author identity, §4.2). `G` is never computed from parser confidence scores or neural probabilities (§4.4); an uncomputable `G` is `UNKNOWN`, never a default.
+**Grounding metric correction [v1.3.5; supersedes the float bounds in the spectrum diagram above].** The diagram's `0.3 < G < 1.0` notation is retired (Axiom 10 admits no floating literals). `G` is a constructive rational quantity: the exact fraction (present-and-verified anchorage receipts over required anchorage receipts, an exact `Qm` rational) of the statement's required anchorage — L0 sensor receipts for `MODAL_EMPIRICAL`, closure receipts for `MODAL_CONSTRUCTIVE`. The tiers are discrete and total over all `G >= 0`: `G = 1` (classes 1–2); `3/10 < G < 1` (`MODAL_HYPOTHESIS`); `0 < G <= 3/10` (`MODAL_HYPOTHESIS`, weak sub-tier); `G = 0` (`present = 0`, `required > 0`; `MODAL_UNANCHORED`, rejected at the gateway with `RECEIPT_UNANCHORED_ASSERTION_REJECTED`); `∅` (no declared grounding requirement and no verified receipt at all; `MODAL_UNANCHORED`, rejected at the gateway). `required = 0` forms no fraction and is never evaluated as `0/0`: `required` is the modality's sanctioned anchorage set — L0 sensor receipts for `MODAL_EMPIRICAL`, closure receipts for `MODAL_CONSTRUCTIVE` — and both always declare `required >= 1`, so a zero-requirement declaration under either is a schema violation rejected at the gateway rather than a vacuous pass; the only no-metric case is a modality that carries no `G` by construction. `MODAL_NARRATIVE` carries no `G` (context-sealed by author identity, §4.2). `G` is never computed from parser confidence scores or neural probabilities (§4.4); an uncomputable `G` is `UNKNOWN`, never a default.
 
 ### 4.1. The Lineage Verification Mandate
 Under **Axiom 4** and **Axiom 5** ([`docs/qnPrimitive.md`]({{ '/qnPrimitive.html' | relative_url }})), a statement cannot claim empirical truth through latent probability alone.  
@@ -397,7 +401,7 @@ In the Qn universe, alignment between humans and artificial agents is not achiev
  │ • Agent Proxy      : Hash(pk_agent) [Identity Class: AI_AGENT_IDENTITY]     │
  │ • Permitted Domain : Multi-axial frame D_allowed (Spatial / Financial / Act)│
  │ • Metric Budget    : Max Work Allocation W_allowed in Q(1) units            │
-│ • Epistemic Scope  : Allowed Modalities {MODAL_EMPIRICAL, MODAL_HYPOTHESIS}  │
+ │ • Epistemic Scope  : Allowed Modalities {MODAL_EMPIRICAL, MODAL_HYPOTHESIS} │
  │ • Revocation Path  : Immediate un-delegation on human signature             │
  └─────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -487,7 +491,7 @@ $$C_{\text{valid}} = \{\, c \in \{C_1, \dots, C_n\} \mid I_{Id}(c) \wedge I_{Met
 
 with `LexKey(c) = ( ImplicitDeps(c), perm_π(ΔW_worst(c), M_coupling(c), P_gap(c)) )` (`docs/simemp.md` §7; `docs/boc.md` §7). A candidate failing any Tier-1 predicate is discarded with `REJECTION_BY_GATEWAY` and never ranked; `ImplicitDeps = 0` is fixed in first position at a sealed gateway.
 
-If the lexicographic comparison is **degenerate** — a tie between non-isomorphic candidate DAGs with equal keys and unresolved three-valued evidence (`PASS`/`FAIL`/`UNRESOLVED`) — the pipeline does not silently seal an arbitrary winner. It is adjudicated under `docs/boc.md` §6 (comparison semantics and `INCONCLUSIVE`), emits `RECEIPT_INTENT_PARSE_AMBIGUOUS` (§6.2) where the ambiguity is at the parser boundary, surfaces the ambiguity to the principal, and defers to the §6.1 handshake before any sealing decision. This is the intent-level analogue of the numeric indeterminacy discipline of [`docs/qm.md`]({{ '/qm.html' | relative_url }}): an unresolved tie is a measured outcome, not a hidden coin flip.
+If the lexicographic comparison is **degenerate** — a tie between non-isomorphic candidate DAGs under equal complete keys, whether or not the three-valued evidence (`PASS`/`FAIL`/`UNRESOLVED`) is fully resolved, since any non-isomorphic tie is `INCONCLUSIVE` under `docs/boc.md` §6 and unresolved evidence is one route to degeneracy rather than a precondition of it — the pipeline does not silently seal an arbitrary winner. It is adjudicated under `docs/boc.md` §6 (comparison semantics and `INCONCLUSIVE`), emits `RECEIPT_INTENT_PARSE_AMBIGUOUS` (§6.2) where the ambiguity is at the parser boundary, surfaces the ambiguity to the principal, and defers to the §6.1 handshake before any sealing decision. This is the intent-level analogue of the numeric indeterminacy discipline of [`docs/qm.md`]({{ '/qm.html' | relative_url }}): an unresolved tie is a measured outcome, not a hidden coin flip.
 
 4. **Sealing via {% include term.html id="qn-rsi" text="Q(rsi)" %}:** The selected candidate is sealed into `State: SEALED` as successor artifact $S_{k+1}$, advancing the monotonic causal index along the {% include term.html id="causal-arrow" %}. For parser-derived candidates carrying a `DCC_INTENT_CONTRACT_v1`, sealing additionally requires that the §6.1 handshake has returned a principal co-signature; without it, the candidate remains `MODAL_HYPOTHESIS` and is never sealed. Sub-optimal candidates emit negative receipts, ensuring the system never repeats failed paths.
 
