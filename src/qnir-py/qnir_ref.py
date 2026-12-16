@@ -383,6 +383,24 @@ def dec_bound_sigs(raw):
     return out
 
 
+def _tuple_member_ok(v):
+    if isinstance(v, bool):
+        return False
+    if isinstance(v, int):
+        return True
+    return (isinstance(v, tuple) and len(v) == 2 and v[0] == "tuple"
+            and all(_tuple_member_ok(f) for f in v[1]))
+
+
+def _tuple_arg_ok(v):
+    """T217 (§8.2.1 as amended at draft.36.12): recursive rtag=3 tuple
+    validation — the value itself must be a tuple, and every member must
+    be an int or a valid nested tuple; a zoom member at any depth
+    rejects. Mirrors Rust `check_arg_value`."""
+    return (isinstance(v, tuple) and len(v) == 2 and v[0] == "tuple"
+            and all(_tuple_member_ok(f) for f in v[1]))
+
+
 def decode_instruction(ws, i, end, allow_ext=False):
     """Decode one §2.6 instruction: opcode tag word, declared operand fields
     in declared order, one uniform trailing ext word."""
@@ -1352,7 +1370,8 @@ class Machine:
             # variable-length, never byte-length/4).
             arg_sigs = dec_bound_sigs(rec[1]) if len(rec) > 1 and isinstance(rec[1], (bytes, bytearray)) else []
             ret_sigs = dec_bound_sigs(rec[2]) if len(rec) > 2 and isinstance(rec[2], (bytes, bytearray)) else []
-            if cb and any(s[0] == "container" for s in arg_sigs) and cb[0]["arg_bnds"] != arg_sigs:
+            if cb and (any(s[0] == "container" for s in arg_sigs)
+                       or any(s[0] == "scalar" and s[1] == 3 for s in arg_sigs)) and cb[0]["arg_bnds"] != arg_sigs:
                 raise GatewayReject("callee block-0 arg_bnds mismatch (K6a)")
             self.callee_arg_sigs.append(arg_sigs)
             self.callee_ret_sigs.append(ret_sigs)
@@ -1576,7 +1595,7 @@ class Machine:
                         or v < 0 or v > b):
                     raise Rejection("EXPRESSION_TOO_COMPLEX")
             elif rtag == 3:
-                if not (isinstance(v, tuple) and len(v) == 2 and v[0] == "tuple"):
+                if not _tuple_arg_ok(v):
                     raise Rejection("EXPRESSION_TOO_COMPLEX")
             else:
                 raise Rejection("EXPRESSION_TOO_COMPLEX")
@@ -2123,7 +2142,7 @@ class Machine:
                 # T199 (§8.2.1): rtag=3 tuple arguments bind the tuple
                 # value (validated like intra-frame edges).
                 v = self.read(a)
-                if not (isinstance(v, tuple) and len(v) == 2 and v[0] == "tuple"):
+                if not _tuple_arg_ok(v):
                     raise Rejection("EXPRESSION_TOO_COMPLEX")
                 scalar_vals.append(v)
             elif sig[0] == "scalar" and sig[1] == 1:
@@ -2191,7 +2210,7 @@ class Machine:
                     vals.append(v)
                 elif s is not None and s[0] == "scalar" and s[1] == 3:
                     v = self.read(r)
-                    if not (isinstance(v, tuple) and len(v) == 2 and v[0] == "tuple"):
+                    if not _tuple_arg_ok(v):
                         raise Rejection("EXPRESSION_TOO_COMPLEX")
                     vals.append(v)
                 elif s is not None:
@@ -2202,7 +2221,7 @@ class Machine:
         if len(ret_sigs) == 1 and len(ins["refs"]) == 1 and ret_sigs[0][0] == "scalar":
             if ret_sigs[0][1] == 3:
                 v = self.read(ins["refs"][0])
-                if not (isinstance(v, tuple) and len(v) == 2 and v[0] == "tuple"):
+                if not _tuple_arg_ok(v):
                     raise Rejection("EXPRESSION_TOO_COMPLEX")
                 return ("retvalue", v)
             if ret_sigs[0][1] != 1:

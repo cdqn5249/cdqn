@@ -2,8 +2,8 @@
 layout: default
 title: QnIR Bootstrap — The Step-6.3a Bootstrap Profile Specification (v0.3.0-draft.37)
 description: QnIR v0.3 draft, §9 Step-6.3a extension share 1 — qir-enc-5, six closed bootstrap opcodes (BAND/BOR/BXOR/BSHL/BSHR/Q_HASH), SCC-additive B_hat, the qir-prof-ext-bootstrap-1 static cost domain, and hand-derived B1-B6 fixtures
-version: 0.3.0-draft.37.3
-updated: 2026-12-13
+version: 0.3.0-draft.37.4
+updated: 2026-12-15
 author: Christophe Duy Quang Nguyen
 license: Scaling Source License (SSL 1.0)
 license_file: LICENSE.md
@@ -36,6 +36,10 @@ This additive, documentation-only record appends the §9.4 amendment below, norm
 ## Revision Record (v0.3.0-draft.37.3 — Axiom 13 / Deep Review v0.8 code alignment, 2026-12-13)
 
 This additive, documentation-only record appends the §9.6 `B2a`–`B2c` clarification below: the three fixtures are abstract 3-instruction simulations pricing the rejecting shift/bit operation as terminal with no trailing `HALT` (`B_hat = 32 U`), matching `--fixture B` in both artifacts and distinguishing them from sibling fixtures whose static success path ends in a priced `HALT`. No opcode tag, word grammar, charge, bound, fixture number, committed byte, or digest changes; no new glossary slug or `term.html` include is introduced, and QnIR remains `[PENDING]`.
+
+## Revision Record (v0.3.0-draft.37.4 — Axiom 13 / Deep Review v0.9 `#call_sites` propagation, T217; 2026-12-15)
+
+This additive record appends the §9.4 propagation amendment below, aligning the `qir-enc-5` compositional pre-DP gate with the draft.36.7 clarification in `docs/qnir_calls.md` §8.4 (carried into T217 at draft.36.12): the `+ #call_sites` term is a study-template convention, not a normative admission term. No opcode tag, word grammar, charge, bound, fixture number, committed byte, or digest changes; no new glossary slug or `term.html` include is introduced, and QnIR remains `[PENDING]`.
 
 ---
 
@@ -105,6 +109,8 @@ An overflow or a sum above `S_max` refuses before any DP table is allocated; no 
 **Composition with `qir-enc-4` key-9 callees (T111).** When an Intent carries the §8.2 `callees` table, `dp_states(callee)` for each callee is that callee's own **SCC-additive state sum** `Σ_j |SCC_j(callee)| · Π_{e ∈ SCC_j(callee)} (ceil_e + 1)`, not a single global product. Composition is additive over callees, call sites, and the caller's SCC states under **`Σ dp_states(callee) + #call_sites + caller_scc_states <= S_max`**: each callee is folded at its call sites without inlining its CFG, preserving §8.4's compositional shape and the `None → EXPRESSION_TOO_COMPLEX` refusal. **Open Step-6.3 hardening item:** a formal soundness proof of the SCC-additive surrogate and explicit gating of irreducible multi-entry SCCs are not yet discharged — the 51/51 parity evidence of this section and §9.7 is measurement evidence, not a proof, and no such proof or gating is claimed here. No opcode, charge, fixture number, or digest changes.
 
 **Amendment (v0.3.0-draft.37.2 — T124 gate claimed; supersedes the open-item wording above for the current context).** The paragraph above is preserved verbatim; its gating clause is superseded: explicit gating of irreducible multi-entry SCCs **is claimed and implemented** — both DPs refuse any stream whose condensation contains a cyclic SCC with more than one distinct entry block, or a residual cycle after removing the declared dominator back-edges, before any DP table is allocated (Rust `has_irreducible_cyclic_scc` in `bhat.rs`; Python `_has_irreducible_cyclic_scc` in `qnir_ref.py`; parity fixtures `t124_*`). The formal soundness proof of the SCC-additive surrogate remains an open Step-6.3 hardening item; the parity evidence is measurement, not a proof. Under the maximal-prefix amendment of `docs/qnir_accounting.md` §3.4 (draft.8.3.3), the per-component DP prices pruned-edge prefixes identically, and `B_hat_scc(P) == B_hat_global(P)` is preserved on every admissible graph. No opcode, charge, fixture number, or digest changes.
+
+**`#call_sites` propagation (v0.3.0-draft.37.4 — T217; supersedes the normative reading of the formula above for the current context).** The composition paragraph above is preserved verbatim, but its `Σ dp_states(callee) + #call_sites + caller_scc_states <= S_max` formula is superseded by the single compositional rule shared with `docs/qnir_calls.md` §8.4: the `+ #call_sites` term counts one caller-side DP state per emitted call site in the recorded study template (`22` states at `m = 6`) and is **not** an additional admission requirement, because each call site's folded charge is already priced in the caller's DP block charges. The canonical pre-DP gate therefore counts caller SCC states plus summed callee DP states only — `Σ dp_states(callee) + caller_scc_states <= S_max` — with the canonical `K3` figure `1 + 16 = 17`. An implementation following the earlier formula literally could refuse an Intent near `S_max` that §8.4 admits; that reading is withdrawn. No opcode, charge, fixture number, or digest changes.
 
 ### 9.5 Static Cost Domain (`qir-prof-ext-bootstrap-1`)
 

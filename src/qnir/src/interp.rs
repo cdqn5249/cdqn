@@ -1076,7 +1076,26 @@ fn check_arg_value(v: &Value, sig: &BoundSig) -> Result<(), FatalErr> {
             let val = if *neg { -(m as i128) } else { m as i128 };
             if val < 0 || val > bound { Err(etc_err()) } else { Ok(()) }
         }
-        (3, Value::Tuple(_)) => Ok(()),
+        (3, Value::Tuple(fields)) => {
+            // T217 (§8.2.1 as amended at draft.36.12): recursive tuple
+            // validation — every member must be Int or a valid nested
+            // tuple; a Zoom member at any depth rejects (no boundary
+            // admits a zoom value in either direction). The scalar
+            // bound word is ignored for rtag = 3 (compatibility with
+            // T199 fixtures and T200 emission, which carry the declared
+            // bound hi unchecked).
+            fn fields_ok(fields: &[Value]) -> Result<(), FatalErr> {
+                for f in fields {
+                    match f {
+                        Value::Int { .. } => {}
+                        Value::Tuple(fs) => fields_ok(fs)?,
+                        _ => return Err(etc_err()),
+                    }
+                }
+                Ok(())
+            }
+            fields_ok(fields)
+        }
         _ => Err(etc_err()),
     }
 }
@@ -1227,12 +1246,14 @@ impl<'a> Machine<'a> {
                     // signatures are variable-length, never bytes/4).
                     let arg_sigs = match &f[1] { Cbor::Bytes(x) => dec_bound_sigs(x)?, _ => Vec::new() };
                     let ret_sigs = match &f[2] { Cbor::Bytes(x) => dec_bound_sigs(x)?, _ => Vec::new() };
-                    // Signature agreement (§8.2/T149): container-bearing
-                    // signature sets must match block-0 exactly (count and
-                    // per-position signature). Pure-scalar legacy callees
-                    // keep the pre-T149 tolerance (shipped fixtures declare
-                    // block-0 arity independently of key-9 argc).
-                    if arg_sigs.iter().any(|s| matches!(s, BoundSig::Container { .. }))
+                    // Signature agreement (§8.2/T149, extended at T217):
+                    // container-bearing and tuple-bearing signature sets
+                    // must match block-0 exactly (count and per-position
+                    // signature). Pure-scalar legacy callees keep the
+                    // pre-T149 tolerance (shipped fixtures declare block-0
+                    // arity independently of key-9 argc).
+                    if (arg_sigs.iter().any(|s| matches!(s, BoundSig::Container { .. }))
+                        || arg_sigs.iter().any(|s| matches!(s, BoundSig::Scalar { rtag: 3, .. })))
                         && cb[0].arg_bnds != arg_sigs
                     {
                         return Err("callee block-0 arg_bnds mismatch (K6a)".to_string());
