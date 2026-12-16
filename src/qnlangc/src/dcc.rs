@@ -29,6 +29,118 @@ pub const BASE_F_MAX: u64 = 64;
 /// (`docs/dcc_profile.md` §3, `qir-prof-loop-1`).
 pub const LOOP_TRIP_CEILING: u32 = 8;
 
+/// Exact rational telemetry bound (`num/den`, `den > 0`); never a float.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Bound {
+    pub num: i128,
+    pub den: i128,
+}
+
+impl Bound {
+    pub const fn new(num: i128, den: i128) -> Self {
+        assert!(den > 0, "Bound denominator must be positive");
+        Self { num, den }
+    }
+
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        // Cross-multiplication is exact while both products fit in i128
+        // (declared candidate bounds are small); on overflow fall back to
+        // numerator order rather than wrapping.
+        match (self.num.checked_mul(other.den), other.num.checked_mul(self.den)) {
+            (Some(l), Some(r)) => l.cmp(&r),
+            _ => self.num.cmp(&other.num),
+        }
+    }
+}
+
+fn bound_max(a: Option<Bound>, b: Option<Bound>) -> Option<Bound> {
+    match (a, b) {
+        (Some(x), Some(y)) => Some(if x.cmp(&y) == std::cmp::Ordering::Less { y } else { x }),
+        _ => None,
+    }
+}
+
+fn bound_min(a: Option<Bound>, b: Option<Bound>) -> Option<Bound> {
+    match (a, b) {
+        (Some(x), Some(y)) => Some(if x.cmp(&y) == std::cmp::Ordering::Greater { y } else { x }),
+        _ => None,
+    }
+}
+
+fn kappa_compose(a: Option<u32>, b: Option<u32>) -> Option<u32> {
+    match (a, b) {
+        (Some(x), Some(y)) => Some(x.max(y)),
+        _ => None,
+    }
+}
+
+/// The `telemetry_schema` record subset of `docs/dcc_profile.md` §2 carried
+/// by the QnLang-side profile (T235): `calibrated` flag plus the declared
+/// worst-case bounds. Every field is `None` (`unset`) unless a profile
+/// declares it; no registry profile declares any field today (no committed
+/// calibration vector exists), and composition never defaults a bound
+/// (§4: unset on either side remains unset).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TelemetrySchema {
+    pub calibrated: bool,
+    pub alpha_compute: Option<Bound>,
+    pub beta_bus: Option<Bound>,
+    /// Per-tier lookup work bounds `τ_U[reg, L1, L2, L3, DRAM, storage, remote]`.
+    pub tau_u: [Option<Bound>; 7],
+    /// Per-tier lookup latency bounds `τ_t` in the same tier order (cycles).
+    pub tau_t: [Option<Bound>; 7],
+    pub eps_u: Option<Bound>,
+    pub eps_t: Option<Bound>,
+    pub kappa_dcc: Option<u32>,
+    pub kappa_t: Option<u32>,
+    pub tau_compute: Option<Bound>,
+    pub f_clk_ref: Option<Bound>,
+    pub l_exec: Option<Bound>,
+}
+
+impl TelemetrySchema {
+    /// §4 composition (shared by `⊓` and `◁`; only `may_emit` differs):
+    /// bounds take `max`, clock/lane floors take `min`, `calibrated` conjoins,
+    /// and any field unset on either side remains unset.
+    fn compose(a: &Self, b: &Self) -> Self {
+        let mut tau_u: [Option<Bound>; 7] = [None; 7];
+        let mut tau_t: [Option<Bound>; 7] = [None; 7];
+        for i in 0..7 {
+            tau_u[i] = bound_max(a.tau_u[i], b.tau_u[i]);
+            tau_t[i] = bound_max(a.tau_t[i], b.tau_t[i]);
+        }
+        Self {
+            calibrated: a.calibrated && b.calibrated,
+            alpha_compute: bound_max(a.alpha_compute, b.alpha_compute),
+            beta_bus: bound_max(a.beta_bus, b.beta_bus),
+            tau_u,
+            tau_t,
+            eps_u: bound_max(a.eps_u, b.eps_u),
+            eps_t: bound_max(a.eps_t, b.eps_t),
+            kappa_dcc: kappa_compose(a.kappa_dcc, b.kappa_dcc),
+            kappa_t: kappa_compose(a.kappa_t, b.kappa_t),
+            tau_compute: bound_max(a.tau_compute, b.tau_compute),
+            f_clk_ref: bound_min(a.f_clk_ref, b.f_clk_ref),
+            l_exec: bound_min(a.l_exec, b.l_exec),
+        }
+    }
+
+    /// Every declared field is set (the §4 `T_phys` completeness bar).
+    pub fn all_declared(&self) -> bool {
+        self.alpha_compute.is_some()
+            && self.beta_bus.is_some()
+            && self.tau_u.iter().all(|v| v.is_some())
+            && self.tau_t.iter().all(|v| v.is_some())
+            && self.eps_u.is_some()
+            && self.eps_t.is_some()
+            && self.kappa_dcc.is_some()
+            && self.kappa_t.is_some()
+            && self.tau_compute.is_some()
+            && self.f_clk_ref.is_some()
+            && self.l_exec.is_some()
+    }
+}
+
 /// One resolved DCC profile record (the subset of `docs/dcc_profile.md` §2
 /// relevant to QnLang lowering).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -50,6 +162,9 @@ pub struct DccProfile {
     pub f_max: u64,
     /// Optional declared work budget in `U`.
     pub work_budget: Option<u64>,
+    /// Declared telemetry bounds (§2 `telemetry_schema` subset; T235).
+    /// All-unset for every registry profile today.
+    pub telemetry: TelemetrySchema,
 }
 
 impl Default for DccProfile {
@@ -72,6 +187,7 @@ impl DccProfile {
             c_max: BASE_C_MAX,
             f_max: BASE_F_MAX,
             work_budget: None,
+            telemetry: TelemetrySchema::default(),
         }
     }
 
@@ -86,6 +202,7 @@ impl DccProfile {
             c_max: 4,
             f_max: 32,
             work_budget: None,
+            telemetry: TelemetrySchema::default(),
         }
     }
 
@@ -100,6 +217,7 @@ impl DccProfile {
             c_max: 4,
             f_max: 32,
             work_budget: None,
+            telemetry: TelemetrySchema::default(),
         }
     }
 
@@ -115,6 +233,7 @@ impl DccProfile {
             c_max: BASE_C_MAX,
             f_max: BASE_F_MAX,
             work_budget: None,
+            telemetry: TelemetrySchema::default(),
         }
     }
 
@@ -129,7 +248,22 @@ impl DccProfile {
             c_max: 4,
             f_max: 32,
             work_budget: None,
+            telemetry: TelemetrySchema::default(),
         }
+    }
+}
+
+impl DccProfile {
+    /// §4 claim bars (T235): `calibrated = false` forbids `Q(reuse)`
+    /// lookup-advantage claims; a `T_phys` duration claim additionally
+    /// requires every telemetry field declared (`all_declared`). Both are
+    /// `false` for every registry profile today (all-unset telemetry).
+    pub fn reuse_claim_allowed(&self) -> bool {
+        self.telemetry.calibrated
+    }
+
+    pub fn t_phys_claim_allowed(&self) -> bool {
+        self.telemetry.calibrated && self.telemetry.all_declared()
     }
 }
 
@@ -206,6 +340,7 @@ pub fn meet(a: &DccProfile, b: &DccProfile) -> DccProfile {
             (None, Some(y)) => Some(y),
             (None, None) => None,
         },
+        telemetry: TelemetrySchema::compose(&a.telemetry, &b.telemetry),
     }
 }
 
@@ -234,6 +369,7 @@ pub fn attenuate(inner: &DccProfile, ctx: &DccProfile) -> DccProfile {
             (None, Some(b)) => Some(b),
             (None, None) => None,
         },
+        telemetry: TelemetrySchema::compose(&inner.telemetry, &ctx.telemetry),
     }
 }
 

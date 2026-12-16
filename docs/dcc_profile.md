@@ -3,13 +3,13 @@ layout: page
 title: DCC Profile Registry & Monotonic Attenuation (Candidate Specification)
 description: Candidate (not promoted) named DCC profile registry, profile composition by meet, Q(dcc) header mapping, contract_tag binding, and Q(rsi) OptCap boundary.
 nav_exclude: true
-version: v0.1.0-draft.10
+version: v0.1.0-draft.11
 updated: 2026-12-16
 ---
 
 # DCC Profile Registry & Monotonic Attenuation
 
-- **Version:** `v0.1.0-draft.10`
+- **Version:** `v0.1.0-draft.11`
 - **Status:** **Candidate Specification — Not Promoted**; QnLang `[PENDING]`, QnIR `[PENDING]`.
 - **Date:** 2026-12-16
 - **Authority:** `docs/simemp.md` §1 (Dependencies Determinism `H(S_t | D(S_t)) = 0`), §4.3 (DCC = Dependencies, Constraints, Capabilities; structural indirection; telemetry schema), §4.4 (Layer-0 Hardware Telemetry Envelope, two-axis consequentiality), §7 (BOC two-stage); `docs/boc.md` §1.1 (provisional status / Qn artefact precedence), §2 (invocation domain), §7 (Tier-2 metrics, `ImplicitDeps = 0` at sealed gateway); `docs/qnlang.md` §2.1, §4 (`Q(dcc)`, `contract_tag`), §6.2 Gates 1–14, §7.1–§7.3; `docs/qnPrimitive.md` §1.15/§5.9 (`κ_dcc`, `κ_t`, Axiom 13/14).
@@ -51,6 +51,10 @@ Under Axiom 13 this is a new versioned artifact; the v0.1.0-draft.8 text and its
 ## Revision Record (v0.1.0-draft.10)
 
 Under Axiom 13 this is a new versioned artifact; the v0.1.0-draft.9 text and its records are preserved verbatim except the specification-version fields and the three corrections this record explicitly owns. This amendment resolves the verified spec-text findings C4/C7/C9 of `AiReviews/AiReviewQnIRv0.9_DeepReview.md` (Part II.3), aligning the text with candidate code that already implements the corrected readings: §4's ceiling composition now declares **`unset` as the top element** under `min` (`min(unset, x) = x`; unset only when unset on both sides), matching `dcc.rs` meet/attenuate — the earlier either-side-unset reading would have let an unconstrained operand erase the other side's `work_budget`/`leash_max`/`metabolic_cap` ceiling; §4's calibrated composition now scopes `false` to `Q(reuse)` lookup-advantage and `T_phys` claims only (`Q(bypass)` decoupled per `simemp.md` §4.4); and §3.1/§4 now count the **five** closed lattice states including `qir-prof-loop-1` (draft.4/T138), replacing the stale four-state wording. The §1 empty-span item (C8) was checked against this source: no empty inline code span exists in `dcc_profile.md` — the artifact was introduced by the dossier renderer, not by this text — so no source change is made for C8. No profile value, ceiling computation, charge, fixture, or registry row changes; no new glossary slug or `term.html` include is introduced.
+
+## Revision Record (v0.1.0-draft.11)
+
+Under Axiom 13 this is a new versioned artifact; the v0.1.0-draft.10 text and its records are preserved verbatim except the specification-version fields this record explicitly owns. This amendment records the candidate-code implementation of the already-specified §4 telemetry composition (T235): `dcc.rs` now carries the `telemetry_schema` subset on `DccProfile` — `calibrated`, `(α_compute, β_bus)`, per-tier `τ_U`/`τ_t`, `(ε_U, ε_t)`, `(κ_dcc, κ_t)`, `τ_compute`, `f_clk_ref`, `L_exec` — as exact rational bounds with `unset` for undeclared fields, composed under both `⊓` and `◁` exactly as §4 states (bounds take `max`, clock/lane floors take `min`, `calibrated` conjoins, a field unset on either side remains unset), plus the §4 claim bars as predicates (`reuse_claim_allowed` = `calibrated`; `t_phys_claim_allowed` = `calibrated` and every field declared). Every registry profile remains all-unset with `calibrated = false` (no committed calibration vector exists), so both bars stay closed for all registered profiles and no admission changes; `canonical_ident`/`qnir_name` resolution is unaffected. No profile value, ceiling computation, charge, or fixture number changes.
 
 ## 1. Epistemic status, isolation, and frozen-core preservation
 
