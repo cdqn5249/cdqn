@@ -332,6 +332,38 @@ struct Normalized {
     frozen_zoom: HashMap<NodeId, (i64, i64)>,
 }
 
+/// T238: is `id` a simple operand whose register can be aliased directly
+/// by bypass elision? Only literals and exactly-once-bound alias chains to
+/// literals qualify. Fold/loop/call results are block-arg registers whose
+/// physical sid is remapped at block boundaries; aliasing them into a bind
+/// (`total + Q(0) -> r` in fold_lowering) corrupts the result, so they keep
+/// the emitted binary op (which copies through a fresh sid).
+fn simple_operand(p: &Program, id: NodeId, depth: usize) -> bool {
+    if depth > 8 {
+        return false;
+    }
+    match &p.node(id).kind {
+        NodeKind::QPrim { .. } => true,
+        NodeKind::Ident(s) => {
+            let mut found: Option<NodeId> = None;
+            let mut count = 0usize;
+            for n in &p.arena {
+                if let NodeKind::Bind { target, value, .. } = &n.kind {
+                    if target == s {
+                        count += 1;
+                        found = Some(*value);
+                    }
+                }
+            }
+            if count != 1 {
+                return false;
+            }
+            simple_operand(p, found.unwrap(), depth + 1)
+        }
+        _ => false,
+    }
+}
+
 /// Statically known integer value of a mantissa expression: `Q(k)` / `-Q(k)`,
 /// a `scale_leaf`/`align` identity, or a uniquely bound constant identifier.
 /// Anything else is unknown (`None`) and keeps the conservative fallback.
@@ -1646,6 +1678,34 @@ fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &
                     let nb = self.emit_bool_sub_const(b, 1);
                     let prod = self.emit_bool_arith(OP_MUL, na, nb);
                     return Some(self.emit_bool_sub_const(prod, 1));
+                }
+                // T238: OP_BYPASS arithmetic identity elision (subset of the
+                // Layer-3 sixteen-rule suite, qexpr §4.6.1): A + Q(0) and
+                // A * Q(1) (either side) emit no binary op — the operand ref
+                // is the result, at the declared bound. Scope is deliberately
+                // narrow: direct numeric literal on one side, a *named*
+                // simple binding on the other (`simple_operand`). Literal-
+                // literal forms (e.g. the Stage-2 seed parity case `0+0`)
+                // are not elided here: the seed emitters own that shape and
+                // byte parity with them is the self-bootstrap invariant.
+                if op == "+" || op == "*" {
+                    let lit = |id: NodeId| -> Option<i64> {
+                        match &self.p.node(id).kind {
+                            NodeKind::QPrim { core, neg, .. } if !*neg => core.parse::<i64>().ok(),
+                            _ => None,
+                        }
+                    };
+                    let named_simple = |id: NodeId| -> bool {
+                        matches!(&self.p.node(id).kind, NodeKind::Ident(_))
+                            && simple_operand(self.p, id, 0)
+                    };
+                    let ident_val: i64 = if op == "+" { 0 } else { 1 };
+                    if lit(r) == Some(ident_val) && named_simple(l) {
+                        return self.value(l, declared_ty);
+                    }
+                    if lit(l) == Some(ident_val) && named_simple(r) {
+                        return self.value(r, declared_ty);
+                    }
                 }
                 let tag = match op.as_str() {
                     "+" => OP_ADD, "-" => 6, "*" => OP_MUL,

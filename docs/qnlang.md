@@ -2,7 +2,7 @@
 layout: default
 title: QnLang — Rung-0 Candidate Specification (High-Level Authoring Language)
 description: QnLang v0.1 Rung-0 — CAE-AST semantic model, operator hygiene, formal EBNF, six-domain type system, zero-concession compiler, and R11' lowering overview
-version: 0.1.0-draft.39
+version: 0.1.0-draft.40
 updated: 2026-12-16
 author: Christophe Duy Quang Nguyen
 license: Scaling Source License (SSL) 1.0
@@ -70,7 +70,7 @@ terms_used:
 | Field | Specification |
 |---|---|
 | **Document Title** | QnLang — Rung-0 Candidate Specification (High-Level Authoring Language) |
-| **Version** | 0.1.0-draft.39 |
+| **Version** | 0.1.0-draft.40 |
 | **Last Updated** | 2026-12-16 |
 | **Author** | Christophe Duy Quang Nguyen |
 | **License** | [Scaling Source License (SSL 1.0)](https://github.com/cdqn5249/cdqn/blob/main/LICENSE.md) |
@@ -376,6 +376,8 @@ No production introduces an implicit value, a pointer, a floating literal, an un
 
 **Revision record (v0.1.0-draft.39, Axiom 13 — both-arms-break loop-tail reconciliation; `T237`).** This additive record preserves every prior record verbatim except the §2.3 both-arms-break sentence it explicitly owns. The T211 narrowing residual is closed: `tail_is_break` at loop walk now recognizes a branch tail whose every arm break-exits the enclosing loop (`node_break_exits`: direct breaks, blocks whose statements or tail break-exit, `If`/`Match` only when all arms do; nested loops/folds never count), so a body-local container consumed on every break snapshot is admitted with no fallthrough requirement — exactly the unconditional-direct-break rule generalized. A break arm that does not consume still rejects `E_AFFINE_MISSING_DROP` on its snapshot, and an inner-loop break does not waive the outer fallthrough. No other gate, grammar, charge, seed, or pin changes.
 
+**Revision record (v0.1.0-draft.40, Axiom 13 — bypass identity elision subset; `T238`).** This additive record preserves every prior record verbatim and adds the §7.1 bypass-elision row: `A + Q(0)` / `A * Q(1)` (either side) with a direct numeric identity literal and a named simple-binding kept operand emit no binary op. The scope restrictions are normative, not incidental: literal–literal forms keep the emitted op because the Stage-2 seed emitters own that shape and byte parity with them is the self-bootstrap invariant (`pipeline_add00_byte_exact`, `dynemit_add00_byte_exact` stay green unmodified), and fold/loop/call results keep the emitted op because their block-arg registers are remapped at block boundaries (an unrestricted first cut broke `fold_lowering` and was narrowed same-task). The remaining `OP_BYPASS` rules (factorial, power, radical, geometric) have no Rung-0 surface ops and stay Layer-3 `[PENDING]`; the confluence certificate remains a QnIR v0.2 sealing prerequisite, so no confluent-suite claim is made.
+
 ---
 
 ## 5. Type System, Built-in Signatures & Six Orthogonal Domains
@@ -664,6 +666,7 @@ The {% include term.html id="terminal-exactness" text="Terminal Exactness" %} ru
 | `scale_leaf`, `align` | §7.1 normalization identities: identity return of the operand ref (a static-constant application is also read by the zoom mantissa fold); no opcode, same SSA ref, one operand (T207) | 0 U |
 | `Q(bypass)(e)`, bare `Q(bypass)`, `Q(6:sym)` | `[PENDING]` no lowering in `qnlangc`: fails closed `E_LOWERING_AMBIGUOUS` in both call and value forms (T207); the sixteen-rule `OP_BYPASS` contraction is Layer-3 canonical semantics (`docs/qexpr.md` §4.6.1), not a `qnlangc` normalization step | no artifact |
 | `zoom(al, z_min)` | **T108**: normalize to `N(q, z_qnir)` with `z_qnir = -z_min` and odd mantissa (`z_min > 0` → `INT_NEG` exponent; canonical zero `(0,0)`). `z_qnir == 0` canonicalizes to an integer `CONST` (`INT_POS`/`INT_NEG`); `m > 0 && z_qnir != 0` emits `ZOOM(N(q), z_qnir)`; `m < 0 && z_qnir != 0` fails closed `E_LOWERING_AMBIGUOUS` under the frozen non-negative-mantissa contract (`value.rs:181–186`, qm.md §4.3) | 4 U |
+| binary `+`/`*` with identity literal | **T238 bypass elision (subset):** `A + Q(0)`, `Q(0) + A`, `A * Q(1)`, `Q(1) * A` emit no binary op (the operand ref is the result at the declared bound) when the kept operand is a named simple binding (literal or exactly-once alias chain to a literal); literal–literal forms and fold/loop/call results keep the emitted op (Stage-2 seed byte parity and block-arg register remapping, respectively). The remaining `OP_BYPASS` rules stay Layer-3 `[PENDING]` (row above) | 0 U for the elided op |
 | `leash`, `metabolic_cap`, `modal_as`, `cut`, `drop`, `reuse` | domain-erasure identities (§7.1 step 2): same SSA ref; no opcode and no receipt witness emitted (T207); declared arity is one operand for `cut`/`drop`/`reuse` and two (value plus declared witness) for `leash`/`metabolic_cap`/`modal_as` | 0 U |
 | `may_emit(v, tag)` | evaluates `v` under its own bound, discards its ref, emits bool `CONST 1` (tag 1, `bnd 1`); two operands (T208) | 4 U |
 | `Q(2:cons)(a,b)` | `TUPLE` (tag 3), `cnt = 2`, two field `bnd`s, refs `a, b` | 4 U |
