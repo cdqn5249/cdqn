@@ -18,7 +18,7 @@ Q(pattern) step(k : KeyT) -> StepOut ![Qlog, budget(92 U)] {
     -> (Q(0), Q(0))
   } -> out : StepOut;
   Q(drop)(tbl1);
-  -> hit
+  -> out
 }
 Q(workflow) route(k : KeyT) -> StepOut ![Qlog, budget(176 U), may_emit(receipt)] {
   step(k) -> res : StepOut;

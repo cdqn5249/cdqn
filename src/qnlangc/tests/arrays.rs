@@ -95,7 +95,7 @@ fn arr_len_get_set_lower_under_both_targets() {
     let enc4 = lower::lower_with_target(&p, &s, "qir-enc-4");
     assert!(enc4.ok, "enc-4: {:?}", enc4.diagnostics.iter().map(|d| &d.code).collect::<Vec<_>>());
     assert_eq!(enc4.b_hat, Some(128));
-    assert_eq!(enc4.words, 145);
+    assert_eq!(enc4.words, 142);
     assert_eq!(enc4.opcodes, 20);
 
     let enc5 = lower::lower_with_target(&p, &s, "qir-enc-5");

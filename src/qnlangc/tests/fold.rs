@@ -122,7 +122,7 @@ fn fold_byte_array_uses_elem_bnd_and_rust_python_agree() {
     assert!(r.ok, "lowering: {:?}", r.diagnostics.iter().map(|d| &d.code).collect::<Vec<_>>());
     // Byte count / opcode count are unchanged from the buggy bnd(hi) form.
     assert_eq!(r.b_hat, Some(158));
-    assert_eq!(r.words, 208);
+    assert_eq!(r.words, 203);
     assert_eq!(r.opcodes, 27);
 
     let path = tmp_file("bytes");
@@ -169,8 +169,8 @@ fn qchem_pair_fold_fallback_stays_byte_stable() {
     assert_eq!(r.sha256, sha256::hex16(&sha256::sha256(r.cbor.as_ref().unwrap())));
     // T108: tuple `Q(metric_dot)` now contracts element-wise (FIELD/MUL/ADD),
     // so the Qchem envelope grows from 1975 B / d8b59865b7481f81 / b_hat 156.
-    assert_eq!(r.sha256, "96b71ae4c5960360");
-    assert_eq!(r.bytes, 2231);
+    assert_eq!(r.sha256, "e166446b58a9415a");
+    assert_eq!(r.bytes, 2207);
     assert_eq!(r.b_hat, Some(180));
 }
 

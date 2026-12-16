@@ -2,7 +2,7 @@
 layout: default
 title: QnLang — Rung-0 Candidate Specification (High-Level Authoring Language)
 description: QnLang v0.1 Rung-0 — CAE-AST semantic model, operator hygiene, formal EBNF, six-domain type system, zero-concession compiler, and R11' lowering overview
-version: 0.1.0-draft.31
+version: 0.1.0-draft.32
 updated: 2026-12-15
 author: Christophe Duy Quang Nguyen
 license: Scaling Source License (SSL) 1.0
@@ -70,7 +70,7 @@ terms_used:
 | Field | Specification |
 |---|---|
 | **Document Title** | QnLang — Rung-0 Candidate Specification (High-Level Authoring Language) |
-| **Version** | 0.1.0-draft.31 |
+| **Version** | 0.1.0-draft.32 |
 | **Last Updated** | 2026-12-15 |
 | **Author** | Christophe Duy Quang Nguyen |
 | **License** | [Scaling Source License (SSL 1.0)](https://github.com/cdqn5249/cdqn/blob/main/LICENSE.md) |
@@ -261,9 +261,9 @@ primary          := qprim | qualified_ident | "(" expr { "," expr } ")"
 builtin_call     := "Q(metric_dot)" "(" expr "," expr ")"
                   | "Q(reuse)" "(" expr ")"
                   | "Q(store)" "(" expr "," expr ")"
-                   | "Q(arr_len)" "(" expr ")"
-                   | "Q(arr_get)" "(" expr "," expr ")"
-                   | "Q(arr_set)" "(" expr "," expr "," expr ")"
+                  | "Q(arr_len)" "(" expr ")"
+                  | "Q(arr_get)" "(" expr "," expr ")"
+                  | "Q(arr_set)" "(" expr "," expr "," expr ")"
                   | "Q(drop)" "(" expr ")"
                   | "Q(halt_with)" "(" expr ")"
                   | "Q(cut)" "(" expr ")"
@@ -352,11 +352,13 @@ No production introduces an implicit value, a pointer, a floating literal, an un
 
 **Revision record (v0.1.0-draft.28, Axiom 13 — `--verbose` deterministic telemetry and `u_op_crit`; `T210`).** This additive record preserves every prior record, table, and §6.4 program verbatim. §6.3/§7.1 record the strict telemetry workflow: `qnlangc --verbose` (all modes) reports exact-integer deterministic metrics already computed by gates and lowering (`b_hat`, `u_op_crit = b_hat − 20`, per-declaration budget pairs, per-callee `F_max` metrics, Gate-14 `S_max`/`C_max` counts against profile caps) plus observation-only host phase walls in integer ms, kept strictly separate from governed `U` accounting and never admitted into CBOR, the Exposer readback body, budgets, or any gate. Default output without `--verbose` is byte-identical. No seed, pin, opcode, charge, or envelope changes; no new glossary slug or `term.html` include; QnLang remains `[PENDING]`.
 
-**Revision record (v0.1.0-draft.29, Axiom 13 — per-exit LoopExit affine reconciliation; `T211`).** This additive record preserves every prior record, table, and §6.4 program verbatim and closes the T198 loop-exit follow-up. §2.3/§7.2 record that the affine v1 blanket ban on first-declaring governed containers inside a `Q(break)` loop body is superseded: a body-local container is admitted iff consumed on every reachable exit (each break snapshot plus the fallthrough/latch path, unless the body ends in an unconditional direct break), break-terminated branch arms are excluded from join unanimity and reconciled per-exit at the loop frame, and nested-loop breaks attach only to their innermost loop. Missing consumption on any exit is `E_AFFINE_MISSING_DROP`; double consumption and the T182 outer-container loop capture are unchanged. No seed, pin, opcode, charge, or envelope changes for previously admitted programs; no new glossary slug or `term.html` include; QnLang remains `[PENDING]`.
+**Revision record (v0.1.0-draft.29, Axiom 13 — per-exit LoopExit affine reconciliation; `T211`).** This additive record preserves every prior record, table, and §6.4 program verbatim and closes the T198 loop-exit follow-up. §2.3/§7.1 record that the affine v1 blanket ban on first-declaring governed containers inside a `Q(break)` loop body is superseded: a body-local container is admitted iff consumed on every reachable exit (each break snapshot plus the fallthrough/latch path, unless the body ends in an unconditional direct break), break-terminated branch arms are excluded from join unanimity and reconciled per-exit at the loop frame, and nested-loop breaks attach only to their innermost loop. Missing consumption on any exit is `E_AFFINE_MISSING_DROP`; double consumption and the T182 outer-container loop capture are unchanged. No seed, pin, opcode, charge, or envelope changes for previously admitted programs; no new glossary slug or `term.html` include; QnLang remains `[PENDING]`.
 
 **Revision record (v0.1.0-draft.30, Axiom 13 — three-digit literal lane and overflow sentinel; `T212`).** This additive record preserves every prior record, table, and §6.4 program verbatim. §7.2 records that seed literals now range `0..255` and `-Q(0)..-Q(255)`: the parser fold already accumulated multi-digit values by phase-1 re-entry, the accumulator overflow (`>255`, including 4+ digit forms) now invalidates into the existing sentinel `4294967295` + poison latch instead of wrapping mod 256, and the `lv` decode lanes in `emit.qnl`/`pipeline.qnl`/`dynemit.qnl` read the masked form identical to the sealed decode below 208 and correct through 255. Multi-digit operator operands remain sentinel-rejected. Seed LF digests updated (parser `98c4b622…`, emit `c988dd14…`, pipeline `0b937a85…`, dynemit `e58ef884…`); `lexer`/`types`/`cbor` untouched. No `src/qnlangc/src/*` or `src/qnir*` change; no new glossary slug or `term.html` include; QnLang remains `[PENDING]`.
 
 **Revision record (v0.1.0-draft.31, Axiom 13 — dynemit wide-literal closure; `T213`).** This additive record preserves every prior record, table, and §6.4 program verbatim. §7.2 records that the draft.30 dynemit positive-≥128 frame divergence is closed: the seed was correct (`build_words` output dumps identical in structure for `Q(200)` and `-Q(255)` binds), and the 288-vs-291 B compare failure traced to the test harness `word_len` parameter (36 vs the required 37 output words for the 291 B envelope). `dynemit_lit200_byte_exact` and `dynemit_lit255_byte_exact` now pass byte-exact against the qnlangc reference with Rust/Python parity; `dynemit.qnl` bytes and LF digest `e58ef884…` are unchanged. No seed, pin, opcode, charge, or envelope changes; no new glossary slug or `term.html` include; QnLang remains `[PENDING]`.
+
+**Revision record (v0.1.0-draft.32, Axiom 13 — dynamic `Q(store)` append index and minor corrections; `T218`).** This additive record supersedes the static-ordinal reading of the §7.1 `Q(store)(arr,v)` row and clarifies the §5.2 `Q(store)` row: the array append index is the dynamic `ARR_LEN(arr)` result, replacing the former source-order `CONST` ordinal, which miscompiled under `Q(2:if)` arms, `Q(fold)`/`Q(loop)` iterations, and interleaved containers. The charge is unchanged (`ARR_LEN` 4 U in place of `CONST` 4 U, plus `ARR_SET` 10 U) and `B_hat`/`F_max` peak liveness are unchanged; envelope bytes for array-store programs move and their test pins are re-harvested (`qchem` sha/bytes in `tests/fold.rs`). No seed `.qnl` uses `Q(store)`, so all seed pins are unchanged; the table form (`TBL_SET`) is unchanged. Minor corrections recorded here: the draft.29 record now cites §7.1 (not §7.2) for the LoopExit rows; the draft.13 §2.3 `Q(batch)` mention is superseded (draft.8 dropped it and no `Q(batch)` production exists in §4/§5.2); the §4 `arr_len`/`arr_get`/`arr_set` alternatives are realigned; the §5.2 `leash`/`metabolic_cap` second parameters read `qprim`; the §7.1 match charge cell reads `CMP 4` with the fold reusing the existing `CMP`; and the §6.4 `step` example (and its `qs_qlog.qnl` fixture) now tail-returns the joined `out : StepOut` instead of the hit-path-only `hit`. No new glossary slug or `term.html` include; QnLang remains `[PENDING]`.
 
 ---
 
@@ -390,7 +392,7 @@ All built-ins used by §4 or §6 have exactly one declared signature:
 | `Q(arr_len)` | `(arr : Q(array)<T, cap(N)>) -> u64` | Immutable borrow; does not consume `arr`; `0 <= len <= N`. |
 | `Q(arr_get)` | `(arr : Q(array)<T, cap(N)>, idx : u64) -> T` | Immutable borrow; does not consume `arr`; static `idx >= N` or negative `idx` rejected by Gate 2/5; dynamic `idx >= len` resolves to `EXPRESSION_TOO_COMPLEX`. |
 | `Q(arr_set)` | `(arr : Q(array)<T, cap(N)>, idx : u64, v : T) -> Q(array)<T, cap(N)>` | Linear consume of `arr`, returning a fresh version; overwrite `0 <= idx < len`, or contiguous append `idx == len && len < N`; `idx > len` or `idx >= N`, negative `idx`, or out-of-bounds value resolves to `EXPRESSION_TOO_COMPLEX`; static violations rejected by Gate 2/5. |
-| `Q(store)` | `(arr : Q(array)<T, cap(N)>, v : T) -> Q(array)<T, cap(N)>` / `(tbl : Q(table)<K, V, cap(N)>, (k : K, v : V)) -> Q(table)<K, V, cap(N)>` | Linear consume returning a fresh version (append/overwrite); lowers to `ARR_SET` (tag 20) / `TBL_SET` (tag 27). |
+| `Q(store)` | `(arr : Q(array)<T, cap(N)>, v : T) -> Q(array)<T, cap(N)>` / `(tbl : Q(table)<K, V, cap(N)>, (k : K, v : V)) -> Q(table)<K, V, cap(N)>` | Linear consume returning a fresh version (array form appends at the dynamic `ARR_LEN` index; table form overwrites by key); lowers to `ARR_SET` (tag 20) / `TBL_SET` (tag 27). |
 | `Q(drop)` | `(c : Q(array)<T, cap(N)> \| Q(table)<K, V, cap(N)>) -> !` | Terminal linear consumption point; unit result, never a value. As a statement it is the affine consumption point; its lowering is the same zero-cost identity (T207). Value-position uses (bind target, operand, argument, or tail) are rejected at gates (T208). |
 | `Q(2:cons)` | `(a : T, b : U) -> Q(tuple)<T, U>` | Pair construction; lowers to `TUPLE` (tag 3) with two field bounds. |
 | `Q(tbl_new)` | `<K, V, cap(N)> -> Q(table)<K, V, cap(N)>` | Linear table constructor. |
@@ -399,8 +401,8 @@ All built-ins used by §4 or §6 have exactly one declared signature:
 | `Q(falsify)` | `Q(falsify) f(params) contract_tag block` | Proof-shaped declaration; requires `may_emit`. |
 | `Q(reuse)` | `(v : T) -> T` | Two-axis memoized reuse at declared tier. |
 | `may_emit` | `(v : T, tag : ident) -> bool` | Emission authorization under `Φ_status`. Lowering evaluates the operand under its own bound, discards its ref, and emits bool `CONST 1` (4 U, T208); the `bool` result is a lowered SSA value independent of the operand's value and bound. |
-| `leash` | `(e : Qphy<unit(U),T>, Emax : uint) -> Qphy<unit(U),T>` | Physical dissipation clamp. |
-| `metabolic_cap` | `(b : Blanket, cap : uint) -> Blanket` | Qbio metabolic clamp. |
+| `leash` | `(e : Qphy<unit(U),T>, Emax : qprim) -> Qphy<unit(U),T>` | Physical dissipation clamp. |
+| `metabolic_cap` | `(b : Blanket, cap : qprim) -> Blanket` | Qbio metabolic clamp. |
 | `Q(band)` / `Q(bor)` / `Q(bxor)` | `(a : u w, b : u w) -> u w`, `w ∈ {8,16,32,64}` | Fixed-width bitwise; both operands must satisfy `0 <= x < 2^w` (`G2`/`G14`). Lowers to `qir-enc-5` tags `32`/`33`/`34`. |
 | `Q(bshl)` / `Q(bshr)` | `(a : u w, s : u w) -> u w`, `w ∈ {8,16,32,64}` | Logical shift; `0 <= s < w` (`G2`/`G14`); result masked to `w` bits. Lowers to tags `35`/`36`. |
 | `Q(hash)` | `(x : T, b_bnd : Q(k)) -> Q(tuple)<u64, u64, u64, u64>` | Governed SHA-256 over canonical §2.6 bytes; static bound `1 <= b_bnd <= 65536`; F14 charge `160 + 130 * ceil(b_bnd / 64)` U; lowers to tag `37`. |
@@ -604,7 +606,7 @@ Q(pattern) step(k : KeyT) -> StepOut ![Qlog, budget(64 U)] {
     -> (Q(0), Q(0))
   } -> out : StepOut;
   Q(drop)(tbl1);
-  -> hit
+  -> out
 }
 Q(workflow) route(k : KeyT) -> StepOut ![Qlog, budget(80 U), may_emit(receipt)] {
   step(k) -> res : StepOut;
@@ -649,7 +651,7 @@ The {% include term.html id="terminal-exactness" text="Terminal Exactness" %} ru
 | `Q(arr_get)(arr, idx)` | tag `19` `ARR_GET`, `ref(arr), ref(idx), bnd(val <= elem_bnd(T)), ext = 0` | 8 U |
 | `Q(arr_set)(arr, idx, v)` | tag `20` `ARR_SET`, `ref(arr), ref(idx), ref(v), ext = 0` | 10 U |
 | `Q(tbl_new)<K,V,cap(N)>` | tag 23 with `bnd(cap N)`, `bnd(elem bound of V)`, `ext = 0` | 4 U |
-| `Q(store)(arr,v)` | tag 20 `ARR_SET`: ref(container), ref(append index), ref(value); the append index is `CONST i` with `i` the source-order store ordinal for that container | 4 + 10 U |
+| `Q(store)(arr,v)` | tag 20 `ARR_SET`: ref(container), ref(append index), ref(value); the append index is the dynamic `ARR_LEN(arr)` result (tag 18, 4 U), never a static ordinal | 4 + 10 U |
 | `Q(store)(tbl,(k,v))` | tag 27 `TBL_SET`: ref(table), ref(key), ref(value) — the tuple is the declared `(key,value)` pair | 10 U |
 | `Q(fold) arr over [lo..<hi] init(e) as (acc,i)` | tag 18 `ARR_LEN`, then `hi-lo` fully unrolled iterations of tag 19 `ARR_GET(arr, CONST idx)` + tag 5 `ADD(acc, val)`; each iteration carries one `CMP` (tag 10) of `idx` against `hi` under `trip(1)` derived from `cap(N)`; result binds `acc` | 4 + n·(8 + 4 + 4) U |
 | `Q(load)(tbl,k) @[trip(K)] -> hit or_else B -> out` | tag 25 `TBL_GET`: ref(table), ref(key), `fallback_blk` witness (declared id 1), `bnd(val)`, `ext = 0`; the `or_else` body `B` is emitted in the join continuation; `hit` names the hit-path binding and `out` binds the join result (`hit` on the hit path, `B`'s tail on the miss path); `Q(0)`/`Q(1)` inhabit `bool`/`u64` by the typed-zero rule of §3.2; `K` bounds the miss traversal | 8 U + body |
@@ -660,7 +662,7 @@ The {% include term.html id="terminal-exactness" text="Terminal Exactness" %} ru
 | `Q(bshl)(a,s)`, `Q(bshr)(a,s)` (`qir-enc-5` only) | tags `35`/`36` with `ref(a)`, `ref(s)`, `bnd(w)`, `ext`; `0 <= s < w` enforced by gate 14; result masked to `w` bits | 4 U |
 | `Q(hash)(x, Q(b))` (`qir-enc-5` only) | tag `37` with `ref(x)`, one-word static `b_bnd = b`, `ext`; binds a 4-word `TUPLE` of 64-bit digest words (`§9.3` layout); `1 <= b <= 65536` | `160 + 130·ceil(b/64)` U |
 | `Q(loop) trip(K) B` / `Q(loop) @[trip(K)] B` | declared BR/JMP back-edge block with `trip(K)` ceiling; the branch condition is a `CMP` of the loop counter against `K`, the back edge carries the incremented counter, and the exit block binds the tail. Under `--target qir-enc-5` admission uses the SCC-additive count `Σ\|SCC_i\|·(K+1)^\|BE_i\| <= S_max = 4096`; under `qir-enc-4` the Cartesian `∏(K+1) <= S_max` applies (§6.2). Stage 0 emits the equivalent straight-line `trip(K)` unrolling in block 0 with the same charge and ceiling witness | `K·(body charge + CMP 4 + CONST 4)` U |
-| `Q(variant) V { A(a:T), B(b:T) }` / `Q(match)(v) { A -> eA; B -> eB; }` | variant value is a tagged `TUPLE [tag_idx, payload]` (`FIELD` tag 4 reads the tag); match emits one `CONST arm_idx` + `CMP(tag == arm_idx, rng [0..0])` + `MUL(cmp, lowered arm)` per arm and sums the guarded results with `ADD` — exhaustive deterministic dispatch with no implicit fallthrough. **T108**: the raw `OP_CMP` (`-1/0/1`) is first folded to `{0,1}` via `1 - cmp * cmp` before arm weighting/sum; Stage 0B evaluates all arm bodies eagerly in the single entry block, while future `BR`/`JMP` multi-block dispatch remains a separate structural task | `n·(CONST 4 + CMP 4 + MUL 4 + arm) + (n−1)·ADD 4` (T108 adds `CMP 1`, `MUL 4`, `CONST 4`, `SUB 4` per arm) |
+| `Q(variant) V { A(a:T), B(b:T) }` / `Q(match)(v) { A -> eA; B -> eB; }` | variant value is a tagged `TUPLE [tag_idx, payload]` (`FIELD` tag 4 reads the tag); match emits one `CONST arm_idx` + `CMP(tag == arm_idx, rng [0..0])` + `MUL(cmp, lowered arm)` per arm and sums the guarded results with `ADD` — exhaustive deterministic dispatch with no implicit fallthrough. **T108**: the raw `OP_CMP` (`-1/0/1`) is first folded to `{0,1}` via `1 - cmp * cmp` before arm weighting/sum; Stage 0B evaluates all arm bodies eagerly in the single entry block, while future `BR`/`JMP` multi-block dispatch remains a separate structural task | `n·(CONST 4 + CMP 4 + MUL 4 + arm) + (n−1)·ADD 4` (T108 adds `CMP 4`, `MUL 4`, `CONST 4`, `SUB 4` per arm; the `1 - cmp * cmp` fold reuses the existing `CMP`) |
 
 **Algorithm-Agility Boundary.** The `sha-256:` digest in `Q(use)` and the `4×u64` digest layout in `Q(hash)` are only the Rung-0 / `qir-enc-5` initial baseline; future hash algorithms extend through versioned profiles, migration receipts, and re-witnessing under `docs/simemp.md` §4.3 and `docs/boc.md` §9.6, never by silently changing a committed byte. **`u_op_crit` (T210):** `B_hat = 20` (gateway) `+ U_op_crit`, where `U_op_crit` is the `max_path_charge` DP value (longest causal path including callee interiors folded per traversal); `qnlangc` reports it under `--verbose` only.
 

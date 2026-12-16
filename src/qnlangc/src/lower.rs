@@ -536,8 +536,6 @@ struct Emitter<'a> {
     types: HashMap<String, QType>,
     next_id: u64,
     callee_ids: HashMap<String, u64>,
-    store_idx: HashMap<String, u64>,
-    next_store_idx: u64,
     /// T181: per-instruction OP_CALL callee ids, parallel to `op_tags`
     /// (flushed into `BlockOut::op_callees`).
     op_callees: Vec<Option<u64>>,
@@ -1962,10 +1960,6 @@ fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &
                     return Some(self.emit(OP_ARR_SET, &[a, i, v]));
                 }
                 if name == "store" && args.len() == 2 {
-                    let cname = match &self.p.node(args[0]).kind {
-                        NodeKind::Ident(s) => s.clone(),
-                        _ => String::new(),
-                    };
                     if let NodeKind::Tuple(pair) = &self.p.node(args[1]).kind {
                         if pair.len() == 2 {
                             let tbl = self.value(args[0], None)?;
@@ -1975,13 +1969,16 @@ fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &
                             return Some(self.emit(OP_TBL_SET, &ops));
                         }
                     }
+                    // T218 (§7.1 as amended at draft.32): the append index is
+                    // dynamic — ARR_LEN(arr) at the same 4 U the former
+                    // CONST ordinal cost — never a static source-order
+                    // ordinal, which miscompiles under branch arms, loop
+                    // iterations, and interleaved containers.
+                    let cap = self.array_cap_of(args[0]).unwrap_or(u64::MAX);
                     let arr = self.value(args[0], None)?;
-                    let _ = cname;
-                    let idx = self.next_store_idx;
-                    self.next_store_idx += 1;
-                    let mut iops = int_pos(idx);
-                    iops.extend_from_slice(&bnd(hi));
-                    let ir = self.emit(OP_CONST, &iops);
+                    let mut lops = vec![arr];
+                    lops.extend_from_slice(&bnd(cap));
+                    let ir = self.emit(OP_ARR_LEN, &lops);
                     let v = self.value(args[1], None)?;
                     let ops = vec![arr, ir, v];
                     return Some(self.emit(OP_ARR_SET, &ops));
@@ -3245,8 +3242,8 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
     let n_callees = ordered.len() as u64;
     let mut em = Emitter {
         p, norm: &norm, erased: erased.clone(), words: Vec::new(), op_tags: Vec::new(),
-        opcodes: 0, refs: HashMap::new(), types: HashMap::new(), next_id: n_callees, callee_ids, store_idx: HashMap::new(),
-        next_store_idx: 0, op_callees: Vec::new(), hash_bnds: Vec::new(),
+        opcodes: 0, refs: HashMap::new(), types: HashMap::new(), next_id: n_callees, callee_ids,
+        op_callees: Vec::new(), hash_bnds: Vec::new(),
         insn_uses: Vec::new(), insn_defs: Vec::new(), insn_succ: Vec::new(), insn_fallback: Vec::new(),
         bootstrap,
         trip_ceiling: dcc_prof.trip_ceiling,
