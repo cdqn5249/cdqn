@@ -1,0 +1,31 @@
+---
+layout: page
+title: QnLang T135 mandate D(Task) historical-receipt lineage lookup in runbook (backfill receipt)
+description: Retrospective backfill receipt (T227) for sealed T135 - commit 7613585eb of 2026-12-10; reconstructed from git history and CONTEXT_BOOT.md; no contemporaneous run record exists and none is claimed
+nav_exclude: true
+---
+
+# T135 — mandate D(Task) historical-receipt lineage lookup in runbook (backfill receipt)
+
+- Date: 2026-12-10 (sealed); backfilled 2026-12-16 by T227.
+- Sealed commit: `7613585ebb2bcdee5aa96120afdfeed0c1ab6003` — `docs(T135): mandate D(Task) historical-receipt lineage lookup in runbook`
+- Baseline (parent): `322fdcc5687bc2a69300144f038e6ce5322db60a`
+- Diffstat: 1 file changed, 1 insertion(+)
+- Area: `docs/logs/qnlang/` (assigned at backfill by changed-path subsystem; see the T227 receipt for the rule).
+
+## Retrospective scope note
+
+This is a backfill receipt. The original task was sealed before the per-task receipt discipline recorded in `CONTEXT_BOOT.md` was consistently applied, and no contemporaneous receipt exists for it. This file was reconstructed at T227 from the sealed commit `git` metadata above and the boot baseline history; every path, date, and count below is taken from that commit. It claims no test run, gate event, shard timing, or verification outcome beyond what the sealed diff itself contains.
+
+## Changed paths (from the sealed diff)
+
+- `docs/logs/OPENCODE_RUNBOOK.md` (+1/-0)
+
+## Recorded outcome
+
+Mandate D(Task) historical-receipt lineage lookup in runbook. Every changed path is a documentation file (verified from the sealed diff at T227); no `src/*` path changed, so this commit changed no test count, pin, or digest by construction. Contemporaneous counts and gate outcomes for this task are not restated here, because no contemporaneous record of them exists in the log tree; current-HEAD counts were re-verified at T224 and are recorded there and in `CONTEXT_BOOT.md`.
+
+## Non-claims
+
+- No contemporaneous verification events are asserted for T135.
+- QnIR and QnLang remain `[PENDING]`; this backfill changes no specification, source, glossary, portal, or README content.
