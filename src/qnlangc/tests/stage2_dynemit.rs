@@ -353,11 +353,30 @@ fn dynemit_mul34_byte_exact() {
 }
 
 #[test]
-#[ignore = "T248: dynemit orders binary operands by rank for every op; SUB is non-commutative, so 4-9 emits as 9-4 (operand-lane byte diff; evaluates 5, not -5). Closing it needs the per-slot swap ladder regenerated with an issub gate, not a one-line edit. Un-ignore when the select preserves source order for issub==1"]
 fn dynemit_sub49_byte_exact() {
+    // T249: slot-1 swap gate (issub suppresses rank-swap) - SUB preserves
+    // source (lhs,rhs) order, so 4-9 evaluates -5 (not 9-4 == 5).
     // lhs op bind (parser-true): 0x340000 | bit11 = 3409920.
     // rhs operand word: 0x390228 (digit 9 with the verified low-byte lane).
     run_case("sub49", &[3409920, 3736104], "Q(4)-Q(9)", 428, 54, 44, 6, -5);
+}
+
+#[test]
+fn dynemit_mixed_sub_byte_exact() {
+    // T249: slot-2 swap suppression on a mixed literal+SUB program.
+    // Parser-true binds for `Q(2)->a:T; Q(4)-Q(9)->b:T;` (lit 2->a, then
+    // sub-op lhs 4 with bit11, rhs 9 with target b). Same 3-bind/pad-64
+    // envelope shape as mixed_mul; result is b = 4-9 = -5.
+    run_case(
+        "mixedsub",
+        &[3277345, 3409920, 3735650],
+        "Q(2)->a:T; Q(4)-Q(9)->b:T;",
+        500,
+        63,
+        48,
+        7,
+        -5,
+    );
 }
 
 #[test]

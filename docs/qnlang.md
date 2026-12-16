@@ -2,7 +2,7 @@
 layout: default
 title: QnLang — Rung-0 Candidate Specification (High-Level Authoring Language)
 description: QnLang v0.1 Rung-0 — CAE-AST semantic model, operator hygiene, formal EBNF, six-domain type system, zero-concession compiler, and R11' lowering overview
-version: 0.1.0-draft.42
+version: 0.1.0-draft.43
 updated: 2026-12-16
 author: Christophe Duy Quang Nguyen
 license: Scaling Source License (SSL) 1.0
@@ -70,7 +70,7 @@ terms_used:
 | Field | Specification |
 |---|---|
 | **Document Title** | QnLang — Rung-0 Candidate Specification (High-Level Authoring Language) |
-| **Version** | 0.1.0-draft.42 |
+| **Version** | 0.1.0-draft.43 |
 | **Last Updated** | 2026-12-16 |
 | **Author** | Christophe Duy Quang Nguyen |
 | **License** | [Scaling Source License (SSL 1.0)](https://github.com/cdqn5249/cdqn/blob/main/LICENSE.md) |
@@ -381,6 +381,8 @@ No production introduces an implicit value, a pointer, a floating literal, an un
 **Revision record (v0.1.0-draft.41, Axiom 13 — SUB seed support; `T245`).** This additive record preserves every prior record verbatim. §7.2 gains the SUB seed-support paragraph: binary minus is encoded by `parser.qnl` (new `subp` state lane, bit-11 bind encoding, pending-lane suppression in `npact`) and selected by `dynemit.qnl` (per-slot sub flags threaded like the mul flag, tag `5 + issub + 2*ismul` at all three emission sites), verified byte-exact against the Rust reference on both the direct-bind and full-pipeline e2e paths; the three parked SUB probes are un-ignored as acceptance tests. Seed LF digests: parser `4fc0fcc6…`, pipeline `23e34169…` (import digest only), dynemit `8baf21db…`. The failed T244 surgical attempt and its byte-clean revert are of record in the T244 receipt; this landing differs by the `npact` pending suppression and parser-true bind encodings. No Rust lowering, gate, charge, or grammar change.
 
 **Revision record (v0.1.0-draft.42, Axiom 13 — emit_program SUB fail-closed guard; `T248`).** This additive record preserves every prior record verbatim except the draft.41 pipeline digest it explicitly corrects. `pipeline.qnl` `emit_program` has no SUB selector (its instruction template selects ADD only), so a bit-11 SUB bind previously passed through and silently emitted `OP_ADD` (probe: `Q(9)-Q(4)` lowered to ADD, 9+4). The `iserr` fail-closed guard now ORs bit 11 from the four AST words, so SUB through this path yields the documented empty program (parity-tested), exactly like other invalid shapes; valid ADD paths are byte-identical. Related residual recorded, not fixed: `dynemit.qnl` canonicalizes binary operand order by rank for every op, so the non-commutative SUB is emitted in rank order (probe: `4-9` emits as `9-4`, evaluating `5` instead of `-5`); closing it requires regenerating the per-slot swap ladder with an `issub` gate (the T244-class structural edit), and a parked `#[ignore]` probe records it. New pipeline LF digest `d2e885cf…`.
+
+**Revision record (v0.1.0-draft.43, Axiom 13 - SUB operand-order closure; `T249`).** This additive record preserves every prior record verbatim. T248 left the non-commutative SUB operand-order residual as a parked probe: `dynemit.qnl` canonicalized binary operands by rank for every op, so `4-9` emitted as `9-4` (evaluating `5`). T249 gates the rank-swap at each of the 3 slot sites by the pre-slot SUB flag (`sw_eff = sw * (1 - issub_pre)`; slot 1 uses `issub0`, slot 2 `t351s`, slot 3 `t522s`), adding 6 SSA lines and 18 RHS reference substitutions with zero renumbering. ADD/MUL/literal paths are unchanged because `issub_pre==0` preserves `sw_eff==sw`; SUB now keeps source `(lhs,rhs)` order. The parked `dynemit_sub49_byte_exact` (`Q(4)-Q(9) = -5`) passes un-ignored and `dynemit_mixed_sub_byte_exact` (`Q(2)->a; Q(4)-Q(9)->b = -5`, slot-2) passes direct byte-exact parity (Rust==Python, B_hat parity). Dynemit LF digest is now `2b94c1fdf3a44cf3ad40768fb5d819b47792925f5b0ae6f64d1fd0f3b883be36` (2479 lines, LF); other seed pins unchanged.
 
 ---
 
@@ -737,6 +739,8 @@ Two §6.4 ambiguities are resolved here explicitly, not by inference:
 |---|---|---|---|
 | **Stage 0** | Hand-authored Rung-0 source | `Qexpr` CAE-DAG + `qir-enc-4` stream | Specified; no implementation claimed. |
 | **Stage 1** | Rung-0 source describing the AST writer | Seed `lexer -> parser -> emit` in `src/qnlangc-stage1/` | **Implemented seed (current baseline)**: single-digit non-negative `Q(0)..Q(9)` envelope lowering under `qir-enc-5` (`283`/`291` bytes), with digest-pinned `types`/`cbor`/`lexer`/`parser`/`emit`. Generalization (multi-digit, `-Q(k)` negation, arithmetic envelopes) and Stage 2 remain open Alpha / post-Alpha work; QnLang stays `[PENDING]`. |
+
+Dynemit seed LF digest (draft.43, T249): `2b94c1fdf3a44cf3ad40768fb5d819b47792925f5b0ae6f64d1fd0f3b883be36` (2479 lines, LF). Lexer/parser/emit/pipeline/types/cbor pins unchanged.
 | **Stage 2** | Stage-1 generator | Self-hosted `qnlangc` reproducing Stage-0 bytes | Future; requires Step-6.3 prerequisites. |
 
 The iterative compiler uses `Q(array)` as arena and `Q(variant)` as tagged union; recursion is a trip-bounded worklist under `C_max = 8`.
