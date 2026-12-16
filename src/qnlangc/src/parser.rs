@@ -440,7 +440,7 @@ impl Parser {
                 self.expect(Tok::RParen, "\")\"")?;
                 Ok(format!("{}({})", name, a))
             }
-            "Qchem" | "Qlog" => Ok(name),
+            "Qchem" | "Qlog" | "promote" => Ok(name),
             "budget" => {
                 self.expect(Tok::LParen, "\"(\"")?;
                 let n = self.expect_num()?;

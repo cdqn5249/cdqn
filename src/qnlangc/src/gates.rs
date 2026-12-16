@@ -1430,17 +1430,31 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> (Vec<Diag>, Gat
         }
     }
 
-    // G4 — negative even root without PROMOTE.
+    // G4 — negative even root without a promote contract item (T233: AST witness;
+    // a textual PROMOTE in a string literal or comment authorizes nothing).
+    // Generic `call` forms carry the callee ident in args[0], so the effective
+    // name is resolved exactly as T209 does for may_emit/halt_with below.
     for (name, args, sp, ..) in &f.calls {
-        if name == "root" || name == "sqrt" {
-            if !source.contains("PROMOTE") {
+        let eff: &str = if name == "call" {
+            match args.first() {
+                Some(a0) => match &p.node(*a0).kind {
+                    NodeKind::Ident(s) => s.as_str(),
+                    _ => name.as_str(),
+                },
+                None => name.as_str(),
+            }
+        } else {
+            name.as_str()
+        };
+        if eff == "root" || eff == "sqrt" {
+            if !f.contracts.iter().any(|c| contract_items(c).iter().any(|i| i == "promote")) {
                 d.push(Diag::new(
                     "E_UNPROMOTED_ROOT",
                     *sp,
                     "negative even root at exit",
-                    "PROMOTE before exit",
-                    name,
-                    "promote the negative even root explicitly",
+                    "a promote contract item",
+                    eff,
+                    "declare the promote contract item explicitly",
                 ));
             }
             let _ = args;
