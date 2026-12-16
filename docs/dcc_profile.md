@@ -3,15 +3,15 @@ layout: page
 title: DCC Profile Registry & Monotonic Attenuation (Candidate Specification)
 description: Candidate (not promoted) named DCC profile registry, profile composition by meet, Q(dcc) header mapping, contract_tag binding, and Q(rsi) OptCap boundary.
 nav_exclude: true
-version: v0.1.0-draft.9
-updated: 2026-12-15
+version: v0.1.0-draft.10
+updated: 2026-12-16
 ---
 
 # DCC Profile Registry & Monotonic Attenuation
 
-- **Version:** `v0.1.0-draft.9`
+- **Version:** `v0.1.0-draft.10`
 - **Status:** **Candidate Specification — Not Promoted**; QnLang `[PENDING]`, QnIR `[PENDING]`.
-- **Date:** 2026-12-15
+- **Date:** 2026-12-16
 - **Authority:** `docs/simemp.md` §1 (Dependencies Determinism `H(S_t | D(S_t)) = 0`), §4.3 (DCC = Dependencies, Constraints, Capabilities; structural indirection; telemetry schema), §4.4 (Layer-0 Hardware Telemetry Envelope, two-axis consequentiality), §7 (BOC two-stage); `docs/boc.md` §1.1 (provisional status / Qn artefact precedence), §2 (invocation domain), §7 (Tier-2 metrics, `ImplicitDeps = 0` at sealed gateway); `docs/qnlang.md` §2.1, §4 (`Q(dcc)`, `contract_tag`), §6.2 Gates 1–14, §7.1–§7.3; `docs/qnPrimitive.md` §1.15/§5.9 (`κ_dcc`, `κ_t`, Axiom 13/14).
 
 This page is a **new versioned artifact** under Axiom 13 (versioning creates a new immutable artifact; no in-place mutation of predecessors) and Axiom 14 (unverified candidates are explicitly tagged and cannot cross a SIMEMP gateway or achieve sealed execution without deterministic validation). It is **not** a change to any frozen source, corpus, glossary, or canonical spec. It defines the *shape* of a conformance contract; concrete parser/gate/validator enforcement is scoped to T93/T94 and later tasks.
@@ -47,6 +47,10 @@ Under Axiom 13 this is a new versioned artifact; the v0.1.0-draft.7 text and its
 ## Revision Record (v0.1.0-draft.9)
 
 Under Axiom 13 this is a new versioned artifact; the v0.1.0-draft.8 text and its records are preserved verbatim except the specification-version fields this record explicitly owns. This amendment closes the draft.7 residual recorded in §5: gates-only `--check` no longer remains `argc`-only — `qnlangc --check` now runs the same non-committing lowering analysis as `--expose` on gate-clean programs, so the exact `max(peak, max_b arity(b)) <= f_max` metric (T192) and declared-budget checks reject `--check` identically to the emission path, while gate-dirty programs short-circuit unchanged (T203). No profile value, ceiling, charge, or fixture number changes; no new glossary slug or `term.html` include is introduced.
+
+## Revision Record (v0.1.0-draft.10)
+
+Under Axiom 13 this is a new versioned artifact; the v0.1.0-draft.9 text and its records are preserved verbatim except the specification-version fields and the three corrections this record explicitly owns. This amendment resolves the verified spec-text findings C4/C7/C9 of `AiReviews/AiReviewQnIRv0.9_DeepReview.md` (Part II.3), aligning the text with candidate code that already implements the corrected readings: §4's ceiling composition now declares **`unset` as the top element** under `min` (`min(unset, x) = x`; unset only when unset on both sides), matching `dcc.rs` meet/attenuate — the earlier either-side-unset reading would have let an unconstrained operand erase the other side's `work_budget`/`leash_max`/`metabolic_cap` ceiling; §4's calibrated composition now scopes `false` to `Q(reuse)` lookup-advantage and `T_phys` claims only (`Q(bypass)` decoupled per `simemp.md` §4.4); and §3.1/§4 now count the **five** closed lattice states including `qir-prof-loop-1` (draft.4/T138), replacing the stale four-state wording. The §1 empty-span item (C8) was checked against this source: no empty inline code span exists in `dcc_profile.md` — the artifact was introduced by the dossier renderer, not by this text — so no source change is made for C8. No profile value, ceiling computation, charge, fixture, or registry row changes; no new glossary slug or `term.html` include is introduced.
 
 ## 1. Epistemic status, isolation, and frozen-core preservation
 
@@ -107,13 +111,13 @@ Existing identifiers are **preserved verbatim**; new ones are additive:
 
 Any other `Q(dcc) <ident>;` is **unregistered** and must be rejected at Gate 10 with `E_GROUNDING_VIOLATION` (`docs/qnlang.md` §6.2 row 10), ending today's silent parse-and-discard. This mapping changes no `.qnl` fixture: every existing identifier already maps to the profile its target emits.
 
-**Fail-closed resolution (`T96`, implemented in candidate code).** `canonical_ident` and `qnir_name` are total over the four closed lattice states `{baseline, qir-prof-pure-1, qir-prof-strict-1, qir-prof-pure-strict-1}` and yield **no** identifier for any other combination. An unclosed composition (for example the asymmetric attenuation `d ◁ pure-1`, whose tight ceilings inherit the root `may_emit = true` at `enc_max = 5` — a tuple no registry profile has — fails closed with `E_GROUNDING_VIOLATION`; it is never rounded to the baseline `d`, and it never escalates `may_emit` or `enc_max`. (Draft.6 correction: the unclosed shape is produced by `◁` import attenuation, not by the symmetric meet, which is closed over the registry by §3.) `T98` added the fixture coverage: a CLI `--check`/`--emit-qir` on an unregistered identifier rejects with no envelope written, and the module loader rejects the unclosed meet. Draft.4 adds one required discrimination (T138): today's `canonical_ident` branches test only `s_max`/`c_max`/`f_max`/`enc_max`/`may_emit` and never `trip_ceiling`, so a `trip_ceiling = 8` baseline tuple would wrongly canonicalize to `d`; T138 must add the `dcc_loop_1` branch (`trip_ceiling = 8` at baseline ceilings, `enc_max >= 5`, `may_emit = true`) ahead of the baseline branch and require `trip_ceiling = 1` in the baseline branch explicitly.
+**Fail-closed resolution (`T96`, implemented in candidate code).** `canonical_ident` and `qnir_name` are total over the five closed lattice states `{baseline, qir-prof-loop-1, qir-prof-pure-1, qir-prof-strict-1, qir-prof-pure-strict-1}` (draft.10 correction; `loop-1` added at draft.4/T138) and yield **no** identifier for any other combination. An unclosed composition (for example the asymmetric attenuation `d ◁ pure-1`, whose tight ceilings inherit the root `may_emit = true` at `enc_max = 5` — a tuple no registry profile has — fails closed with `E_GROUNDING_VIOLATION`; it is never rounded to the baseline `d`, and it never escalates `may_emit` or `enc_max`. (Draft.6 correction: the unclosed shape is produced by `◁` import attenuation, not by the symmetric meet, which is closed over the registry by §3.) `T98` added the fixture coverage: a CLI `--check`/`--emit-qir` on an unregistered identifier rejects with no envelope written, and the module loader rejects the unclosed meet. Draft.4 adds one required discrimination (T138): today's `canonical_ident` branches test only `s_max`/`c_max`/`f_max`/`enc_max`/`may_emit` and never `trip_ceiling`, so a `trip_ceiling = 8` baseline tuple would wrongly canonicalize to `d`; T138 must add the `dcc_loop_1` branch (`trip_ceiling = 8` at baseline ceilings, `enc_max >= 5`, `may_emit = true`) ahead of the baseline branch and require `trip_ceiling = 1` in the baseline branch explicitly.
 
 ## 4. Same-scope meet `⊓` vs module-import attenuation `P_root ◁ P_lib`
 
 Composing a Qn in a context (`Q(use)`, `Q(pattern)`, `Q(workflow)`, `modal_as`) derives a **new immutable** effective profile `(Qn, P_eff)`; operands are **never mutated in place** (Axiom 13). Two distinct operators are declared:
 
-- **`⊓` (symmetric, commutative).** The same-scope lattice meet over the closed four-state registry (§3), applied fieldwise below. It requires `may_emit = ∧` and a registered result; it is **not** used for `Q(use)` imports.
+- **`⊓` (symmetric, commutative).** The same-scope lattice meet over the closed five-state registry (§3, draft.10 correction), applied fieldwise below. It requires `may_emit = ∧` and a registered result; it is **not** used for `Q(use)` imports.
 - **`◁` (asymmetric, non-commutative).** `dcc::attenuate` for `Q(use)`: `P_eff = P_root ◁ P_lib` inherits the **importing root's** `may_emit`, takes `min` of `enc_max` and every declared ceiling, and fails closed `E_GROUNDING_VIOLATION` when the result is unregistered. It is non-monotonic over the registry: `d ◁ pure-strict-1 → strict-1` (tight ceilings, `enc=4`, root `may_emit = true`), while `d ◁ pure-1` is **rejected** because no `(enc=5, emit=true, tight)` profile is registered in QnIR.
 
 The fieldwise rules below describe `⊓`; under `◁` the `may_emit` rule is replaced as stated above:
@@ -123,12 +127,12 @@ The fieldwise rules below describe `⊓`; under `◁` the `may_emit` rule is rep
 - `may_emit(P_eff) = may_emit(P_inner) ∧ may_emit(P_ctx)` under `⊓`; under `Q(use)` attenuation the rule is **`may_emit(P_eff) = may_emit(P_root)`** — a pure library never disables the importing root's emission authority (`T107`). The draft.2 `may_emit(P_ctx) = false` clause is superseded for import composition; it remains true only for the library's own profile.
 - `domains(P_eff) = domains(P_inner) ∩ domains(P_ctx)`; `Qchem ∩ {Qs} = ∅` is preserved.
 - `opt_cap(P_eff) = opt_cap(P_inner) ∩ opt_cap(P_ctx)`.
-- `s_max`, `trip_ceiling`, `c_max`, `f_max`, `work_budget`, `leash_max`, `metabolic_cap`: `min` of declared ceilings (unset on either side remains unset; explicit `unset` never defaults upward).
+- `s_max`, `trip_ceiling`, `c_max`, `f_max`, `work_budget`, `leash_max`, `metabolic_cap`: `min` of declared ceilings, with **`unset` acting as the top element** (draft.10): `min(unset, x) = x` and `min(x, unset) = x` — a declared ceiling on either side governs, and the composed field is `unset` only when unset on both sides, so an unconstrained operand never erases the other side's ceiling (matching `dcc.rs` meet/attenuate).
 - `gateway`, `κ_dcc`, `κ_t`: `max` of declared values (gateway charge is additive at the boundary; margins must not be weakened by composition).
 - `τ_U`, `τ_t`, `τ_compute`, `α_compute`, `β_bus`, `ε_U`, `ε_t`: `max` of declared bounds (draft.8). A composition must not narrow a declared ceiling, so the widest bound governs every derived duration; `τ_U` and `τ_t` were already read by §5 under `P_eff` but their composition rule is stated only here.
 - `f_clk_ref`, `L_exec`: `min` of declared floors (draft.8) — the slowest reference clock and the fewest execution lanes govern, so a composed profile can never claim a shorter `T_phys` than either operand alone.
 - A telemetry field unset on either side remains `unset` and never defaults to a bound; any unset field forbids a `T_phys` claim for the composed profile, exactly as `calibrated(P_eff) = false` does.
-- `calibrated(P_eff) = calibrated(P_inner) ∧ calibrated(P_ctx)`; `false` forbids `reuse`/`bypass` advantage claims.
+- `calibrated(P_eff) = calibrated(P_inner) ∧ calibrated(P_ctx)`; `false` forbids `Q(reuse)` lookup-advantage and `T_phys` duration claims (`Q(bypass)` is decoupled from calibration per `simemp.md` §4.4 and needs no calibrated profile).
 
 **Cross-module enforcement (`T107`).** `src/qnlangc/src/modules.rs` first checks every imported library under its own `Q(dcc)` profile, then — after `P_eff = P_root ◁ P_lib` is written onto the canonical root header — **re-checks every retained imported declaration with `gates::check` under `P_eff`**. A `dcc_pure_1` root importing a `d`/`dcc_strict_1` library that declares `![may_emit(...)]`, `emit`, or `Q(halt_with)` is rejected statically at Gate 13 with `E_UNDECLARED_TERMINAL_STATUS`, and no `.cbor` envelope is written; roots that own `may_emit` (`d ◁ d`, `d ◁ dcc_strict_1`, `dcc_strict_1 ◁ d`, `dcc_strict_1 ◁ dcc_strict_1`) remain accepted. An unclosed meet still fails closed `E_GROUNDING_VIOLATION`, never escalating to `d`.
 

@@ -2,8 +2,8 @@
 layout: default
 title: BOC Decision, Comparison, and Receipt Specification
 description: BOC decision outcomes, comparison rules, and immutable auditable receipt requirements
-version: 0.4.6
-updated: 2026-12-14
+version: 0.4.7
+updated: 2026-12-16
 author: "Christophe Duy Quang Nguyen via GPT-6 (OpenAI) and Claude Sonnet 5.5 (Anthropic)"
 license: Scaling Source License (SSL) 1.0
 license_file: LICENSE.md
@@ -25,8 +25,8 @@ terms_used:
 | Field | Specification |
 |---|---|
 | **Document Title** | BOC: Decision, Comparison, and Receipt Specification |
-| **Version** | 0.4.6 |
-| **Last Updated** | 2026-12-14 |
+| **Version** | 0.4.7 |
+| **Last Updated** | 2026-12-16 |
 | **Author** | Christophe Duy Quang Nguyen via GPT-6 (OpenAI) and Claude Sonnet 5.5 (Anthropic) |
 | **Status** | Provisional implementation specification for the Qn-universe implementation; subject to replacement or binding by equivalent Qn artefacts |
 | **Parent Policy** | `docs/simemp.md` §7 |
@@ -53,6 +53,10 @@ Under **Axiom 13** this is a new versioned artifact; the `Revision Record (v0.4.
 ## Revision Record (v0.4.6)
 
 Under **Axiom 13** this is a new versioned artifact; the `Revision Record (v0.4.5)` and every earlier record, table, and receipt shape are preserved verbatim except the synchronized specification-version fields this record explicitly owns. This amendment is a **specification-version synchronization only**: it follows the `docs/simemp.md` v1.5.0 Two-Layer Duration Contract package and records `boc 0.4.6` / `simemp 1.5.0` in the illustrative receipt and §14. The parent policy's Tier-2 key `LexKey(c) = ( ImplicitDeps(c), perm_π(ΔW_worst(c), M_coupling(c), P_gap(c)) )` is unchanged, and the newly declared `U_crit` and `T_phys` are **not** comparison-key components and **not** receipt fields at Alpha; §9.10 gains no duration field, and adding one is a separate versioned artifact under §14. No result state, metric definition, invocation input, receipt field, canonicalization rule, conformance test, or test outcome changes. No new term includes are introduced.
+
+## Revision Record (v0.4.7)
+
+Under **Axiom 13** this is a new versioned artifact; the `Revision Record (v0.4.6)` and every earlier record, table, and receipt shape are preserved verbatim except the synchronized specification-version fields this record explicitly owns. This amendment resolves the verified spec-internal tension C5 of `AiReviews/AiReviewQnIRv0.9_DeepReview.md` (Part II.2): §10.6 gains the pairwise-skip scope paragraph below, recording that a lexicographic skip is a pairwise ordering record only and never establishes a candidate's complete Tier-2 key — the §3.1 singleton fail-closed rule (and §8.3's blocking rule) therefore cannot be bypassed by pairing a candidate with a dominated decoy whose earlier components already order the pair. No result state, metric definition, invocation input, receipt field, or test outcome changes; `BOC-4-T07`/`BOC-4-T08` verdicts are unchanged. No new term includes are introduced.
 
 ## 1. Purpose and scope
 
@@ -633,6 +637,8 @@ A candidate with a decisive Tier-1 `FAIL` is rejected and MUST NOT enter Tier 2.
 Every Tier-1-admissible candidate MUST receive the Tier-2 evidence required to establish its comparison position under the complete lexicographic key, unless budget exhaustion or an unresolved comparison prevents completion.
 
 A metric later in `π` MAY be skipped for a candidate pair only after an earlier component has established a strict ordering for that pair. Such a skip MUST be recorded as `NOT_REQUIRED_BY_LEXICOGRAPHIC_ORDER`, not as an unknown value or an inferred metric result. If a component is unresolved or incomparable and could determine the ordering, later components MUST NOT be used to bypass it.
+
+**Pairwise-skip scope [v0.4.7].** A skip under the paragraph above is a record about one ordered pair only: it establishes that pair's ordering and nothing about either candidate's complete Tier-2 key. `SELECTED` still requires every candidate admitted to Tier 2 to have its complete key established against the whole admissible set — in particular the §3.1 singleton rule (a decision-relevant `UNKNOWN` Tier-2 metric on the sole admissible candidate yields `INCONCLUSIVE` absent an explicit recorded waiver) is not discharged by pairing that candidate with a dominated decoy whose earlier components order the pair. Pairing/skipping MUST NOT be used to convert an `INCONCLUSIVE` complete-key outcome into a selection.
 
 An implementation MAY reuse applicable metric evidence under §8.4. The receipt MUST record the evidence reference and the applicability determination. Evidence reuse does not reduce the required comparison coverage unless the plan's deterministic accounting rule explicitly assigns a lower cost to validated reuse.
 
