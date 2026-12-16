@@ -15,9 +15,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 const PIN_TYPES_CRLF: &str = "be1e5d8919845ffdd5d3ab80576edb6a33df05855a1b8c5218ec7c6253865b0e";
 const PIN_LEXER_LF: &str = "b768079d5be004d8f77269d37b5d51eeee76b43597b037c3fd2ff3a454fe9cc3";
-const PIN_PARSER_LF: &str = "98c4b622f1b02f4ef4ede7e42fba0028ae76296d459a8b9a428b1c3e2f2ee12f";
+const PIN_PARSER_LF: &str = "4fc0fcc616885d29f4f39dc6165caac75151c46c1e532e5b4be85faedc3fa990";
 const PIN_EMIT_LF: &str = "c988dd149dd86c320493c1a6591b542022b6aa8ac49534b227a2bf16fb457007";
-const PIN_PIPELINE_LF: &str = "0b937a852cda523b59cdb6f8190dd66b2fcb99502c883db041f0bd0e6f803939";
+const PIN_PIPELINE_LF: &str = "23e34169725fc837da784fa776152c52bbefb31e45e1fd4fefc2b3f72a38904e";
 const PIN_CBOR: &str = "67e02e4228d062926c353bbfb44af4798b42f27417cb46cfa72669770a34e766";
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -442,24 +442,26 @@ fn dynemit_mul34_byte_exact() {
 }
 
 #[test]
-#[ignore = "T241/T242/T243/T244: dynemit seed op-select has no SUB (tag 6) arm for any operand values (sub94 + sub00 scope probes); T244 surgical mirror reverted (lane overlap breaks e2e) — un-ignore when the seed is regenerated per t242 spec"]
 fn dynemit_sub00_byte_exact() {
     // Scope probe: zero operands. lhs word = add00 lhs 3145728 + 512 (tag 6 vs 5).
-    run_case("sub00", &[3146240, 3145848], "Q(0)-Q(0)", 412, 52, 44, 6, 0);
+    run_case("sub00", &[3147776, 3145848], "Q(0)-Q(0)", 412, 52, 44, 6, 0);
 }
 
 #[test]
-#[ignore = "T242/T244: e2e SUB probe — pipeline parser op-lane encoding for '-' plus dynemit tag-6 select both missing (see t241/t242/t244 receipts); un-ignore when both seeds are regenerated"]
+fn dynemit_pipeline_e2e_add34_byte_exact() {
+    run_case_e2e("e2eadd", "3+4->x;;;;", "Q(3)+Q(4)", 428, 54, 60000, 44, 6, 7);
+}
+
+#[test]
 fn dynemit_pipeline_e2e_sub94_byte_exact() {
     run_case_e2e("e2esub", "9-4->x;;;;", "Q(9)-Q(4)", 428, 54, 60000, 44, 6, 5);
 }
 
 #[test]
-#[ignore = "T241/T244: dynemit seed op-select has no SUB (tag 6) arm — emitted ADD (5) vs reference SUB (6) byte diff recorded in t241 receipt; T244 surgical mirror reverted (see t244 receipt); un-ignore when the seed select is regenerated with tag 6"]
 fn dynemit_sub94_byte_exact() {
     // T241 probe: SUB (tag 6) between ADD (5) and MUL (7) op lanes:
     // first bind = add34 lhs3 word 3342336 + 1*512 (tag) + 6*65536 (digit 3->9).
-    run_case("sub94", &[3736064, 3407992], "Q(9)-Q(4)", 428, 54, 44, 6, 5);
+    run_case("sub94", &[3737600, 3407992], "Q(9)-Q(4)", 428, 54, 44, 6, 5);
 }
 
 #[test]

@@ -369,6 +369,7 @@ Q(pattern) build_words(nodes : Q(array)<u64, cap(16)>) -> Q(array)<u64, cap(64)>
   Q(0) -> psign0 : u64;
   Q(0) -> prank0 : u64;
   Q(0) -> ismul0 : u64;
+  Q(0) -> issub0 : u64;
   Q(arr_new)<u64, cap(16)> -> rtab : Q(array)<u64, cap(16)>;
   Q(arr_set)(rtab, Q(0), Q(3)) -> a317 : Q(array)<u64, cap(16)>;
   Q(arr_set)(a317, Q(1), Q(2)) -> a318 : Q(array)<u64, cap(16)>;
@@ -406,6 +407,10 @@ Q(pattern) build_words(nodes : Q(array)<u64, cap(16)>) -> Q(array)<u64, cap(64)>
   t348 * t340 -> t349 : u64;
   ismul0 * t341 -> t350 : u64;
   t349 + t350 -> t351 : u64;
+  Q(band)(Q(bshr)(t328, Q(11)), Q(1)) -> t348s : u64;
+  t348s * t340 -> t349s : u64;
+  issub0 * t341 -> t350s : u64;
+  t349s + t350s -> t351s : u64;
   (t330 > Q(9)) -> t352 : u64;
   t330 - Q(9) -> t353 : u64;
   t352 * t353 -> t354 : u64;
@@ -524,7 +529,9 @@ Q(pattern) build_words(nodes : Q(array)<u64, cap(16)>) -> Q(array)<u64, cap(64)>
   Q(arr_set)(a464, t465, t466) -> a467 : Q(array)<u64, cap(64)>;
   t465 + t338 -> t468 : u64;
   ismul0 * Q(2) -> t469 : u64;
-  Q(5) + t469 -> t470 : u64;
+  issub0 * Q(1) -> t469s : u64;
+  t469 + t469s -> t469b : u64;
+  Q(5) + t469b -> t470 : u64;
   t470 * t338 -> t471 : u64;
   Q(arr_set)(a467, t468, t471) -> a472 : Q(array)<u64, cap(64)>;
   t468 + t338 -> t473 : u64;
@@ -578,6 +585,10 @@ Q(pattern) build_words(nodes : Q(array)<u64, cap(16)>) -> Q(array)<u64, cap(64)>
   t519 * t511 -> t520 : u64;
   t351 * t512 -> t521 : u64;
   t520 + t521 -> t522 : u64;
+  Q(band)(Q(bshr)(t499, Q(11)), Q(1)) -> t519s : u64;
+  t519s * t511 -> t520s : u64;
+  t351s * t512 -> t521s : u64;
+  t520s + t521s -> t522s : u64;
   (t501 > Q(9)) -> t523 : u64;
   t501 - Q(9) -> t524 : u64;
   t523 * t524 -> t525 : u64;
@@ -696,7 +707,9 @@ Q(pattern) build_words(nodes : Q(array)<u64, cap(16)>) -> Q(array)<u64, cap(64)>
   Q(arr_set)(a635, t636, t637) -> a638 : Q(array)<u64, cap(64)>;
   t636 + t509 -> t639 : u64;
   t351 * Q(2) -> t640 : u64;
-  Q(5) + t640 -> t641 : u64;
+  t351s * Q(1) -> t640s : u64;
+  t640 + t640s -> t640b : u64;
+  Q(5) + t640b -> t641 : u64;
   t641 * t509 -> t642 : u64;
   Q(arr_set)(a638, t639, t642) -> a643 : Q(array)<u64, cap(64)>;
   t639 + t509 -> t644 : u64;
@@ -750,6 +763,10 @@ Q(pattern) build_words(nodes : Q(array)<u64, cap(16)>) -> Q(array)<u64, cap(64)>
   t690 * t682 -> t691 : u64;
   t522 * t683 -> t692 : u64;
   t691 + t692 -> t693 : u64;
+  Q(band)(Q(bshr)(t670, Q(11)), Q(1)) -> t690s : u64;
+  t690s * t682 -> t691s : u64;
+  t522s * t683 -> t692s : u64;
+  t691s + t692s -> t693s : u64;
   (t672 > Q(9)) -> t694 : u64;
   t672 - Q(9) -> t695 : u64;
   t694 * t695 -> t696 : u64;
@@ -868,7 +885,9 @@ Q(pattern) build_words(nodes : Q(array)<u64, cap(16)>) -> Q(array)<u64, cap(64)>
   Q(arr_set)(a806, t807, t808) -> a809 : Q(array)<u64, cap(64)>;
   t807 + t680 -> t810 : u64;
   t522 * Q(2) -> t811 : u64;
-  Q(5) + t811 -> t812 : u64;
+  t522s * Q(1) -> t811s : u64;
+  t811 + t811s -> t811b : u64;
+  Q(5) + t811b -> t812 : u64;
   t812 * t680 -> t813 : u64;
   Q(arr_set)(a809, t810, t813) -> a814 : Q(array)<u64, cap(64)>;
   t810 + t680 -> t815 : u64;

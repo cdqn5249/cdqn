@@ -8,7 +8,7 @@ use std::process::Command;
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 const PIN_TYPES: &str = "be1e5d8919845ffdd5d3ab80576edb6a33df05855a1b8c5218ec7c6253865b0e";
 const PIN_LEXER: &str = "b768079d5be004d8f77269d37b5d51eeee76b43597b037c3fd2ff3a454fe9cc3";
-const PIN_PARSER: &str = "98c4b622f1b02f4ef4ede7e42fba0028ae76296d459a8b9a428b1c3e2f2ee12f";
+const PIN_PARSER: &str = "4fc0fcc616885d29f4f39dc6165caac75151c46c1e532e5b4be85faedc3fa990";
 const PIN_EMIT: &str = "c988dd149dd86c320493c1a6591b542022b6aa8ac49534b227a2bf16fb457007";
 const PIN_CBOR: &str = "67e02e4228d062926c353bbfb44af4798b42f27417cb46cfa72669770a34e766";
 
@@ -339,7 +339,9 @@ fn run_variant(v: &Variant) {
     // above the measured maximum (T145 had raised 25000 -> 27000).
     // T169: parser generic-op generalization (ismul/isop) adds ~800 to ADD
     // drivers (measured 32076); cap raised 32000 -> 33000.
-    assert!(ok5.b_hat.unwrap() <= 33000, "B_hat budget");
+    // T245: parser SUB support (subp lane + bit-11 encoding, ~20 statements)
+    // raises ADD drivers to measured 34228; cap raised 33000 -> 35000.
+    assert!(ok5.b_hat.unwrap() <= 35000, "B_hat budget: {}", ok5.b_hat.unwrap());
 
     let cbor = d.join("driver.cbor");
     std::fs::write(&cbor, ok5.cbor.as_ref().unwrap()).unwrap();
@@ -403,7 +405,9 @@ fn run_add_variant(fixture: &str, add_expr: &str, add_len: usize, expect: u64) {
     // above the measured maximum (T145 had raised 25000 -> 27000).
     // T169: parser generic-op generalization (ismul/isop) adds ~800 to ADD
     // drivers (measured 32076); cap raised 32000 -> 33000.
-    assert!(ok5.b_hat.unwrap() <= 33000, "B_hat budget");
+    // T245: parser SUB support (subp lane + bit-11 encoding, ~20 statements)
+    // raises ADD drivers to measured 34228; cap raised 33000 -> 35000.
+    assert!(ok5.b_hat.unwrap() <= 35000, "B_hat budget: {}", ok5.b_hat.unwrap());
 
     let cbor = d.join("driver.cbor");
     std::fs::write(&cbor, ok5.cbor.as_ref().unwrap()).unwrap();

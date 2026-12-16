@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 const PIN_TYPES_CRLF: &str = "be1e5d8919845ffdd5d3ab80576edb6a33df05855a1b8c5218ec7c6253865b0e";
 const PIN_LEXER_LF: &str = "b768079d5be004d8f77269d37b5d51eeee76b43597b037c3fd2ff3a454fe9cc3";
-const PIN_PARSER_LF: &str = "98c4b622f1b02f4ef4ede7e42fba0028ae76296d459a8b9a428b1c3e2f2ee12f";
+const PIN_PARSER_LF: &str = "4fc0fcc616885d29f4f39dc6165caac75151c46c1e532e5b4be85faedc3fa990";
 const PIN_EMIT_LF: &str = "c988dd149dd86c320493c1a6591b542022b6aa8ac49534b227a2bf16fb457007";
 const PIN_CBOR: &str = "67e02e4228d062926c353bbfb44af4798b42f27417cb46cfa72669770a34e766";
 
@@ -306,8 +306,10 @@ fn run_case(tag: &str, stream: &str, expr: &str, len: usize, work: u64, n_insn: 
     // Measured pipeline B_hat = 38572 for every case (same stage shapes;
     // T205 parse_all pad blocks plus the T206 unpaired-bind guard and
     // `astx`/`astbx` safe-word select, +216 over the 38356 baseline);
-    // 40000 is the smallest honest round bound above it.
-    assert!(ok5.b_hat.unwrap() <= 40000, "B_hat budget ({tag})");
+    // T245: parser SUB support (+20 statements in parse_step) raises the
+    // measured pipeline B_hat to 40980; cap raised 40000 -> 42000.
+    // 42000 is the smallest honest round bound above it.
+    assert!(ok5.b_hat.unwrap() <= 42000, "B_hat budget ({tag}): {}", ok5.b_hat.unwrap());
 
     let cbor = d.join("driver.cbor");
     std::fs::write(&cbor, ok5.cbor.as_ref().unwrap()).unwrap();
@@ -446,7 +448,7 @@ fn pipeline_invalid_syntax_sentinel_empty_parity() {
         ok5.diagnostics.iter().map(|x| &x.code).collect::<Vec<_>>()
     );
     // Same honest bound as run_case (measured pipeline B_hat = 38572).
-    assert!(ok5.b_hat.unwrap() <= 40000, "B_hat budget (sentinel)");
+    assert!(ok5.b_hat.unwrap() <= 42000, "B_hat budget (sentinel)");
 
     let cbor = d.join("driver.cbor");
     std::fs::write(&cbor, ok5.cbor.as_ref().unwrap()).unwrap();
@@ -517,7 +519,7 @@ fn pipeline_short_invalid_stream_sentinel_empty_parity() {
         "qir-enc-5 (short sentinel): {:?}",
         ok5.diagnostics.iter().map(|x| &x.code).collect::<Vec<_>>()
     );
-    assert!(ok5.b_hat.unwrap() <= 40000, "B_hat budget (short sentinel)");
+    assert!(ok5.b_hat.unwrap() <= 42000, "B_hat budget (short sentinel)");
 
     let cbor = d.join("driver.cbor");
     std::fs::write(&cbor, ok5.cbor.as_ref().unwrap()).unwrap();
@@ -589,7 +591,7 @@ fn pipeline_short_valid_parse_parity() {
         "qir-enc-5 (short valid): {:?}",
         ok5.diagnostics.iter().map(|x| &x.code).collect::<Vec<_>>()
     );
-    assert!(ok5.b_hat.unwrap() <= 40000, "B_hat budget (short valid)");
+    assert!(ok5.b_hat.unwrap() <= 42000, "B_hat budget (short valid)");
 
     let cbor = d.join("driver.cbor");
     std::fs::write(&cbor, ok5.cbor.as_ref().unwrap()).unwrap();
@@ -669,7 +671,7 @@ fn assert_fail_closed(tag: &str, codes: &[u64], via_stream: bool) {
         ok5.diagnostics.iter().map(|x| &x.code).collect::<Vec<_>>()
     );
     // Same honest bound as run_case (measured pipeline B_hat).
-    assert!(ok5.b_hat.unwrap() <= 40000, "B_hat budget ({tag})");
+    assert!(ok5.b_hat.unwrap() <= 42000, "B_hat budget ({tag}): {}", ok5.b_hat.unwrap());
 
     let cbor = d.join("driver.cbor");
     std::fs::write(&cbor, ok5.cbor.as_ref().unwrap()).unwrap();
