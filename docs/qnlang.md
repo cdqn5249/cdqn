@@ -2,7 +2,7 @@
 layout: default
 title: QnLang — Rung-0 Candidate Specification (High-Level Authoring Language)
 description: QnLang v0.1 Rung-0 — CAE-AST semantic model, operator hygiene, formal EBNF, six-domain type system, zero-concession compiler, and R11' lowering overview
-version: 0.1.0-draft.37
+version: 0.1.0-draft.38
 updated: 2026-12-16
 author: Christophe Duy Quang Nguyen
 license: Scaling Source License (SSL) 1.0
@@ -70,7 +70,7 @@ terms_used:
 | Field | Specification |
 |---|---|
 | **Document Title** | QnLang — Rung-0 Candidate Specification (High-Level Authoring Language) |
-| **Version** | 0.1.0-draft.37 |
+| **Version** | 0.1.0-draft.38 |
 | **Last Updated** | 2026-12-16 |
 | **Author** | Christophe Duy Quang Nguyen |
 | **License** | [Scaling Source License (SSL 1.0)](https://github.com/cdqn5249/cdqn/blob/main/LICENSE.md) |
@@ -372,6 +372,8 @@ No production introduces an implicit value, a pointer, a floating literal, an un
 
 **Revision record (v0.1.0-draft.37, Axiom 13 — Gate-5 dead `proof` exemption removal; `T234`).** This additive record preserves every prior record verbatim except the Gate-5 trigger wording and the §6.2 residual paragraph it explicitly owns. The G5 substring exemption (any contract string containing `proof`) is removed from `gates.rs`: no `proof` contract item exists in the parser's closed set, so the exemption could fire only incidentally (e.g. `Qs(proof, x)`). Container indices now reject `E_UNPROVED_INDEX` unconditionally, fail-closed, until a sanctioned AST proof item is designed; diagnostic expected/remedy text updated accordingly. This discharges the Q6b prerequisite recorded at draft.35/draft.36. No other gate, grammar, charge, seed, or pin changes.
 
+**Revision record (v0.1.0-draft.38, Axiom 13 — agent-guidance completeness invariant; `T236`).** This additive record preserves every prior record verbatim. §6.3 gains the guidance-completeness invariant: every diagnostic carries non-empty `expected`/`actual`/`remedy`, and `modules.rs` import-site diagnostics now thread the `Q(use)` header span (root read/UTF-8 sites and the unclosed-meet site previously emitted the location-free `Span::default()`); the `diag()` span-less helper is removed so no future import diagnostic can silently lose its location. Static audit at this baseline: all 70 `Diag::new` sites carry non-empty guidance literals, with emptiness possible only through variables — now covered by the runtime invariant suite (`t236_diag_guidance`, parser/gates/modules batteries). No diagnostic code, gate predicate, grammar, charge, seed, or pin changes.
+
 ---
 
 ## 5. Type System, Built-in Signatures & Six Orthogonal Domains
@@ -511,6 +513,8 @@ qir-verbalizer-1: <code> at <file>:<line>:<col> — <short>; expected <expected>
 ```
 
 Both channels are emitted for every diagnostic. The {% include term.html id="receipt" text="receipt" %} is the shared evidence boundary; the NL summary is a rendering, not a second diagnosis.
+
+**Agent-guidance completeness (v0.1.0-draft.38; `T236`).** Every diagnostic emitted on either channel carries non-empty `expected`, `actual`, and `remedy` fields: a rejection always states what was expected, what was found, and the concrete next step, so a generative agent can act on the feedback without guessing (the corrective signal for the `Q(rsi)` loop). Import-site diagnostics (`Q(use)` read, digest, cycle, path-safety, and unclosed-meet failures in `modules.rs`) carry the declaring header's span; the only location-free diagnostics are root file read/UTF-8 failures, whose `actual` names the file. Stricter-than-host-compiler is the Alpha direction (T233–T236): authorization witnesses are AST-counted, dead exemptions are removed rather than left as traps, and guidance-field completeness is invariant-tested (`t236_diag_guidance`).
 
 **Verbose telemetry (v0.1.0-draft.28; `T210`).** `qnlangc --verbose` (all modes) adds deterministic telemetry — `b_hat`, `u_op_crit` (= `b_hat − 20`, the critical-path compute term; the tier-hits term of `U_crit` is 0 in the flat per-op charge model, and no tier table is declared in the DCC profile), per-declaration budget pairs, per-callee `F_max` metrics, and Gate-14 `S_max`/`C_max` counts against profile caps, all exact integers — plus observation-only host phase walls (integer ms) kept in a separate `observation` object. Telemetry never enters CBOR, the Exposer readback body, budgets, or any admission decision; default output without `--verbose` is unchanged.
 

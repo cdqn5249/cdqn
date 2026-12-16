@@ -8,10 +8,6 @@ use crate::parser;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-fn diag(code: &str, short: &str, expected: &str, actual: &str, remedy: &str) -> Diag {
-    Diag::new(code, Span::default(), short, expected, actual, remedy)
-}
-
 fn diag_span(code: &str, span: Span, short: &str, expected: &str, actual: &str, remedy: &str) -> Diag {
     Diag::new(code, span, short, expected, actual, remedy)
 }
@@ -23,7 +19,7 @@ fn full_sha256_hex(data: &[u8]) -> String {
 /// Load a root module and recursively resolve `Q(use)` imports.
 pub fn load_program(root: &Path) -> Result<Program, Diag> {
     let mut ctx = LoadCtx { stack: Vec::new(), loaded: HashMap::new() };
-    load(root, &mut ctx)
+    load(root, &mut ctx, Span::default())
 }
 
 struct LoadCtx {
@@ -60,17 +56,17 @@ pub fn safe_rel_path(path: &str) -> bool {
         .all(|seg| !seg.is_empty() && seg != "." && seg != "..")
 }
 
-fn load(path: &Path, ctx: &mut LoadCtx) -> Result<Program, Diag> {
+fn load(path: &Path, ctx: &mut LoadCtx, span: Span) -> Result<Program, Diag> {
     let raw = std::fs::read(path).map_err(|_| {
-        diag("E_DIGEST_MISMATCH", "cannot read module", "readable .qnl file", &path.display().to_string(), "check the Q(use) path")
+        diag_span("E_DIGEST_MISMATCH", span, "cannot read module", "readable .qnl file", &path.display().to_string(), "check the Q(use) path")
     })?;
     let text = String::from_utf8(raw.clone()).map_err(|_| {
-        diag("E_DIGEST_MISMATCH", "module is not UTF-8", "UTF-8 source", &path.display().to_string(), "save the module as UTF-8")
+        diag_span("E_DIGEST_MISMATCH", span, "module is not UTF-8", "UTF-8 source", &path.display().to_string(), "save the module as UTF-8")
     })?;
     let mut prog = parser::parse_source(&text)?;
     let canon = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
     if ctx.stack.iter().any(|p| *p == canon) {
-        return Err(diag("E_CYCLIC_IMPORT", "cyclic import detected", "acyclic module DAG", &path.display().to_string(), "remove the import cycle"));
+        return Err(diag_span("E_CYCLIC_IMPORT", span, "cyclic import detected", "acyclic module DAG", &path.display().to_string(), "remove the import cycle"));
     }
     ctx.stack.push(canon);
 
@@ -142,7 +138,7 @@ fn load(path: &Path, ctx: &mut LoadCtx) -> Result<Program, Diag> {
             }
             continue;
         }
-        let lib = load(&import_path, ctx)?;
+        let lib = load(&import_path, ctx, span)?;
         let lib_prof = crate::dcc::profile_of(&lib).unwrap_or_default();
         eff = crate::dcc::attenuate(&eff, &lib_prof);
         if !is_pure_library(&lib) {
@@ -202,8 +198,12 @@ fn load(path: &Path, ctx: &mut LoadCtx) -> Result<Program, Diag> {
                 None => {
                     // Fail closed: an unclosed meet is a grounding violation,
                     // never an escalation to the baseline `d`.
-                    return Err(diag(
-                        "E_GROUNDING_VIOLATION",
+                    let dcc_span = prog.headers.iter().find_map(|h| match &h.kind {
+                        HeaderKind::Dcc(_) => Some(h.span),
+                        _ => None,
+                    }).unwrap_or_default();
+                    return Err(diag_span(
+                        "E_GROUNDING_VIOLATION", dcc_span,
                         "unclosed DCC profile meet",
                         "a registered profile",
                         &format!("{:?}", eff),
