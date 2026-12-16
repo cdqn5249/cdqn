@@ -2,7 +2,7 @@
 layout: default
 title: QnLang — Rung-0 Candidate Specification (High-Level Authoring Language)
 description: QnLang v0.1 Rung-0 — CAE-AST semantic model, operator hygiene, formal EBNF, six-domain type system, zero-concession compiler, and R11' lowering overview
-version: 0.1.0-draft.34
+version: 0.1.0-draft.35
 updated: 2026-12-16
 author: Christophe Duy Quang Nguyen
 license: Scaling Source License (SSL) 1.0
@@ -70,7 +70,7 @@ terms_used:
 | Field | Specification |
 |---|---|
 | **Document Title** | QnLang — Rung-0 Candidate Specification (High-Level Authoring Language) |
-| **Version** | 0.1.0-draft.34 |
+| **Version** | 0.1.0-draft.35 |
 | **Last Updated** | 2026-12-16 |
 | **Author** | Christophe Duy Quang Nguyen |
 | **License** | [Scaling Source License (SSL 1.0)](https://github.com/cdqn5249/cdqn/blob/main/LICENSE.md) |
@@ -366,6 +366,8 @@ No production introduces an implicit value, a pointer, a floating literal, an un
 
 **Revision record (v0.1.0-draft.34, Axiom 13 — stale `Q(batch)` reference removal; `T231`).** This additive record preserves every prior record verbatim except the one correction it explicitly owns: the §2.3 tail/break transfer clarification (draft.33) listed `Q(batch)` among the consuming operations on a path. No `Q(batch)` production exists (§4/§5.2; draft.8 dropped it, as recorded at draft.32), so the listing is removed in place at §2.3. The draft.13 §2.3 mention and the draft.6/draft.8 records remain as historical text already superseded at draft.32. No grammar, charge, gate, seed, or pin change.
 
+**Revision record (v0.1.0-draft.35, Axiom 13 — Gate-4/Gate-5 residual documentation; `T232`).** This additive record preserves every prior record verbatim and adds the two §6.2 residual notes owed since T209 (triage items Q6a/Q6b): Gate 4's `PROMOTE` witness is recorded as a raw-text substring test with an AST-witness prerequisite before any root lowering, and Gate 5's `proof` exemption is recorded as dead by design (no `proof` contract item exists in the parser's closed set; the substring test can fire only incidentally). No gate predicate, diagnostic, grammar, charge, seed, or pin changes; both behaviors remain fail-closed exactly as implemented.
+
 ---
 
 ## 5. Type System, Built-in Signatures & Six Orthogonal Domains
@@ -489,6 +491,10 @@ Plus the standing invariant `E_NAMESPACE_COLLISION`: SSA names are never rebound
 **In-DP folding, maximal-prefix pricing, Gate-14 uniformity, and path-sensitive affine (v0.1.0-draft.13; `T181`/`T182`).** `lower::dp_charge` prices each `OP_CALL` site inside the DP at `base + folded[cid]` per traversal (callee interiors computed bottom-up, descending cid; the flat `direct[]`/`cur_direct` summation is removed) and prices pruned back-edge prefixes maximally (ending before the latch charge), so `lower B_hat == QnIR B_hat` exactly on loop-call, mutually-exclusive-arm, and nested loop-in-callee shapes (`T181` falsifiable parity tests; emitted bytes unchanged). Gate 14 under `trip_ceiling > 1` prices **every** emitted back-edge — loops and literal/dynamic folds alike — at the uniform `(trip_ceiling + 1)` factor (SCC-additive sum and Cartesian product alike), matching QnIR's pre-DP `S_max` gate; the separate `trip(K) <= trip_ceiling` and literal-`fold_iters <= trip_ceiling` range checks are unchanged, and `trip_ceiling = 1` unrolled behavior is unchanged. Affine consumption is path-sensitive per §2.3 (branch snapshots reconciled at joins; sequential `Q(2:split)` arms; loop-capture ban with fold-binder, loop-local, and carried-version exemptions; bare-expression `E_AFFINE_MISSING_DROP`). Honest residual gap: Gate 14's `f_max` check still covers callee `argc` only (compiler-side peak-liveness parity with QnIR T127/T177 remains open; see `docs/dcc_profile.md` §5 draft.6). Superseded in part at draft.15 (`T192`): `lower_with_target` now enforces the exact per-callee metric `max(peak, max_b arity(b)) <= f_max` over the emitted blocks on the emission path; Gate 14's pre-lowering `argc` conjunct is retained and gates-only `--check` remains `argc`-only (see `docs/dcc_profile.md` §5 draft.7).
 
 **`--check` lowering parity (v0.1.0-draft.21; `T203`).** `qnlangc --check` now runs the non-committing lowering analysis (`analyze_with_target`, mirroring `--expose`) on gate-clean programs and merges its diagnostics: exact `F_max` peak-liveness exceedances and declared-budget overruns reject `--check` with `E_SMAX_OR_BUDGET` identically to the emission path, and lowering-only diagnostics (`E_LOWERING_AMBIGUOUS`, target mismatch) likewise surface at check time. Gate-dirty programs short-circuit without lowering, so their diagnostic sets are unchanged. The draft.15 gates-only residual is superseded for the current context; Gate 14's pre-lowering `argc` conjunct is retained verbatim.
+
+**Gate-4 `PROMOTE` witness residual (v0.1.0-draft.35; `T209`/`T232`).** Gate 4's authorization witness is the raw-text test `source.contains("PROMOTE")` in `gates.rs` (G4), not an AST contract item: the token `PROMOTE` inside a string literal or comment satisfies the gate exactly as a deliberate promotion marker would (the false-positive class closed for Gates 8/11/13 at draft.27 remains open here). This is benign today only because no root-lowering admission path exists for the witness to authorize. **Prerequisite:** before any root-lowering path is introduced, the textual witness MUST be replaced by an AST-level promotion item counted from parsed contract items, as Gates 8/13 already do for `may_emit`.
+
+**Gate-5 `proof` exemption residual (v0.1.0-draft.35; `T209`/`T232`).** Gate 5's exemption tests whether any declared contract string contains the substring `proof` (`gates.rs` G5). The parser's closed contract-item set (`parse_contract_item`: `Qs`, `Qphy`, `Qbio`, `Qchem`, `Qlog`, `budget`, `leash`, `metabolic_cap`, `may_emit`, `nonzero`) contains no `proof` item, so the exemption is dead by design — satisfiable only incidentally, e.g. by naming a `Qs(proof, ...)` identifier, and never through a designed proof-carrying contract (the Gate-3 `nonzero(...)` item is distinct and does not contain the substring). Ordinary indexed access without `or_else` therefore rejects `E_UNPROVED_INDEX` fail-closed. **Prerequisite:** any future proof-carrying index admission MUST replace the substring test with an AST proof witness first; until then the exemption is inert documentation of intent, not an admission path.
 
 ### 6.3 Dual-channel diagnostics
 
