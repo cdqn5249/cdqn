@@ -1467,11 +1467,13 @@ fn check_inner(p: &Program, source: &str, scc_additive: bool) -> (Vec<Diag>, Gat
             d.push(Diag::new("E_UNHANDLED_MISS", *sp, "Q(load) without or_else", "or_else block", "absent", "declare an or_else fallback"));
         }
     }
+    // T234: the substring "proof" exemption is removed — no proof contract
+    // item exists in the parser's closed set, so it could fire only
+    // incidentally (e.g. Qs(proof, x)). Container indices reject fail-closed
+    // until a sanctioned AST proof item is designed.
     for (nm, sp, scope) in &f.indices {
-        if type_at(&f, *scope, nm).map(has_container).unwrap_or(false)
-            && !f.contracts.iter().any(|c| c.contains("proof"))
-        {
-            d.push(Diag::new("E_UNPROVED_INDEX", *sp, "indexed access without proof", "an explicit proof contract", nm, "prove the index before access"));
+        if type_at(&f, *scope, nm).map(has_container).unwrap_or(false) {
+            d.push(Diag::new("E_UNPROVED_INDEX", *sp, "indexed access without proof", "a sanctioned proof item (none exists yet)", nm, "declare an or_else fallback; no proof item exists yet"));
         }
     }
 

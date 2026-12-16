@@ -2,7 +2,7 @@
 layout: default
 title: QnLang — Rung-0 Candidate Specification (High-Level Authoring Language)
 description: QnLang v0.1 Rung-0 — CAE-AST semantic model, operator hygiene, formal EBNF, six-domain type system, zero-concession compiler, and R11' lowering overview
-version: 0.1.0-draft.36
+version: 0.1.0-draft.37
 updated: 2026-12-16
 author: Christophe Duy Quang Nguyen
 license: Scaling Source License (SSL) 1.0
@@ -70,7 +70,7 @@ terms_used:
 | Field | Specification |
 |---|---|
 | **Document Title** | QnLang — Rung-0 Candidate Specification (High-Level Authoring Language) |
-| **Version** | 0.1.0-draft.36 |
+| **Version** | 0.1.0-draft.37 |
 | **Last Updated** | 2026-12-16 |
 | **Author** | Christophe Duy Quang Nguyen |
 | **License** | [Scaling Source License (SSL 1.0)](https://github.com/cdqn5249/cdqn/blob/main/LICENSE.md) |
@@ -370,6 +370,8 @@ No production introduces an implicit value, a pointer, a floating literal, an un
 
 **Revision record (v0.1.0-draft.36, Axiom 13 — AST-accurate Gate-4 `promote` witness; `T233`).** This additive record preserves every prior record verbatim except the Gate-4 trigger wording and the §6.2 residual paragraph it explicitly owns. Gate 4's raw-text `source.contains("PROMOTE")` witness is replaced by the parsed `promote` contract item (new `contract_item` alternative in §4; counted from `f.contracts` exactly as Gate 3 counts `nonzero`): a root/sqrt call without the item rejects `E_UNPROMOTED_ROOT`, and a textual `PROMOTE` in a string literal or comment authorizes nothing. This discharges the Q6a prerequisite recorded at draft.35; root lowering remains absent. No other gate, charge, seed, or pin changes.
 
+**Revision record (v0.1.0-draft.37, Axiom 13 — Gate-5 dead `proof` exemption removal; `T234`).** This additive record preserves every prior record verbatim except the Gate-5 trigger wording and the §6.2 residual paragraph it explicitly owns. The G5 substring exemption (any contract string containing `proof`) is removed from `gates.rs`: no `proof` contract item exists in the parser's closed set, so the exemption could fire only incidentally (e.g. `Qs(proof, x)`). Container indices now reject `E_UNPROVED_INDEX` unconditionally, fail-closed, until a sanctioned AST proof item is designed; diagnostic expected/remedy text updated accordingly. This discharges the Q6b prerequisite recorded at draft.35/draft.36. No other gate, grammar, charge, seed, or pin changes.
+
 ---
 
 ## 5. Type System, Built-in Signatures & Six Orthogonal Domains
@@ -465,7 +467,7 @@ All built-ins used by §4 or §6 have exactly one declared signature:
 | 2 | `E_BOUND_OVERFLOW` | A value or anchor exceeds its declared `qtype` bound; for `Q(arr_get)`/`Q(arr_set)`, also a statically known negative index, static `idx >= N`, or a `Q(arr_set)` value exceeding `elem_bnd`. |
 | 3 | `E_POSSIBLE_DIV_ZERO` | A quotient is admitted without a nonzero proof. |
 | 4 | `E_UNPROMOTED_ROOT` | A negative even root reaches an exit without a `promote` contract item. |
-| 5 | `E_UNPROVED_INDEX` / `E_UNHANDLED_MISS` | An indexed/loaded access lacks a proof or an `or_else` branch, except `Q(arr_get)`/`Q(arr_set)` dynamic indices, which are not rewritten to `Q(load)` miss routing; `Q(arr_get)` adds no `or_else`. For `Q(arr_get)`/`Q(arr_set)`, Gate 5 rejects a statically known negative index or static `idx >= N`, and Gate 5 rejects static `Q(arr_set)` `idx > len` when `len` is known; admitted dynamic out-of-bounds access has QnIR `EXPRESSION_TOO_COMPLEX`. `Q(load)` retains its required `or_else`. |
+| 5 | `E_UNPROVED_INDEX` / `E_UNHANDLED_MISS` | An indexed/loaded access lacks an `or_else` branch (container indices have no sanctioned proof mechanism), except `Q(arr_get)`/`Q(arr_set)` dynamic indices, which are not rewritten to `Q(load)` miss routing; `Q(arr_get)` adds no `or_else`. For `Q(arr_get)`/`Q(arr_set)`, Gate 5 rejects a statically known negative index or static `idx >= N`, and Gate 5 rejects static `Q(arr_set)` `idx > len` when `len` is known; admitted dynamic out-of-bounds access has QnIR `EXPRESSION_TOO_COMPLEX`. `Q(load)` retains its required `or_else`. |
 | 6 | `E_UNBOUNDED_CONTROL` | A loop or fold lacks `trip(K)` / `cap(N)`. |
 | 7 | `E_UNCONSERVED_REMAINDER` / `E_UNALIGNED_ZOOM` | Zoom drops or misaligns a remainder. |
 | 8 | `E_MODAL_OR_DOMAIN_LEAK` | A value crosses a declared domain or modal view. |
@@ -496,7 +498,7 @@ Plus the standing invariant `E_NAMESPACE_COLLISION`: SSA names are never rebound
 
 **Gate-4 `PROMOTE` witness residual (v0.1.0-draft.35; `T209`/`T232`; closed at draft.36/`T233`).** Gate 4's authorization witness was the raw-text test `source.contains("PROMOTE")` in `gates.rs` (G4), under which the token `PROMOTE` inside a string literal or comment satisfied the gate exactly as a deliberate promotion marker would (the false-positive class closed for Gates 8/11/13 at draft.27). **Closed at draft.36 (`T233`):** the witness is now the parsed `promote` contract item counted from contract items, exactly as Gate 3 counts `nonzero`; a textual `PROMOTE` authorizes nothing. Root lowering remains absent, so the AST witness presently guards a path with no admission riding on it; any future root-lowering work inherits the counted-item witness, never the textual one.
 
-**Gate-5 `proof` exemption residual (v0.1.0-draft.35; `T209`/`T232`).** Gate 5's exemption tests whether any declared contract string contains the substring `proof` (`gates.rs` G5). The parser's closed contract-item set (`parse_contract_item`: `Qs`, `Qphy`, `Qbio`, `Qchem`, `Qlog`, `budget`, `leash`, `metabolic_cap`, `may_emit`, `nonzero`) contains no `proof` item, so the exemption is dead by design — satisfiable only incidentally, e.g. by naming a `Qs(proof, ...)` identifier, and never through a designed proof-carrying contract (the Gate-3 `nonzero(...)` item is distinct and does not contain the substring). Ordinary indexed access without `or_else` therefore rejects `E_UNPROVED_INDEX` fail-closed. **Prerequisite:** any future proof-carrying index admission MUST replace the substring test with an AST proof witness first; until then the exemption is inert documentation of intent, not an admission path.
+**Gate-5 `proof` exemption residual (v0.1.0-draft.35; `T209`/`T232`).** Gate 5's exemption tests whether any declared contract string contains the substring `proof` (`gates.rs` G5). The parser's closed contract-item set (`parse_contract_item`: `Qs`, `Qphy`, `Qbio`, `Qchem`, `Qlog`, `budget`, `leash`, `metabolic_cap`, `may_emit`, `nonzero`) contains no `proof` item, so the exemption is dead by design — satisfiable only incidentally, e.g. by naming a `Qs(proof, ...)` identifier, and never through a designed proof-carrying contract (the Gate-3 `nonzero(...)` item is distinct and does not contain the substring). Ordinary indexed access without `or_else` therefore rejects `E_UNPROVED_INDEX` fail-closed. **Prerequisite:** any future proof-carrying index admission MUST replace the substring test with an AST proof witness first; until then the exemption is inert documentation of intent, not an admission path. **Closed at draft.37 (`T234`):** the substring test is removed from `gates.rs` G5; container indices reject `E_UNPROVED_INDEX` unconditionally (fail-closed), and any future proof item must be AST-counted like `nonzero`/`promote` before it can exempt.
 
 ### 6.3 Dual-channel diagnostics
 
