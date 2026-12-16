@@ -442,6 +442,13 @@ fn dynemit_mul34_byte_exact() {
 }
 
 #[test]
+#[ignore = "T241/T242/T243: dynemit seed op-select has no SUB (tag 6) arm for any operand values (sub94 + sub00 scope probes); un-ignore when the seed select is regenerated with tag 6"]
+fn dynemit_sub00_byte_exact() {
+    // Scope probe: zero operands. lhs word = add00 lhs 3145728 + 512 (tag 6 vs 5).
+    run_case("sub00", &[3146240, 3145848], "Q(0)-Q(0)", 412, 52, 44, 6, 0);
+}
+
+#[test]
 #[ignore = "T242: e2e SUB probe — pipeline parser op-lane encoding for '-' plus dynemit tag-6 select both missing (see t241/t242 receipts); un-ignore when both seeds are regenerated"]
 fn dynemit_pipeline_e2e_sub94_byte_exact() {
     run_case_e2e("e2esub", "9-4->x;;;;", "Q(9)-Q(4)", 428, 54, 60000, 44, 6, 5);
