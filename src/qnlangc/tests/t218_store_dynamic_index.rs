@@ -8,15 +8,15 @@
 //! 2..3, and the interleaved second array all rejected or
 //! overwrote slot 0.
 
+use std::process::Command;
 use qnlangc::{gates, lower, parser};
 use std::fs;
 use std::path::PathBuf;
-use std::process::Command;
 
-const ROOT: &str = env!("CARGO_MANIFEST_DIR");
-fn repo(rel: &str) -> PathBuf {
-    PathBuf::from(ROOT).join("../..").join(rel)
-}
+mod common;
+#[allow(unused_imports)]
+use common::*;
+
 const D_GROUND: &str = "Q(dcc) d;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\nQ(type) T : u64;\nQ(anchor) z : Q(0) : T;\nQ(metric) m : eta(1,1,1);\n";
 const LOOP_GROUND: &str = "Q(dcc) dcc_loop_1;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\nQ(type) T : u64;\nQ(anchor) z : Q(0) : T;\nQ(metric) m : eta(1,1,1);\n";
 const ARR4: &str = "Q(array)<u64, cap(4)>";
@@ -27,18 +27,6 @@ fn qnir_cmd() -> PathBuf {
         return rel;
     }
     repo("src/qnir/target/debug/qnir.exe")
-}
-fn python_cmd() -> Option<Command> {
-    for exe in ["python", "python3"] {
-        let mut c = Command::new(exe);
-        c.arg("--version");
-        if c.output().map(|o| o.status.success()).unwrap_or(false) {
-            let mut c = Command::new(exe);
-            c.arg(repo("src/qnir-py/qnir_ref.py"));
-            return Some(c);
-        }
-    }
-    None
 }
 fn key_lines(out: &str) -> Vec<String> {
     out.lines()
@@ -110,7 +98,7 @@ fn exec_scalar_target(src: &str, target: &str, label: &str) -> i128 {
     let rust = String::from_utf8_lossy(&o.stdout).to_string();
     assert!(rust.contains("outcome: SUCCESS"), "rust {label}:\n{rust}");
     assert_eq!(r.b_hat, Some(parse_bhat(&rust)), "lower b_hat != qnir B_hat ({label})");
-    if let Some(mut cmd) = python_cmd() {
+    if let Some(mut cmd) = python_ref() {
         let po = cmd
             .arg("--eval-cbor")
             .arg(&cbor)

@@ -7,15 +7,15 @@
 //! (Rust `qnir.exe` and `qnir_ref.py`), asserting exact scalars, `B_hat`
 //! parity, and key-line parity.
 
+use std::process::Command;
 use qnlangc::{gates, lower, modules, parser};
 use std::path::PathBuf;
-use std::process::Command;
 
-const ROOT: &str = env!("CARGO_MANIFEST_DIR");
+mod common;
+#[allow(unused_imports)]
+use common::*;
 
-fn repo(rel: &str) -> PathBuf {
-    PathBuf::from(ROOT).join("../..").join(rel)
-}
+
 
 fn ground(dcc: &str) -> String {
     format!(
@@ -32,18 +32,6 @@ fn qnir_cmd() -> PathBuf {
     repo("src/qnir/target/debug/qnir.exe")
 }
 
-fn python_cmd() -> Option<Command> {
-    for exe in ["python", "python3"] {
-        let mut c = Command::new(exe);
-        c.arg("--version");
-        if c.output().map(|o| o.status.success()).unwrap_or(false) {
-            let mut c = Command::new(exe);
-            c.arg(repo("src/qnir-py/qnir_ref.py"));
-            return Some(c);
-        }
-    }
-    None
-}
 
 fn key_lines(out: &str) -> Vec<String> {
     out.lines()
@@ -119,7 +107,7 @@ fn exec_scalar(src: &str, target: &str, label: &str) -> i128 {
     let rust = String::from_utf8_lossy(&o.stdout).to_string();
     assert!(rust.contains("outcome: SUCCESS"), "rust {label} {target}:\n{rust}");
     assert_eq!(r.b_hat, Some(parse_bhat(&rust)), "lower b_hat != qnir B_hat ({label} {target})");
-    if let Some(mut cmd) = python_cmd() {
+    if let Some(mut cmd) = python_ref() {
         let po = cmd
             .arg("--eval-cbor")
             .arg(&cbor)

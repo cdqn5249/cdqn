@@ -1,11 +1,15 @@
 //! T57: Stage-1 pure `lexer.qnl` library, scalar classification, and the
 //! complete array lexer driver with Rust==Python `--eval-cbor` parity.
 
+const ROOT: &str = env!("CARGO_MANIFEST_DIR");
+use std::process::Command;
 use qnlangc::{gates, lower, modules};
 use std::path::PathBuf;
-use std::process::Command;
 
-const ROOT: &str = env!("CARGO_MANIFEST_DIR");
+mod common;
+#[allow(unused_imports)]
+use common::*;
+
 
 fn stage1(name: &str) -> PathBuf {
     PathBuf::from(ROOT).join("../qnlangc-stage1").join(name)
@@ -15,17 +19,7 @@ fn sha256_file(path: &PathBuf) -> String {
     qnlangc::sha256::hex(&qnlangc::sha256::sha256(&std::fs::read(path).unwrap()))
 }
 
-fn qnir_cmd() -> PathBuf {
-    let rel = repo_path("src/qnir/target/release/qnir.exe");
-    if rel.exists() { return rel; }
-    let dbg = repo_path("src/qnir/target/debug/qnir.exe");
-    if dbg.exists() { return dbg; }
-    repo_path("src/qnir/target/release/qnir")
-}
 
-fn repo_path(rel: &str) -> PathBuf {
-    PathBuf::from(ROOT).join("../..").join(rel)
-}
 
 fn temp_dir(tag: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!(
@@ -37,16 +31,6 @@ fn temp_dir(tag: &str) -> PathBuf {
     d
 }
 
-fn python_cmd() -> Option<Command> {
-    for exe in ["python", "python3"] {
-        let mut c = Command::new(exe);
-        c.arg("--version");
-        if c.output().map(|o| o.status.success()).unwrap_or(false) {
-            return Some(Command::new(exe));
-        }
-    }
-    None
-}
 
 fn key_lines(out: &str) -> Vec<String> {
     out.lines()

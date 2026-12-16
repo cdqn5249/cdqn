@@ -6,32 +6,21 @@
 //! Executable `may_emit` cases assert SUCCESS with the T branch of a
 //! `Q(2:if)` taken, lower `B_hat` == QnIR `B_hat`, and Rust/Python parity.
 
+use std::process::Command;
 use qnlangc::{gates, lower, parser};
 use std::fs;
 use std::path::PathBuf;
-use std::process::Command;
 
-const ROOT: &str = env!("CARGO_MANIFEST_DIR");
-fn repo(rel: &str) -> PathBuf {
-    PathBuf::from(ROOT).join("../..").join(rel)
-}
+mod common;
+#[allow(unused_imports)]
+use common::*;
+
 fn qnir_cmd() -> PathBuf {
     let rel = repo("src/qnir/target/release/qnir.exe");
     if rel.exists() {
         return rel;
     }
     repo("src/qnir/target/debug/qnir.exe")
-}
-fn python_cmd() -> Option<Command> {
-    for exe in ["python", "python3"] {
-        let mut c = Command::new(exe);
-        if c.arg("--version").output().map(|o| o.status.success()).unwrap_or(false) {
-            let mut c = Command::new(exe);
-            c.arg(repo("src/qnir-py/qnir_ref.py"));
-            return Some(c);
-        }
-    }
-    None
 }
 fn key_lines(out: &str) -> Vec<String> {
     out.lines()
@@ -70,7 +59,7 @@ fn run_qnir(cbor: &PathBuf) -> String {
     s
 }
 fn run_py(cbor: &PathBuf) -> Option<String> {
-    let mut cmd = python_cmd()?;
+    let mut cmd = python_ref()?;
     let o = cmd
         .arg("--eval-cbor")
         .arg(cbor)

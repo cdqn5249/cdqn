@@ -9,12 +9,15 @@
 //! emitted words are byte-for-byte equal to the `qnlangc` reference
 //! envelopes, in both QnIR artifacts.
 
+const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 use qnlangc::{gates, lower, modules, parser};
 use std::path::PathBuf;
-use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-const ROOT: &str = env!("CARGO_MANIFEST_DIR");
+mod common;
+#[allow(unused_imports)]
+use common::*;
+
 const PIN_TYPES_CRLF: &str = "be1e5d8919845ffdd5d3ab80576edb6a33df05855a1b8c5218ec7c6253865b0e";
 const PIN_LEXER_LF: &str = "b768079d5be004d8f77269d37b5d51eeee76b43597b037c3fd2ff3a454fe9cc3";
 const PIN_PARSER_LF: &str = "4fc0fcc616885d29f4f39dc6165caac75151c46c1e532e5b4be85faedc3fa990";
@@ -27,30 +30,9 @@ fn stage1(name: &str) -> PathBuf {
     PathBuf::from(ROOT).join("../qnlangc-stage1").join(name)
 }
 
-fn repo_path(rel: &str) -> PathBuf {
-    PathBuf::from(ROOT).join("../..").join(rel)
-}
 
-fn lf_hex(bytes: &[u8]) -> String {
-    qnlangc::sha256::hex(&qnlangc::sha256::sha256(&normalized(bytes)))
-}
 
-fn raw_hex(bytes: &[u8]) -> String {
-    qnlangc::sha256::hex(&qnlangc::sha256::sha256(bytes))
-}
 
-fn normalized(bytes: &[u8]) -> Vec<u8> {
-    let mut buf = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'\r' && i + 1 < bytes.len() && bytes[i + 1] == b'\n' {
-            i += 1;
-        }
-        buf.push(bytes[i]);
-        i += 1;
-    }
-    buf
-}
 
 fn key_lines(out: &str) -> Vec<String> {
     out.lines()
@@ -65,66 +47,10 @@ fn key_lines(out: &str) -> Vec<String> {
         .collect()
 }
 
-fn trace_lines(out: &str) -> Vec<String> {
-    out.lines()
-        .filter(|l| l.starts_with("trace["))
-        // T203: exact parity, no normalization — T197/T199 made Rust
-        // and Python trace rendering identical (tuple/zoom results
-        // render `none` in both; sid-0 defining insns render their
-        // integer in both), so the T193 out=X rewrite is gone.
-        .map(|l| l.trim().to_string())
-        .collect()
-}
 
-fn python_cmd() -> Option<Command> {
-    for exe in ["python", "python3"] {
-        let mut c = Command::new(exe);
-        c.arg("--version");
-        if c.output().map(|o| o.status.success()).unwrap_or(false) {
-            return Some(Command::new(exe));
-        }
-    }
-    None
-}
 
-fn qnir_cmd() -> PathBuf {
-    let rel = repo_path("src/qnir/target/release/qnir.exe");
-    if rel.exists() {
-        return rel;
-    }
-    let dbg = repo_path("src/qnir/target/debug/qnir.exe");
-    if dbg.exists() {
-        return dbg;
-    }
-    repo_path("src/qnir/target/release/qnir")
-}
 
-fn qnir_out(cbor: &PathBuf, budget: u32) -> String {
-    let o = Command::new(qnir_cmd())
-        .arg("--eval-cbor")
-        .arg(cbor)
-        .arg("--budget")
-        .arg(budget.to_string())
-        .output()
-        .expect("run qnir");
-    String::from_utf8_lossy(&o.stdout).to_string()
-}
 
-fn python_out(cbor: &PathBuf, budget: u32) -> Option<String> {
-    let script = repo_path("src/qnir-py/qnir_ref.py");
-    let (Some(mut cmd), true) = (python_cmd(), script.exists()) else {
-        return None;
-    };
-    let o = cmd
-        .arg(&script)
-        .arg("--eval-cbor")
-        .arg(cbor)
-        .arg("--budget")
-        .arg(budget.to_string())
-        .output()
-        .expect("run qnir_ref.py");
-    Some(String::from_utf8_lossy(&o.stdout).to_string())
-}
 
 /// Extract the 54 big-endian u64 chunks stored by `emit_program`'s sequential
 /// cap(56) `ARR_SET` chain. Mirrors the `stage1_emit` sets56 heuristic: the
@@ -185,21 +111,6 @@ fn parse_bhat(out: &str) -> u64 {
     panic!("no B_hat in {out}");
 }
 
-fn last_scalar_i128(out: &str) -> Option<i128> {
-    let mut last = None;
-    for line in out.lines() {
-        if !line.starts_with("trace[") {
-            continue;
-        }
-        if let Some(pos) = line.find(" out=") {
-            let val = line[pos + 5..].split_whitespace().next().unwrap_or("");
-            if let Ok(n) = val.parse::<i128>() {
-                last = Some(n);
-            }
-        }
-    }
-    last
-}
 
 fn reference_cbor(expr: &str, expected_len: usize) -> Vec<u8> {
     let src = format!(

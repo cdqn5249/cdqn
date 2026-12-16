@@ -1,11 +1,14 @@
 //! T55: `Q(fold)` body `Bind` lowering, array-typed pattern parameters, and
 //! Tier-1 `I_Sec` relative import paths.
 
+use std::process::Command;
 use qnlangc::{gates, lower, modules, parser, sha256};
 use std::path::PathBuf;
-use std::process::Command;
 
-const ROOT: &str = env!("CARGO_MANIFEST_DIR");
+mod common;
+#[allow(unused_imports)]
+use common::*;
+
 const HEAD: &str = "Q(dcc) d;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\nQ(type) TT : u64;\nQ(anchor) zz : Q(0) : TT;\n";
 
 const ARRAY: &str = "Q(arr_new)<u8, cap(4)> -> a : Q(array)<u8, cap(4)>;\nQ(store)(a, Q(65)) -> a0 : Q(array)<u8, cap(4)>;\nQ(store)(a0, Q(66)) -> a1 : Q(array)<u8, cap(4)>;\nQ(store)(a1, Q(67)) -> a2 : Q(array)<u8, cap(4)>;\n";
@@ -18,17 +21,7 @@ const PARAM_FOLD: &str = "Q(pattern) sum3(arr : Q(array)<u8, cap(4)>) -> u64 ![m
 
 const PURE_LIB: &str = "Q(dcc) d;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\nQ(pattern) one() -> u64 ![may_emit(receipt)] {\n  Q(1) -> v : u64;\n  -> v\n}\n";
 
-fn qnir_cmd() -> PathBuf {
-    let rel = repo_path("src/qnir/target/release/qnir.exe");
-    if rel.exists() { return rel; }
-    let dbg = repo_path("src/qnir/target/debug/qnir.exe");
-    if dbg.exists() { return dbg; }
-    repo_path("src/qnir/target/release/qnir")
-}
 
-fn repo_path(rel: &str) -> PathBuf {
-    PathBuf::from(ROOT).join("../..").join(rel)
-}
 
 fn key_lines(out: &str) -> Vec<String> {
     out.lines()
@@ -43,16 +36,6 @@ fn key_lines(out: &str) -> Vec<String> {
         .collect()
 }
 
-fn python_cmd() -> Option<Command> {
-    for exe in ["python", "python3"] {
-        let mut c = Command::new(exe);
-        c.arg("--version");
-        if c.output().map(|o| o.status.success()).unwrap_or(false) {
-            return Some(Command::new(exe));
-        }
-    }
-    None
-}
 
 fn temp_dir(tag: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("qnlangc-t55-{}-{tag}", std::process::id()));

@@ -2,12 +2,15 @@
 //! T78: Rust==Python execution parity closure for Q(2:split) T/F, .0/.1, and
 //! chained .0.1/.1.0 projections under qir-enc-4 and qir-enc-5.
 
+use std::process::Command;
 use qnlangc::{gates, lower, parser};
 use std::fs;
 use std::path::PathBuf;
-use std::process::Command;
 
-const ROOT: &str = env!("CARGO_MANIFEST_DIR");
+mod common;
+#[allow(unused_imports)]
+use common::*;
+
 
 fn prog(body: &str) -> qnlangc::ast::Program {
     qnlangc::parser::parse_source(&format!(
@@ -18,32 +21,8 @@ fn prog(body: &str) -> qnlangc::ast::Program {
 
 const GROUND: &str = "Q(dcc) d;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\nQ(type) T : u64;\nQ(anchor) z : Q(0) : T;\nQ(metric) m : eta(1,1,1);\n";
 
-fn repo(rel: &str) -> PathBuf {
-    PathBuf::from(ROOT).join("../..").join(rel)
-}
 
-fn qnir_cmd() -> PathBuf {
-    let rel = repo("src/qnir/target/release/qnir.exe");
-    if rel.exists() {
-        return rel;
-    }
-    let dbg = repo("src/qnir/target/debug/qnir.exe");
-    if dbg.exists() {
-        return dbg;
-    }
-    repo("src/qnir/target/release/qnir")
-}
 
-fn python_cmd() -> Option<Command> {
-    for exe in ["python", "python3"] {
-        let mut c = Command::new(exe);
-        c.arg("--version");
-        if c.output().map(|o| o.status.success()).unwrap_or(false) {
-            return Some(Command::new(exe));
-        }
-    }
-    None
-}
 
 fn key_lines(out: &str) -> Vec<String> {
     out.lines()

@@ -1,11 +1,14 @@
 //! T71: Stage-1 `emit.qnl` envelope bytes, end-to-end lexer/parser/emit
 //! parity, and executable CBOR round-trip in Rust and Python.
 
+const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 use qnlangc::{ast::Program, gates, lower, modules, parser};
 use std::path::PathBuf;
-use std::process::Command;
 
-const ROOT: &str = env!("CARGO_MANIFEST_DIR");
+mod common;
+#[allow(unused_imports)]
+use common::*;
+
 const PIN_TYPES: &str = "be1e5d8919845ffdd5d3ab80576edb6a33df05855a1b8c5218ec7c6253865b0e";
 const PIN_LEXER: &str = "b768079d5be004d8f77269d37b5d51eeee76b43597b037c3fd2ff3a454fe9cc3";
 const PIN_PARSER: &str = "4fc0fcc616885d29f4f39dc6165caac75151c46c1e532e5b4be85faedc3fa990";
@@ -20,9 +23,6 @@ fn sha256_file(path: &PathBuf) -> String {
     qnlangc::sha256::hex(&qnlangc::sha256::sha256(&std::fs::read(path).unwrap()))
 }
 
-fn repo_path(rel: &str) -> PathBuf {
-    PathBuf::from(ROOT).join("../..").join(rel)
-}
 
 fn fixture(name: &str) -> PathBuf {
     PathBuf::from(ROOT).join("tests/fixtures").join(name)
@@ -41,58 +41,10 @@ fn key_lines(out: &str) -> Vec<String> {
         .collect()
 }
 
-fn trace_lines(out: &str) -> Vec<String> {
-    out.lines()
-        .filter(|l| l.starts_with("trace["))
-        .map(|l| l.trim().to_string())
-        .collect()
-}
 
-fn python_cmd() -> Option<Command> {
-    for exe in ["python", "python3"] {
-        let mut c = Command::new(exe);
-        c.arg("--version");
-        if c.output().map(|o| o.status.success()).unwrap_or(false) {
-            return Some(Command::new(exe));
-        }
-    }
-    None
-}
 
-fn qnir_cmd() -> PathBuf {
-    let rel = repo_path("src/qnir/target/release/qnir.exe");
-    if rel.exists() { return rel; }
-    let dbg = repo_path("src/qnir/target/debug/qnir.exe");
-    if dbg.exists() { return dbg; }
-    repo_path("src/qnir/target/release/qnir")
-}
 
-fn qnir_out(cbor: &PathBuf, budget: u32) -> String {
-    let o = Command::new(qnir_cmd())
-        .arg("--eval-cbor")
-        .arg(cbor)
-        .arg("--budget")
-        .arg(budget.to_string())
-        .output()
-        .expect("run qnir");
-    String::from_utf8_lossy(&o.stdout).to_string()
-}
 
-fn python_out(cbor: &PathBuf, budget: u32) -> Option<String> {
-    let script = repo_path("src/qnir-py/qnir_ref.py");
-    let (Some(mut cmd), true) = (python_cmd(), script.exists()) else {
-        return None;
-    };
-    let o = cmd
-        .arg(&script)
-        .arg("--eval-cbor")
-        .arg(cbor)
-        .arg("--budget")
-        .arg(budget.to_string())
-        .output()
-        .expect("run qnir_ref.py");
-    Some(String::from_utf8_lossy(&o.stdout).to_string())
-}
 
 /// Extract the big-endian u64 CBOR chunks stored by the driver's final
 /// 37-slot cap(40) array. The driver writes 37 init slots then overwrites

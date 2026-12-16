@@ -2,9 +2,13 @@
 //! ceiling, so a fold over byte values larger than the range index bound
 //! succeeds. §6.4's tuple-element `Pair` fold retains the fallback.
 
+use std::process::Command;
 use qnlangc::{gates, lower, parser, sha256};
 use std::path::PathBuf;
-use std::process::Command;
+
+mod common;
+#[allow(unused_imports)]
+use common::*;
 
 const GROUND: &str = "Q(dcc) d;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\nQ(type) T : u64;\nQ(anchor) z : Q(0) : T;\nQ(metric) m : eta(1,1,1);\n";
 
@@ -17,17 +21,7 @@ fn src(body: &str) -> String {
     format!("{}{}", GROUND, body)
 }
 
-fn qnir_cmd() -> PathBuf {
-    let rel = repo_path("src/qnir/target/release/qnir.exe");
-    if rel.exists() { return rel; }
-    let dbg = repo_path("src/qnir/target/debug/qnir.exe");
-    if dbg.exists() { return dbg; }
-    repo_path("src/qnir/target/release/qnir")
-}
 
-fn repo_path(rel: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..").join(rel)
-}
 
 fn tmp_file(tag: &str) -> PathBuf {
     std::env::temp_dir().join(format!("qnlangc-fold-{}-{}.cbor", std::process::id(), tag))
@@ -46,16 +40,6 @@ fn key_lines(out: &str) -> Vec<String> {
         .collect()
 }
 
-fn python_cmd() -> Option<Command> {
-    for exe in ["python", "python3"] {
-        let mut c = Command::new(exe);
-        c.arg("--version");
-        if c.output().map(|o| o.status.success()).unwrap_or(false) {
-            return Some(Command::new(exe));
-        }
-    }
-    None
-}
 
 /// The last integer scalar rendered as `out=` in the trace lines.
 fn last_scalar(out: &str) -> Option<i128> {

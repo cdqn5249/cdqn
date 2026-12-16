@@ -3,38 +3,21 @@
 //! in `qnlangc`: gates model moves, lowering emits container signatures,
 //! execution is Rust==Python parity under both targets.
 
+use std::process::Command;
 use qnlangc::{gates, lower, parser};
 use std::path::PathBuf;
-use std::process::Command;
 
-const ROOT: &str = env!("CARGO_MANIFEST_DIR");
+mod common;
+#[allow(unused_imports)]
+use common::*;
 
-fn repo(rel: &str) -> PathBuf {
-    PathBuf::from(ROOT).join("../..").join(rel)
-}
+
 
 fn ground() -> String {
     "Q(dcc) d;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\nQ(type) T : u64;\nQ(anchor) z : Q(0) : T;\nQ(metric) m : eta(1,1,1);\n".to_string()
 }
 
-fn qnir_cmd() -> PathBuf {
-    let rel = repo("src/qnir/target/release/qnir.exe");
-    if rel.exists() { return rel; }
-    let dbg = repo("src/qnir/target/debug/qnir.exe");
-    if dbg.exists() { return dbg; }
-    repo("src/qnir/target/release/qnir")
-}
 
-fn python_cmd() -> Option<Command> {
-    for exe in ["python", "python3"] {
-        let mut c = Command::new(exe);
-        c.arg("--version");
-        if c.output().map(|o| o.status.success()).unwrap_or(false) {
-            return Some(Command::new(exe));
-        }
-    }
-    None
-}
 
 fn key_lines(out: &str) -> Vec<String> {
     out.lines()

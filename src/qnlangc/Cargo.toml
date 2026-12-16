@@ -5,3 +5,10 @@ edition = "2021"
 description = "Stage 0 QnLang Rung-0 parser, CAE-AST builder and 14-gate checker (stdlib only)"
 
 [dependencies]
+
+# T247 (runbook §6.3): optimize this package's test-profile units. Cargo has
+# no per-target opt-level, so the integration test binaries inherit this too;
+# it is the finest granularity the tool offers. No `package.*` row is needed:
+# the crate has zero dependencies.
+[profile.test.package.qnlangc]
+opt-level = 2

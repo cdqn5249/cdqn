@@ -1,43 +1,22 @@
 //! Stage 0 / bootstrap-profile (qir-enc-5) tests: bitwise, governed hash,
 //! bounded loops, variant/match dispatch, and explicit target separation.
 
+use std::process::Command;
 use qnlangc::{gates, lower, parser};
 use std::fs;
 use std::path::PathBuf;
-use std::process::Command;
 
-const ROOT: &str = env!("CARGO_MANIFEST_DIR");
+mod common;
+#[allow(unused_imports)]
+use common::*;
+
 
 fn fx(name: &str) -> String {
     std::fs::read_to_string(format!("{}/tests/fixtures/{}.qnl", env!("CARGO_MANIFEST_DIR"), name)).unwrap()
 }
 
-fn repo(rel: &str) -> PathBuf {
-    PathBuf::from(ROOT).join("../..").join(rel)
-}
 
-fn qnir_cmd() -> PathBuf {
-    let rel = repo("src/qnir/target/release/qnir.exe");
-    if rel.exists() {
-        return rel;
-    }
-    let dbg = repo("src/qnir/target/debug/qnir.exe");
-    if dbg.exists() {
-        return dbg;
-    }
-    repo("src/qnir/target/release/qnir")
-}
 
-fn python_cmd() -> Option<Command> {
-    for exe in ["python", "python3"] {
-        let mut c = Command::new(exe);
-        c.arg("--version");
-        if c.output().map(|o| o.status.success()).unwrap_or(false) {
-            return Some(Command::new(exe));
-        }
-    }
-    None
-}
 
 fn key_lines(out: &str) -> Vec<String> {
     out.lines()

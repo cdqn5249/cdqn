@@ -2,11 +2,14 @@
 //! separation. All three cases must execute to SUCCESS with Rust==Python
 //! `--eval-cbor` parity.
 
+use std::process::Command;
 use qnlangc::{gates, lower, parser};
 use std::path::PathBuf;
-use std::process::Command;
 
-const ROOT: &str = env!("CARGO_MANIFEST_DIR");
+mod common;
+#[allow(unused_imports)]
+use common::*;
+
 
 const HEAD: &str = "Q(dcc) d;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\nQ(type) TT : u64;\nQ(anchor) zz : Q(0) : TT;\n";
 
@@ -18,17 +21,7 @@ const CALLEE_FOLD: &str = "Q(pattern) fold1(b0 : u64) -> u64 ![may_emit(receipt)
 
 const NESTED: &str = "Q(pattern) inner(x : u64) -> u64 ![may_emit(receipt)] {\n  x + Q(1) -> rr : u64;\n  -> rr\n}\nQ(pattern) outer(p : u64) -> u64 ![may_emit(receipt)] {\n  p + Q(1) -> qq : u64;\n  inner(qq) -> bb : u64;\n  p + bb -> ss : u64;\n  -> ss\n}\nQ(arr_new)<u64, cap(1)> -> aa : Q(array)<u64, cap(1)>;\nQ(store)(aa, Q(7)) -> aa1 : Q(array)<u64, cap(1)>;\nouter(Q(5)) -> out : u64;\nQ(12) -> want : u64;\n(out != want) -> diff : u64;\nQ(arr_get)(aa1, diff) -> rv : u64;\nQ(drop)(aa1);\nemit receipt;\n";
 
-fn qnir_cmd() -> PathBuf {
-    let rel = repo_path("src/qnir/target/release/qnir.exe");
-    if rel.exists() { return rel; }
-    let dbg = repo_path("src/qnir/target/debug/qnir.exe");
-    if dbg.exists() { return dbg; }
-    repo_path("src/qnir/target/release/qnir")
-}
 
-fn repo_path(rel: &str) -> PathBuf {
-    PathBuf::from(ROOT).join("../..").join(rel)
-}
 
 fn key_lines(out: &str) -> Vec<String> {
     out.lines()
@@ -43,16 +36,6 @@ fn key_lines(out: &str) -> Vec<String> {
         .collect()
 }
 
-fn python_cmd() -> Option<Command> {
-    for exe in ["python", "python3"] {
-        let mut c = Command::new(exe);
-        c.arg("--version");
-        if c.output().map(|o| o.status.success()).unwrap_or(false) {
-            return Some(Command::new(exe));
-        }
-    }
-    None
-}
 
 /// Lower under an explicit target, write the CBOR, assert SUCCESS in both
 /// artifacts, and compare the deterministic execution lines.

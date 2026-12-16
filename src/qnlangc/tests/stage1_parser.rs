@@ -1,11 +1,15 @@
 //! T58: Stage-1 `parser.qnl` pure library and end-to-end lexer→parser
 //! array-driver parity (Rust == Python).
 
+const ROOT: &str = env!("CARGO_MANIFEST_DIR");
+use std::process::Command;
 use qnlangc::{gates, lower, modules};
 use std::path::PathBuf;
-use std::process::Command;
 
-const ROOT: &str = env!("CARGO_MANIFEST_DIR");
+mod common;
+#[allow(unused_imports)]
+use common::*;
+
 const PIN_TYPES: &str = "be1e5d8919845ffdd5d3ab80576edb6a33df05855a1b8c5218ec7c6253865b0e";
 const PIN_LEXER: &str = "b768079d5be004d8f77269d37b5d51eeee76b43597b037c3fd2ff3a454fe9cc3";
 const PIN_PARSER: &str = "4fc0fcc616885d29f4f39dc6165caac75151c46c1e532e5b4be85faedc3fa990";
@@ -18,17 +22,7 @@ fn sha256_file(path: &PathBuf) -> String {
     qnlangc::sha256::hex(&qnlangc::sha256::sha256(&std::fs::read(path).unwrap()))
 }
 
-fn qnir_cmd() -> PathBuf {
-    let rel = repo_path("src/qnir/target/release/qnir.exe");
-    if rel.exists() { return rel; }
-    let dbg = repo_path("src/qnir/target/debug/qnir.exe");
-    if dbg.exists() { return dbg; }
-    repo_path("src/qnir/target/release/qnir")
-}
 
-fn repo_path(rel: &str) -> PathBuf {
-    PathBuf::from(ROOT).join("../..").join(rel)
-}
 
 fn key_lines(out: &str) -> Vec<String> {
     out.lines()
@@ -43,16 +37,6 @@ fn key_lines(out: &str) -> Vec<String> {
         .collect()
 }
 
-fn python_cmd() -> Option<Command> {
-    for exe in ["python", "python3"] {
-        let mut c = Command::new(exe);
-        c.arg("--version");
-        if c.output().map(|o| o.status.success()).unwrap_or(false) {
-            return Some(Command::new(exe));
-        }
-    }
-    None
-}
 
 #[test]
 fn parser_is_a_pure_library_with_exact_digest_pin() {

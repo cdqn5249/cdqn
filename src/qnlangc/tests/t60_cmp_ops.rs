@@ -3,11 +3,13 @@
 //! 0 indexes the single live slot (SUCCESS), 1 goes out of bounds
 //! (EXPRESSION_TOO_COMPLEX).
 
-use qnlangc::{gates, lower, parser};
-use std::path::PathBuf;
 use std::process::Command;
+use qnlangc::{gates, lower, parser};
 
-const ROOT: &str = env!("CARGO_MANIFEST_DIR");
+mod common;
+#[allow(unused_imports)]
+use common::*;
+
 const HEAD: &str = "Q(dcc) d;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\nQ(type) TT : Qm[-255..255];\nQ(anchor) zz : Q(0) : TT;\nQ(type) UU : u64;\n";
 
 const OPS: [&str; 7] = ["=", "!=", "~=", "<", "<=", ">", ">="];
@@ -31,28 +33,8 @@ const PAIRS: [(&str, &str, &str, bool, bool, bool); 8] = [
     ("neg_vs_pos", "-Q(5) -> lhs : TT;\n", "Q(2) -> rhs : TT;\n", true, false, false),
 ];
 
-fn qnir_cmd() -> PathBuf {
-    let rel = repo_path("src/qnir/target/release/qnir.exe");
-    if rel.exists() { return rel; }
-    let dbg = repo_path("src/qnir/target/debug/qnir.exe");
-    if dbg.exists() { return dbg; }
-    repo_path("src/qnir/target/release/qnir")
-}
 
-fn repo_path(rel: &str) -> PathBuf {
-    PathBuf::from(ROOT).join("../..").join(rel)
-}
 
-fn python_cmd() -> Option<Command> {
-    for exe in ["python", "python3"] {
-        let mut c = Command::new(exe);
-        c.arg("--version");
-        if c.output().map(|o| o.status.success()).unwrap_or(false) {
-            return Some(Command::new(exe));
-        }
-    }
-    None
-}
 
 fn outcome_of(out: &str) -> &'static str {
     if out.contains("outcome: SUCCESS") {

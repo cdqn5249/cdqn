@@ -3,11 +3,13 @@
 //! containers must not be returned by Q(2:split) arms, and every governed
 //! container must be consumed exactly once.
 
-use qnlangc::{gates, lower, parser};
-use std::path::PathBuf;
 use std::process::Command;
+use qnlangc::{gates, lower, parser};
 
-const ROOT: &str = env!("CARGO_MANIFEST_DIR");
+mod common;
+#[allow(unused_imports)]
+use common::*;
+
 const HEAD: &str = "Q(dcc) d;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\nQ(type) TT : u64;\nQ(anchor) zz : Q(0) : TT;\n";
 
 const ARRAY_PARAM: &str = "Q(pattern) p(arr : Q(array)<u8, cap(2)>) -> u64 ![may_emit(receipt)] {\n  Q(arr_len)(arr) -> n : u64;\n  -> n\n}\n";
@@ -16,17 +18,7 @@ const TABLE_PARAM: &str = "Q(pattern) p(t : Q(table)<u64,u64,cap(2)>) -> u64 ![m
 
 const CALLEE_FOLD: &str = "Q(pattern) fold1(b0 : u64) -> u64 ![may_emit(receipt)] {\n  Q(arr_new)<u8, cap(2)> -> arr : Q(array)<u8, cap(2)>;\n  Q(store)(arr, b0) -> a0 : Q(array)<u8, cap(2)>;\n  Q(store)(a0, Q(0)) -> a1 : Q(array)<u8, cap(2)>;\n  Q(fold) a1 over [Q(1)..<Q(2)] init(Q(arr_new)<u64, cap(1)>) as (zzacc, jj) {\n    -> Q(arr_set)(zzacc, jj - Q(1), Q(arr_get)(a1, jj - Q(1)))\n  } -> toks : Q(array)<u64, cap(1)>;\n  Q(arr_get)(toks, Q(0)) -> vv : u64;\n  Q(drop)(a1);\n  Q(drop)(toks);\n  -> vv\n}\nfold1(Q(65)) -> out : u64;\nemit receipt;\n";
 
-fn qnir_cmd() -> PathBuf {
-    let rel = repo_path("src/qnir/target/release/qnir.exe");
-    if rel.exists() { return rel; }
-    let dbg = repo_path("src/qnir/target/debug/qnir.exe");
-    if dbg.exists() { return dbg; }
-    repo_path("src/qnir/target/release/qnir")
-}
 
-fn repo_path(rel: &str) -> PathBuf {
-    PathBuf::from(ROOT).join("../..").join(rel)
-}
 
 fn key_lines(out: &str) -> Vec<String> {
     out.lines()
@@ -41,16 +33,6 @@ fn key_lines(out: &str) -> Vec<String> {
         .collect()
 }
 
-fn python_cmd() -> Option<Command> {
-    for exe in ["python", "python3"] {
-        let mut c = Command::new(exe);
-        c.arg("--version");
-        if c.output().map(|o| o.status.success()).unwrap_or(false) {
-            return Some(Command::new(exe));
-        }
-    }
-    None
-}
 
 fn codes(body: &str) -> Vec<String> {
     let src = format!("{}{}", HEAD, body);

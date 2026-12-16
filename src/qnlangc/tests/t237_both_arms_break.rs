@@ -4,32 +4,21 @@
 //! requirement is waived exactly as for an unconditional direct break
 //! (T211), while a break targeting a nested inner loop does not count.
 
+use std::process::Command;
 use qnlangc::{gates, lower, parser};
 use std::fs;
 use std::path::PathBuf;
-use std::process::Command;
 
-const ROOT: &str = env!("CARGO_MANIFEST_DIR");
-fn repo(rel: &str) -> PathBuf {
-    PathBuf::from(ROOT).join("../..").join(rel)
-}
+mod common;
+#[allow(unused_imports)]
+use common::*;
+
 fn qnir_cmd() -> PathBuf {
     let rel = repo("src/qnir/target/release/qnir.exe");
     if rel.exists() {
         return rel;
     }
     repo("src/qnir/target/debug/qnir.exe")
-}
-fn python_cmd() -> Option<Command> {
-    for exe in ["python", "python3"] {
-        let mut c = Command::new(exe);
-        if c.arg("--version").output().map(|o| o.status.success()).unwrap_or(false) {
-            let mut c = Command::new(exe);
-            c.arg(repo("src/qnir-py/qnir_ref.py"));
-            return Some(c);
-        }
-    }
-    None
 }
 fn key_lines(out: &str) -> Vec<String> {
     out.lines()
@@ -81,7 +70,7 @@ fn eval_parity(src: &str, tag: &str) {
     };
     let rust = run(&mut Command::new(qnir_cmd()));
     assert!(rust.contains("outcome: SUCCESS"), "{tag} rust:\n{rust}");
-    let py = python_cmd().map(|mut c| run(&mut c)).expect("python/qnir-py required");
+    let py = python_ref().map(|mut c| run(&mut c)).expect("python/qnir-py required");
     assert!(py.contains("outcome: SUCCESS"), "{tag} python:\n{py}");
     assert_eq!(key_lines(&rust), key_lines(&py), "{tag} Rust/Python parity");
     let _ = fs::remove_dir_all(&dir);

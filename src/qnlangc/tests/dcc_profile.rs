@@ -3,15 +3,15 @@
 //! Candidate spec consumption only (`docs/dcc_profile.md`); no `src/qnir*`
 //! change. Existing `Q(dcc)` identifiers keep their byte-stable behavior.
 
+use std::process::Command;
 use qnlangc::{dcc, gates, lower, modules, parser, sha256};
 use std::path::PathBuf;
-use std::process::Command;
 
-const ROOT: &str = env!("CARGO_MANIFEST_DIR");
+mod common;
+#[allow(unused_imports)]
+use common::*;
 
-fn repo(rel: &str) -> PathBuf {
-    PathBuf::from(ROOT).join("../..").join(rel)
-}
+
 
 fn ground(dcc: &str) -> String {
     format!(
@@ -20,28 +20,7 @@ fn ground(dcc: &str) -> String {
     )
 }
 
-fn qnir_cmd() -> PathBuf {
-    let rel = repo("src/qnir/target/release/qnir.exe");
-    if rel.exists() {
-        return rel;
-    }
-    let dbg = repo("src/qnir/target/debug/qnir.exe");
-    if dbg.exists() {
-        return dbg;
-    }
-    repo("src/qnir/target/release/qnir")
-}
 
-fn python_cmd() -> Option<Command> {
-    for exe in ["python", "python3"] {
-        let mut c = Command::new(exe);
-        c.arg("--version");
-        if c.output().map(|o| o.status.success()).unwrap_or(false) {
-            return Some(Command::new(exe));
-        }
-    }
-    None
-}
 
 fn key_lines(out: &str) -> Vec<String> {
     out.lines()

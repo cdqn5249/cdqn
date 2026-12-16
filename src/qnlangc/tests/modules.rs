@@ -1,8 +1,12 @@
 //! Multi-file `Q(use)` content-addressed module linking tests.
 
+use std::process::Command;
 use qnlangc::{gates, lower, modules};
 use std::path::PathBuf;
-use std::process::Command;
+
+mod common;
+#[allow(unused_imports)]
+use common::*;
 
 fn key_lines(out: &str) -> Vec<String> {
     out.lines()
@@ -25,14 +29,6 @@ fn sha256_hex(data: &[u8]) -> String {
 
 static TMP_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-fn qnir_cmd() -> PathBuf {
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let rel = root.join("../qnir/target/release/qnir.exe");
-    if rel.exists() { return rel; }
-    let dbg = root.join("../qnir/target/debug/qnir.exe");
-    if dbg.exists() { return dbg; }
-    root.join("../qnir/target/release/qnir")
-}
 
 fn tmp_dir(tag: &str) -> PathBuf {
     // strictly isolated per test invocation: unique tag + atomic monotonic
