@@ -3,15 +3,15 @@ layout: page
 title: DCC Profile Registry & Monotonic Attenuation (Candidate Specification)
 description: Candidate (not promoted) named DCC profile registry, profile composition by meet, Q(dcc) header mapping, contract_tag binding, and Q(rsi) OptCap boundary.
 nav_exclude: true
-version: v0.1.0-draft.11
-updated: 2026-12-16
+version: v0.1.0-draft.12
+updated: 2026-12-17
 ---
 
 # DCC Profile Registry & Monotonic Attenuation
 
-- **Version:** `v0.1.0-draft.11`
+- **Version:** `v0.1.0-draft.12`
 - **Status:** **Candidate Specification — Not Promoted**; QnLang `[PENDING]`, QnIR `[PENDING]`.
-- **Date:** 2026-12-16
+- **Date:** 2026-12-17
 - **Authority:** `docs/simemp.md` §1 (Dependencies Determinism `H(S_t | D(S_t)) = 0`), §4.3 (DCC = Dependencies, Constraints, Capabilities; structural indirection; telemetry schema), §4.4 (Layer-0 Hardware Telemetry Envelope, two-axis consequentiality), §7 (BOC two-stage); `docs/boc.md` §1.1 (provisional status / Qn artefact precedence), §2 (invocation domain), §7 (Tier-2 metrics, `ImplicitDeps = 0` at sealed gateway); `docs/qnlang.md` §2.1, §4 (`Q(dcc)`, `contract_tag`), §6.2 Gates 1–14, §7.1–§7.3; `docs/qnPrimitive.md` §1.15/§5.9 (`κ_dcc`, `κ_t`, Axiom 13/14).
 
 This page is a **new versioned artifact** under Axiom 13 (versioning creates a new immutable artifact; no in-place mutation of predecessors) and Axiom 14 (unverified candidates are explicitly tagged and cannot cross a SIMEMP gateway or achieve sealed execution without deterministic validation). It is **not** a change to any frozen source, corpus, glossary, or canonical spec. It defines the *shape* of a conformance contract; concrete parser/gate/validator enforcement is scoped to T93/T94 and later tasks.
@@ -56,6 +56,16 @@ Under Axiom 13 this is a new versioned artifact; the v0.1.0-draft.9 text and its
 
 Under Axiom 13 this is a new versioned artifact; the v0.1.0-draft.10 text and its records are preserved verbatim except the specification-version fields this record explicitly owns. This amendment records the candidate-code implementation of the already-specified §4 telemetry composition (T235): `dcc.rs` now carries the `telemetry_schema` subset on `DccProfile` — `calibrated`, `(α_compute, β_bus)`, per-tier `τ_U`/`τ_t`, `(ε_U, ε_t)`, `(κ_dcc, κ_t)`, `τ_compute`, `f_clk_ref`, `L_exec` — as exact rational bounds with `unset` for undeclared fields, composed under both `⊓` and `◁` exactly as §4 states (bounds take `max`, clock/lane floors take `min`, `calibrated` conjoins, a field unset on either side remains unset), plus the §4 claim bars as predicates (`reuse_claim_allowed` = `calibrated`; `t_phys_claim_allowed` = `calibrated` and every field declared). Every registry profile remains all-unset with `calibrated = false` (no committed calibration vector exists), so both bars stay closed for all registered profiles and no admission changes; `canonical_ident`/`qnir_name` resolution is unaffected. No profile value, ceiling computation, charge, or fixture number changes.
 
+## Revision Record (v0.1.0-draft.12)
+
+Under Axiom 13 this is a new versioned artifact; the v0.1.0-draft.11 text and its records are preserved verbatim except the specification-version fields and the clarifications this record explicitly owns. This amendment (T259b, QnLang-side DCC consistency) removes dormant-claim ambiguity without changing any profile value, ceiling, charge, registry row, or fixture:
+
+- **qnlangc mapping flattening (explicit).** §3.1 documents that qnlangc `for_ident` intentionally maps the existing identifiers `d`, `dc`, `dcc0`, `dcc1`, `dcc2`, `dcc3`, `dcc4` to one baseline `DccProfile` struct (same ceilings/flags), and `qnir_name` emits only `qir-prof-ext-calls-1` (`--target qir-enc-4`) or `qir-prof-ext-bootstrap-1` (`--target qir-enc-5`) for that baseline closure result. qnlangc therefore does **not** select/emit `qir-prof-golden-2` or `qir-prof-ext-containers-1` by `Q(dcc)` identifier; those remain QnIR-registry/frozen-corpus profiles. This is a naming/selection flattening in qnlangc, not a change to QnIR admission semantics.
+- **Field enforcement classification (explicit).** §2.1 classifies every §2 field as `[QnIR-enforced]`, `[qnlangc-enforced]`, or `[declarative/uncalibrated]` (or a stated combination), including the qnlangc-only `work_budget`/`telemetry_schema` carrier fields and spec-declared `domains`/`opt_cap`/`leash_max`/`metabolic_cap` pass-through/declarative status.
+- **`dcc_loop_1` trip rule (explicit).** §3.1/§4 restates the implemented rule: `trip_ceiling = 8` only for `dcc_loop_1`/`qir-prof-loop-1`; baseline/tight profiles require `trip_ceiling = 1`; `canonical_ident` discriminates `trip_ceiling` before the baseline branch so a trip-8 baseline tuple resolves to `dcc_loop_1` (never `d`), and meets/attenuations follow the closed five-state table (unregistered combinations fail closed).
+
+No new glossary slug or `term.html` include is introduced.
+
 ## 1. Epistemic status, isolation, and frozen-core preservation
 
 - **Candidate only.** No clause below is native or canonical Qn semantics until promoted by the governing Qn policy. `boc.md` §1.1 applies: where a Qn artefact already covers a concern, that artefact remains authoritative; this page contains no conflicting semantics, only a provisional registry/contract surface.
@@ -77,6 +87,24 @@ A profile is an immutable, content-addressed record with exactly these fields. A
 | **`telemetry_schema`** | record | `calibrated : bool`; `(α_compute, β_bus)` worst-case per-unit energy coefficients; `τ_U = {τ_U[reg], τ_U[L1], τ_U[L2], τ_U[L3], τ_U[DRAM], τ_U[storage], τ_U[remote]}` per-tier worst-case lookup **work** bounds in `U` (draft.6, matching `simemp.md` v1.4.4 §4.3/§4.4, refreshed to v1.5.0 at draft.8); `τ_t = {τ_reg, τ_L1, τ_L2, τ_L3, τ_DRAM, τ_storage, τ_remote}` cycles against a declared reference clock; `(ε_U, ε_t)` declared gateway overhead slacks (draft.6); `(κ_dcc, κ_t) ∈ [1, 64]` (recommended presets `2`, `4`); `τ_compute` declared worst-case compute cycles per `U` on the critical path (draft.8); `f_clk_ref` declared minimum sustained reference clock in hertz, against which every declared cycle bound is expressed (draft.8); `L_exec` declared execution-lane floor, dimensionless and constrained to `1` in Alpha (draft.8); `U_crit` and `T_phys` are **derived** from the declared critical-path record `(U_op_crit, {hits_tier})` and these fields and are **never stored** (draft.8, `simemp.md` v1.5.0 §4.4). When `calibrated = false`, `(α_compute, β_bus)`, `τ_U`, `τ_t`, `τ_compute`, `f_clk_ref`, and `L_exec` are conservative static bounds, no `Q(reuse)` advantage claim is admitted, and no `T_phys` bound is claimed. |
 
 `U` is the platform-invariant logical work quantum (`simemp.md` §4.4); telemetry never feeds back into logical budgets, preserving `H(S_t | D(S_t)) = 0`.
+
+### 2.1 Field enforcement classification (T259b)
+
+The table below classifies each §2 field to remove dormant-claim ambiguity. `[QnIR-enforced]` means the QnIR Rust/Python admission/validator/interpreter checks the field. `[qnlangc-enforced]` means qnlangc gates/lowering/module checks it. `[declarative/uncalibrated]` means declared by spec/record shape but not enforced as a runtime/calibrated admission input in current candidate code.
+
+| field | classification | current candidate-code reality |
+|---|---|---|
+| `profile_id` / registry membership | [QnIR-enforced] + [qnlangc-enforced] | QnIR `profile_for_name` resolves known names/aliases; unknown refused. qnlangc `for_ident`/`canonical_ident`/`qnir_name` resolve only closed 5-state ids; unknown/unclosed fail closed (`E_GROUNDING_VIOLATION`). |
+| `enc_max` | [QnIR-enforced] + [qnlangc-enforced] | QnIR checks envelope encoding rank against profile `enc_max`; qnlangc selects/emits profile name by target and enforces encoding-sensitive gates/lowering. |
+| `may_emit` | [QnIR-enforced] + [qnlangc-enforced] | QnIR profile carries may_emit; qnlangc gates 10/13 enforce emission authority and `attenuate` inherits root may_emit (distinct from `meet` `∧`). |
+| `s_max`, `trip_ceiling`, `c_max`, `f_max` | [QnIR-enforced] + [qnlangc-enforced] | QnIR admission/B_hat/DP/liveness use trip/s_max/c_max/f_max; qnlangc gates/lowering enforce ceilings and exact f_max peak-liveness parity (T192/T203). |
+| `gateway`, `charge[1..16]` | [QnIR-enforced] | QnIR `Profile` carries gateway=20 and base charge table used by B_hat/charge accounting. qnlangc does not carry a gateway/charge table. |
+| `work_budget` | [qnlangc-enforced] (optional) + [declarative/uncalibrated] in QnIR | qnlangc DCC record carries optional `work_budget` and Gate 14/lowering compare declared budget (`U`) separately from `s_max`; QnIR Profile has no `work_budget` field. |
+| `telemetry_schema` (`calibrated`, `α_compute`, `β_bus`, `τ_U[7]`, `τ_t[7]`, `ε_U`, `ε_t`, `κ_dcc`, `κ_t`, `τ_compute`, `f_clk_ref`, `L_exec`) | [qnlangc-enforced shape/composition only] + [declarative/uncalibrated] | qnlangc carries/composes the schema and claim bars (`reuse_claim_allowed`/`t_phys_claim_allowed`), but all registry profiles are all-unset/`calibrated=false` (no committed calibration vector); QnIR Profile has no telemetry fields. No `T_phys` receipt vector is promoted. |
+| `domains` | [declarative/uncalibrated] in profile record; [qnlangc-enforced] by contract/gates where applicable | Not represented in QnIR Profile or qnlangc `DccProfile` struct; program domains enter via §5 contract items/gates (not a profile allowlist). |
+| `opt_cap` | [declarative/uncalibrated] | Not represented in QnIR/ qnlangc profile structs; `Q(rsi)`/OptCap admission remains unpromoted/not exercised. |
+| `leash_max`, `metabolic_cap` | [declarative/uncalibrated] / pass-through | Declared by §5 contract items but not lowered/enforced as runtime profile fields in current candidate code (pass-through). |
+| `dependencies` / `ImplicitDeps` | [declarative/uncalibrated] at profile-record level; [qnlangc-enforced] for module digest/use checks | qnlangc enforces `Q(use)` digest/module checks; profile-record dependency projection is not a QnIR runtime field. |
 
 ## 3. Closed profile registry
 
@@ -112,6 +140,10 @@ Existing identifiers are **preserved verbatim**; new ones are additive:
 | `dcc_strict_1` | `qir-prof-strict-1` |
 | `dcc_pure_strict_1` | `qir-prof-pure-strict-1` |
 | `dcc_loop_1` | `qir-prof-loop-1` (draft.4 additive; resolves only after T137/T138 land) |
+
+**qnlangc flattening (explicit, T259b).** `qnlangc` `for_ident` maps `d`, `dc`, `dcc0`, `dcc1`, `dcc2`, `dcc3`, `dcc4` to one baseline `DccProfile` value (identical field values), and `qnir_name` maps that baseline closure result to `qir-prof-ext-calls-1` or `qir-prof-ext-bootstrap-1` by target/bootstrap flag only. `qnlangc` therefore does not expose/emit `qir-prof-golden-2` or `qir-prof-ext-containers-1` via `Q(dcc)` identifiers; those names remain QnIR-registry/frozen-corpus identities (see §3). This is intentional qnlangc selection flattening, not a QnIR profile-table change.
+
+**`dcc_loop_1` trip rule (explicit).** Only `dcc_loop_1` carries `trip_ceiling = 8`; baseline/tight profiles carry `trip_ceiling = 1`. `canonical_ident` must discriminate `trip_ceiling` before the baseline branch: a baseline-ceiling tuple with `trip_ceiling = 8` resolves to `dcc_loop_1`, while baseline/tight closure members require `trip_ceiling = 1`. Unregistered trip/ceiling combinations fail closed.
 
 Any other `Q(dcc) <ident>;` is **unregistered** and must be rejected at Gate 10 with `E_GROUNDING_VIOLATION` (`docs/qnlang.md` §6.2 row 10), ending today's silent parse-and-discard. This mapping changes no `.qnl` fixture: every existing identifier already maps to the profile its target emits.
 

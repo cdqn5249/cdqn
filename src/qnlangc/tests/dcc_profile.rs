@@ -790,3 +790,121 @@ fn loop_root_importing_pure_lib_fails_closed_no_envelope() {
 
     let _ = std::fs::remove_dir_all(&base);
 }
+
+
+#[test]
+fn qnir_name_mapping_closed_five_states() {
+    // T259b: explicit mapping invariant (qnlangc flattening documented in dcc_profile.md §3.1).
+    let b = dcc::DccProfile::baseline();
+    let l = dcc::DccProfile::loop_1();
+    let p = dcc::DccProfile::pure();
+    let st = dcc::DccProfile::strict();
+    let ps = dcc::DccProfile::pure_strict();
+
+    assert_eq!(dcc::canonical_ident(&b), Some("d"));
+    assert_eq!(dcc::canonical_ident(&l), Some("dcc_loop_1"));
+    assert_eq!(dcc::canonical_ident(&p), Some("dcc_pure_1"));
+    assert_eq!(dcc::canonical_ident(&st), Some("dcc_strict_1"));
+    assert_eq!(dcc::canonical_ident(&ps), Some("dcc_pure_strict_1"));
+
+    // Baseline flattens d/dc/dcc0..dcc4 to target-selected ext profile name.
+    assert_eq!(dcc::qnir_name(&b, false), Some("qir-prof-ext-calls-1"));
+    assert_eq!(dcc::qnir_name(&b, true), Some("qir-prof-ext-bootstrap-1"));
+    assert_eq!(dcc::qnir_name(&l, false), Some("qir-prof-loop-1"));
+    assert_eq!(dcc::qnir_name(&l, true), Some("qir-prof-loop-1"));
+    assert_eq!(dcc::qnir_name(&p, false), Some("qir-prof-pure-1"));
+    assert_eq!(dcc::qnir_name(&st, false), Some("qir-prof-strict-1"));
+    assert_eq!(dcc::qnir_name(&ps, false), Some("qir-prof-pure-strict-1"));
+
+    // qnlangc identifier flattening (all baseline ids resolve to same baseline profile).
+    for id in ["d", "dc", "dcc0", "dcc1", "dcc2", "dcc3", "dcc4"] {
+        let prof = dcc::for_ident(id).unwrap_or_else(|| panic!("missing {id}"));
+        assert_eq!(dcc::canonical_ident(&prof), Some("d"), "{id}");
+        assert_eq!(prof.enc_max, b.enc_max);
+        assert_eq!(prof.may_emit, b.may_emit);
+        assert_eq!(prof.s_max, b.s_max);
+        assert_eq!(prof.trip_ceiling, b.trip_ceiling);
+        assert_eq!(prof.c_max, b.c_max);
+        assert_eq!(prof.f_max, b.f_max);
+    }
+}
+
+#[test]
+fn closed_five_state_meet_is_commutative_and_closed() {
+    let states = vec![
+        dcc::DccProfile::baseline(),
+        dcc::DccProfile::loop_1(),
+        dcc::DccProfile::pure(),
+        dcc::DccProfile::strict(),
+        dcc::DccProfile::pure_strict(),
+    ];
+    let ids: std::collections::BTreeSet<&str> = ["d", "dcc_loop_1", "dcc_pure_1", "dcc_strict_1", "dcc_pure_strict_1"].into_iter().collect();
+    for a in &states {
+        for bb in &states {
+            let ab = dcc::meet(a, bb);
+            let ba = dcc::meet(bb, a);
+            let id_ab = dcc::canonical_ident(&ab).expect("meet must be closed");
+            let id_ba = dcc::canonical_ident(&ba).expect("meet must be closed");
+            assert_eq!(id_ab, id_ba, "meet commutativity failed");
+            assert!(ids.contains(id_ab), "meet escaped closed set: {id_ab}");
+        }
+    }
+    // Key closures.
+    assert_eq!(dcc::canonical_ident(&dcc::meet(&dcc::DccProfile::pure(), &dcc::DccProfile::strict())), Some("dcc_pure_strict_1"));
+    assert_eq!(dcc::canonical_ident(&dcc::meet(&dcc::DccProfile::loop_1(), &dcc::DccProfile::baseline())), Some("d"));
+}
+
+#[test]
+fn telemetry_composition_meet_and_attenuate_invariants() {
+    // All registry profiles are uncalibrated/all-unset by default.
+    for p in [dcc::DccProfile::baseline(), dcc::DccProfile::loop_1(), dcc::DccProfile::pure(), dcc::DccProfile::strict(), dcc::DccProfile::pure_strict()] {
+        assert!(!p.telemetry.calibrated);
+        assert!(!p.reuse_claim_allowed());
+        assert!(!p.t_phys_claim_allowed());
+    }
+
+    let mut a = dcc::DccProfile::baseline();
+    let mut b = dcc::DccProfile::baseline();
+    a.telemetry.calibrated = true;
+    b.telemetry.calibrated = true;
+    a.telemetry.alpha_compute = Some(dcc::Bound::new(2, 1));
+    b.telemetry.alpha_compute = Some(dcc::Bound::new(3, 1));
+    a.telemetry.beta_bus = Some(dcc::Bound::new(5, 1));
+    b.telemetry.beta_bus = None; // unset stays unset
+    a.telemetry.tau_compute = Some(dcc::Bound::new(7, 1));
+    b.telemetry.tau_compute = Some(dcc::Bound::new(1, 1));
+    a.telemetry.f_clk_ref = Some(dcc::Bound::new(100, 1));
+    b.telemetry.f_clk_ref = Some(dcc::Bound::new(50, 1)); // floor => min
+    a.telemetry.l_exec = Some(dcc::Bound::new(2, 1));
+    b.telemetry.l_exec = Some(dcc::Bound::new(1, 1)); // floor => min
+    a.telemetry.tau_u[0] = Some(dcc::Bound::new(9, 1));
+    b.telemetry.tau_u[0] = Some(dcc::Bound::new(4, 1));
+    a.telemetry.kappa_dcc = Some(2);
+    b.telemetry.kappa_dcc = Some(4);
+
+    let m = dcc::meet(&a, &b);
+    assert!(m.telemetry.calibrated);
+    assert_eq!(m.telemetry.alpha_compute, Some(dcc::Bound::new(3, 1))); // max
+    assert_eq!(m.telemetry.beta_bus, None); // unset on either side
+    assert_eq!(m.telemetry.tau_compute, Some(dcc::Bound::new(7, 1))); // max
+    assert_eq!(m.telemetry.f_clk_ref, Some(dcc::Bound::new(50, 1))); // min
+    assert_eq!(m.telemetry.l_exec, Some(dcc::Bound::new(1, 1))); // min
+    assert_eq!(m.telemetry.tau_u[0], Some(dcc::Bound::new(9, 1))); // max
+    assert_eq!(m.telemetry.kappa_dcc, Some(4)); // max
+
+    // attenuate composes telemetry the same way (may_emit differs, telemetry does not).
+    let at = dcc::attenuate(&a, &b);
+    assert_eq!(at.telemetry.alpha_compute, m.telemetry.alpha_compute);
+    assert_eq!(at.telemetry.beta_bus, m.telemetry.beta_bus);
+    assert_eq!(at.telemetry.tau_compute, m.telemetry.tau_compute);
+    assert_eq!(at.telemetry.f_clk_ref, m.telemetry.f_clk_ref);
+    assert_eq!(at.telemetry.l_exec, m.telemetry.l_exec);
+    assert_eq!(at.telemetry.tau_u[0], m.telemetry.tau_u[0]);
+    assert_eq!(at.telemetry.kappa_dcc, m.telemetry.kappa_dcc);
+    // attenuate inherits root may_emit.
+    let pure_root = dcc::DccProfile::pure();
+    let strict_ctx = dcc::DccProfile::strict();
+    let eff = dcc::attenuate(&pure_root, &strict_ctx);
+    assert!(!eff.may_emit); // inherited from pure root
+    assert!(!eff.telemetry.calibrated); // true && false == false
+}
