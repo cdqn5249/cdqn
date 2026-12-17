@@ -2,7 +2,7 @@
 layout: default
 title: QnLang — Rung-0 Candidate Specification (High-Level Authoring Language)
 description: QnLang v0.1 Rung-0 — CAE-AST semantic model, operator hygiene, formal EBNF, six-domain type system, zero-concession compiler, and R11' lowering overview
-version: 0.1.0-draft.44
+version: 0.1.0-draft.45
 updated: 2026-12-17
 author: Christophe Duy Quang Nguyen
 license: Scaling Source License (SSL) 1.0
@@ -70,7 +70,7 @@ terms_used:
 | Field | Specification |
 |---|---|
 | **Document Title** | QnLang — Rung-0 Candidate Specification (High-Level Authoring Language) |
-| **Version** | 0.1.0-draft.44 |
+| **Version** | 0.1.0-draft.45 |
 | **Last Updated** | 2026-12-17 |
 | **Author** | Christophe Duy Quang Nguyen |
 | **License** | [Scaling Source License (SSL 1.0)](https://github.com/cdqn5249/cdqn/blob/main/LICENSE.md) |
@@ -385,6 +385,8 @@ No production introduces an implicit value, a pointer, a floating literal, an un
 **Revision record (v0.1.0-draft.43, Axiom 13 - SUB operand-order closure; `T249`).** This additive record preserves every prior record verbatim. T248 left the non-commutative SUB operand-order residual as a parked probe: `dynemit.qnl` canonicalized binary operands by rank for every op, so `4-9` emitted as `9-4` (evaluating `5`). T249 gates the rank-swap at each of the 3 slot sites by the pre-slot SUB flag (`sw_eff = sw * (1 - issub_pre)`; slot 1 uses `issub0`, slot 2 `t351s`, slot 3 `t522s`), adding 6 SSA lines and 18 RHS reference substitutions with zero renumbering. ADD/MUL/literal paths are unchanged because `issub_pre==0` preserves `sw_eff==sw`; SUB now keeps source `(lhs,rhs)` order. The parked `dynemit_sub49_byte_exact` (`Q(4)-Q(9) = -5`) passes un-ignored and `dynemit_mixed_sub_byte_exact` (`Q(2)->a; Q(4)-Q(9)->b = -5`, slot-2) passes direct byte-exact parity (Rust==Python, B_hat parity). Dynemit LF digest is now `2b94c1fdf3a44cf3ad40768fb5d819b47792925f5b0ae6f64d1fd0f3b883be36` (2479 lines, LF); other seed pins unchanged.
 
 **Revision record (v0.1.0-draft.44, Axiom 13 - Stage-2 pipeline `cap(24)` stream widening; `T253`).** This additive record preserves every prior record verbatim. `pipeline.qnl` widens the `lex_all`/`parse_all` stream and token arrays from `cap(16)` to `cap(24)`: `lex_all` folds `[Q(1)..<Q(24)]`, `parse_all` pads tokens to 23 and appends the terminator at `tlen` before folding `[Q(1)..<Q(24)]` over the 23 parse steps, and a node-overflow guard (`hasroom = (plen < 16)`) holds the last `cap(16)` node slot once full so an invalid stream's repeated sentinel cannot write out of bounds; `emit_program` nodes stay `cap(16)` and its output stays `cap(56)`. The pipeline LF digest is now `15df1108a153023e3b6f7d3c6efdca258c39bad02a0f8cecd859bcd49bb6e3b3` (804 lines, LF); `lexer`/`parser`/`emit`/`dynemit`/`types`/`cbor` pins are unchanged. Stage-2 test harnesses raise the loud stream budget from 14 to 22 payload bytes (16 to 24 codes incl. terminators), add a valid 15-byte stream case (`3+4->x;200->y;;`, byte-exact against the reference with Rust==Python parity), and recalibrate measured `B_hat` bounds: pipeline drivers `64218` <= `65000` (was `40980` <= `42000`) and pipeline->dynemit e2e `73350`/`73550`/`73710` <= `74000` (was `60000`).
+
+**Revision record (v0.1.0-draft.45, Axiom 13 - Stage-2 dynemit fixed-template 1-callee key-9 frame; `T258`).** This additive record preserves every prior record verbatim. `dynemit.qnl` adds `frame_envelope_callee1_fixed` (plus `patch_callee1_tail`/`keep80`) as a fixed-template Phase 2b.2 path: it calls the existing `frame_envelope` and patches 21 tail words (indices 46..66) to emit one precomputed callee record (callee 0, 1 scalar arg, 1 scalar ret, 1 block OP_RET), while `build_words`/`frame_envelope`/`frame_inner` remain bit-identical. This is explicitly **fixed-template framing, not general key-9/callee compilation** (no parser/pipeline callee syntax/plumbing). §7.2 records the updated dynemit LF digest and the bounded proof: qir-enc-5 reference 532B, Rust==Python QnIR SUCCESS scalar 42, exact trace parity, `B_hat_lower == B_hat_qnir == 13834`. No new glossary slugs or `{% include term.html %}` tags were introduced.
 
 ---
 
@@ -742,7 +744,7 @@ Two §6.4 ambiguities are resolved here explicitly, not by inference:
 | **Stage 0** | Hand-authored Rung-0 source | `Qexpr` CAE-DAG + `qir-enc-4` stream | Specified; no implementation claimed. |
 | **Stage 1** | Rung-0 source describing the AST writer | Seed `lexer -> parser -> emit` in `src/qnlangc-stage1/` | **Implemented seed (current baseline)**: single-digit non-negative `Q(0)..Q(9)` envelope lowering under `qir-enc-5` (`283`/`291` bytes), with digest-pinned `types`/`cbor`/`lexer`/`parser`/`emit`. Generalization (multi-digit, `-Q(k)` negation, arithmetic envelopes) and Stage 2 remain open Alpha / post-Alpha work; QnLang stays `[PENDING]`. |
 
-Dynemit seed LF digest (draft.43, T249): `2b94c1fdf3a44cf3ad40768fb5d819b47792925f5b0ae6f64d1fd0f3b883be36` (2479 lines, LF). Lexer/parser/emit/pipeline/types/cbor pins unchanged.
+Dynemit seed LF digest (draft.45, T258; fixed-template 1-callee key-9 frame): `4b1ac7c9164c145871cef625d242a7ee2aa7180b69339d97201c97f6b30a735b` (2539 lines, LF). Prior draft.43 digest `2b94c1fdf3a44cf3ad40768fb5d819b47792925f5b0ae6f64d1fd0f3b883be36` (2479 lines) remains the pre-T258 reference. Lexer/parser/emit/pipeline/types/cbor pins unchanged.
 | **Stage 2** | Stage-1 generator | Self-hosted `qnlangc` reproducing Stage-0 bytes | Future; requires Step-6.3 prerequisites. |
 
 The iterative compiler uses `Q(array)` as arena and `Q(variant)` as tagged union; recursion is a trip-bounded worklist under `C_max = 8`.

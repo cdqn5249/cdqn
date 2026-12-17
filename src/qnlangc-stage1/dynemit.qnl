@@ -2477,3 +2477,63 @@ Q(pattern) frame_inner(words : Q(array)<u64, cap(64)>) -> Q(array)<u64, cap(80)>
   Q(drop)(words);
   -> a2352
 }
+
+Q(pattern) keep80(a : Q(array)<u64, cap(80)>) -> Q(array)<u64, cap(80)> ![may_emit(receipt)] {
+  -> a
+}
+
+Q(pattern) patch_callee1_tail(base : Q(array)<u64, cap(80)>) -> Q(array)<u64, cap(80)> ![may_emit(receipt)] {
+  Q(612500001192433696) -> cv46 : u64;
+  Q(arr_set)(base, Q(46), cv46) -> c46 : Q(array)<u64, cap(80)>;
+  Q(1) -> cv47 : u64;
+  Q(arr_set)(c46, Q(47), cv47) -> c47 : Q(array)<u64, cap(80)>;
+  Q(1) -> cv48 : u64;
+  Q(arr_set)(c47, Q(48), cv48) -> c48 : Q(array)<u64, cap(80)>;
+  Q(1) -> cv49 : u64;
+  Q(arr_set)(c48, Q(49), cv49) -> c49 : Q(array)<u64, cap(80)>;
+  Q(18446744073709551615) -> cv50 : u64;
+  Q(arr_set)(c49, Q(50), cv50) -> c50 : Q(array)<u64, cap(80)>;
+  Q(6350075474592399360) -> cv51 : u64;
+  Q(arr_set)(c50, Q(51), cv51) -> c51 : Q(array)<u64, cap(80)>;
+  Q(281474976710656) -> cv52 : u64;
+  Q(arr_set)(c51, Q(52), cv52) -> c52 : Q(array)<u64, cap(80)>;
+  Q(281474976710656) -> cv53 : u64;
+  Q(arr_set)(c52, Q(53), cv53) -> c53 : Q(array)<u64, cap(80)>;
+  Q(281474976710656) -> cv54 : u64;
+  Q(arr_set)(c53, Q(54), cv54) -> c54 : Q(array)<u64, cap(80)>;
+  Q(378609957076992) -> cv55 : u64;
+  Q(arr_set)(c54, Q(55), cv55) -> c55 : Q(array)<u64, cap(80)>;
+  Q(0) -> cv56 : u64;
+  Q(arr_set)(c55, Q(56), cv56) -> c56 : Q(array)<u64, cap(80)>;
+  Q(4294967296) -> cv57 : u64;
+  Q(arr_set)(c56, Q(57), cv57) -> c57 : Q(array)<u64, cap(80)>;
+  Q(4294967296) -> cv58 : u64;
+  Q(arr_set)(c57, Q(58), cv58) -> c58 : Q(array)<u64, cap(80)>;
+  Q(4294967296) -> cv59 : u64;
+  Q(arr_set)(c58, Q(59), cv59) -> c59 : Q(array)<u64, cap(80)>;
+  Q(8589934591) -> cv60 : u64;
+  Q(arr_set)(c59, Q(60), cv60) -> c60 : Q(array)<u64, cap(80)>;
+  Q(18446744069414584320) -> cv61 : u64;
+  Q(arr_set)(c60, Q(61), cv61) -> c61 : Q(array)<u64, cap(80)>;
+  Q(4294967296) -> cv62 : u64;
+  Q(arr_set)(c61, Q(62), cv62) -> c62 : Q(array)<u64, cap(80)>;
+  Q(133143986176) -> cv63 : u64;
+  Q(arr_set)(c62, Q(63), cv63) -> c63 : Q(array)<u64, cap(80)>;
+  Q(4294967296) -> cv64 : u64;
+  Q(arr_set)(c63, Q(64), cv64) -> c64 : Q(array)<u64, cap(80)>;
+  Q(0) -> cv65 : u64;
+  Q(arr_set)(c64, Q(65), cv65) -> c65 : Q(array)<u64, cap(80)>;
+  Q(0) -> cv66 : u64;
+  Q(arr_set)(c65, Q(66), cv66) -> c66 : Q(array)<u64, cap(80)>;
+  -> c66
+}
+
+Q(pattern) frame_envelope_callee1_fixed(words : Q(array)<u64, cap(64)>) -> Q(array)<u64, cap(80)> ![may_emit(receipt)] {
+  Q(arr_get)(words, Q(63)) -> cwl : u64;
+  (cwl != Q(36)) -> cnot36 : u64;
+  Q(2:cons)(cnot36, Q(0)) -> csel : Q(tuple)<u64, u64>;
+  Q(match)(csel) { Hit -> frame_envelope(words); Miss -> drop_ret(words); } -> base : Q(array)<u64, cap(80)>;
+  Q(2:cons)(cnot36, Q(0)) -> csel2 : Q(tuple)<u64, u64>;
+  Q(match)(csel2) { Hit -> patch_callee1_tail(base); Miss -> keep80(base); } -> out : Q(array)<u64, cap(80)>;
+  -> out
+}

@@ -681,3 +681,132 @@ fn dynemit_overlong_stream_rejected_loudly() {
     // T253: same loud stream-cap discipline as the pipeline harness.
     let _ = driver_src_e2e("0123456789abcdef0123456", 36);
 }
+
+fn driver_src_callee1_fixed(entry_words: &[u64], word_len: usize) -> String {
+    let mut s = String::new();
+    s.push_str("Q(dcc) d;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\n");
+    s.push_str(&format!(
+        "Q(use) dynemit : \"dynemit.qnl\" @ sha-256:{};\n",
+        stage1_pin("dynemit.qnl")
+    ));
+    s.push_str("Q(type) TT : u64;\nQ(anchor) zz : Q(0) : TT;\n");
+    s.push_str("Q(arr_new)<u64, cap(64)> -> arr : Q(array)<u64, cap(64)>;\n");
+    let mut prev = "arr".to_string();
+    // Fill 0..=63 contiguously (store appends in order).
+    for i in 0..64usize {
+        let w = if i < entry_words.len() {
+            entry_words[i]
+        } else if i == 63 {
+            entry_words.len() as u64 // wl = 36
+        } else {
+            0u64
+        };
+        s.push_str(&format!(
+            "Q(store)({prev}, Q({w})) -> b{i} : Q(array)<u64, cap(64)>;\n"
+        ));
+        prev = format!("b{i}");
+    }
+    s.push_str(&format!(
+        "dynemit::frame_envelope_callee1_fixed({prev}) -> outb : Q(array)<u64, cap(80)>;\n"
+    ));
+    for i in 0..word_len {
+        s.push_str(&format!("Q(arr_get)(outb, Q({i})) -> g{i} : u64;\n"));
+        s.push_str(&format!("g{i} + Q(0) -> t{i} : u64;\n"));
+    }
+    s.push_str("Q(drop)(outb);\n");
+    s.push_str("emit receipt;\n");
+    s
+}
+
+fn parse_bhat_u64(out: &str) -> Option<u64> {
+    for line in out.lines() {
+        if line.starts_with("B_hat = ") {
+            return line.trim().strip_prefix("B_hat = ")?.trim().parse().ok();
+        }
+    }
+    None
+}
+
+#[test]
+fn dynemit_callee1_fixed_527b_byte_exact() {
+    // Phase 2b.2 (T258): fixed-template 1-callee key-9 frame.
+    // Entry words are the 36-word T257 probe entry block (id(Q(42)) -> out; emit receipt),
+    // extracted from the qnlangc qir-enc-5 reference envelope (key6 payload, 288B = 36 words).
+    // frame_envelope_callee1_fixed patches the 21-word tail (indices 46..66) to the
+    // 1-callee key-9 tail; existing frame_envelope/frame_inner remain bit-identical.
+    // NOTE: T257 probe envelope is 527B on qir-enc-4; dynemit is hardcoded qir-enc-5, so the
+    // byte-exact reference here is the qir-enc-5 lowering of the same source (532B).
+    assert!(qnir_cmd().exists(), "qnir binary required");
+    let entry: Vec<u64> = vec![0,0,5,1,1,0,1,1,1,18446744073709551615,0,1,1,1,42,1,1,1,18446744073709551615,0,30,0,1,2,1,1,1,1,18446744073709551615,0,15,1,0,0,16,0];
+    let d = setup("callee1");
+    let word_len: usize = 67; // 532B (qir-enc-5) => 67 u64 words (536B padded)
+    let text = driver_src_callee1_fixed(&entry, word_len);
+    let driver = d.join("driver.qnl");
+    std::fs::write(&driver, &text).unwrap();
+    let p = modules::load_program(&driver).unwrap();
+
+    assert!(gates::check(&p, &text).is_empty(), "driver gates (callee1)");
+    let ok5 = lower::lower_with_target(&p, &text, "qir-enc-5");
+    assert!(
+        ok5.ok,
+        "qir-enc-5 (callee1): {:?}",
+        ok5.diagnostics.iter().map(|x| &x.code).collect::<Vec<_>>()
+    );
+    let lower_bhat = ok5.b_hat.unwrap();
+    assert!(lower_bhat <= 22000, "B_hat budget (callee1): {lower_bhat}");
+
+    let cbor = d.join("driver.cbor");
+    std::fs::write(&cbor, ok5.cbor.as_ref().unwrap()).unwrap();
+
+    let rust = qnir_out(&cbor, 4000000);
+    assert!(rust.contains("outcome: SUCCESS"), "rust (callee1): {rust}");
+    assert_eq!(key_lines(&rust).len(), 5, "rust summary lines (callee1)");
+    let qnir_bhat = parse_bhat_u64(&rust).expect("qnir B_hat (callee1)");
+    assert_eq!(lower_bhat, qnir_bhat, "lower B_hat == QnIR B_hat (callee1)");
+
+    if let Some(py) = python_out(&cbor, 4000000) {
+        assert!(py.contains("outcome: SUCCESS"), "python (callee1): {py}");
+        assert_eq!(key_lines(&rust), key_lines(&py), "Rust/Python summary parity (callee1)");
+        assert_eq!(trace_lines(&rust), trace_lines(&py), "Rust/Python trace parity (callee1)");
+        let py_bhat = parse_bhat_u64(&py).expect("python B_hat (callee1)");
+        assert_eq!(qnir_bhat, py_bhat, "Rust/Python B_hat parity (callee1)");
+    }
+
+    // (a) exact 532B byte-for-byte match vs qir-enc-5 T257-source reference envelope.
+    let t257_src = format!(
+        "{}{}",
+        "Q(dcc) d;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\nQ(type) TT : u64;\nQ(anchor) zz : Q(0) : TT;\n",
+        "Q(pattern) id(x : u64) -> u64 ![may_emit(receipt)] {\n  -> x\n}\nid(Q(42)) -> out : u64;\nemit receipt;\n"
+    );
+    let tp = parser::parse_source(&t257_src).unwrap();
+    let tr = lower::lower_with_target(&tp, &t257_src, "qir-enc-5");
+    assert!(tr.ok, "t257 ref lower must be ok");
+    let reference = tr.cbor.as_ref().unwrap().clone();
+    assert_eq!(reference.len(), 532, "T257-source qir-enc-5 reference envelope must be 532B");
+
+    let vals = extract_prog0_gets(&rust);
+    assert_eq!(vals.len(), word_len, "extracted word count (callee1)");
+    let mut emitted: Vec<u8> = Vec::new();
+    for &v in &vals {
+        emitted.extend_from_slice(&v.to_be_bytes());
+    }
+    emitted.truncate(reference.len());
+    assert_eq!(emitted.len(), 532, "emitted length (callee1)");
+    assert_eq!(emitted, reference, "dynemit callee1 bytes equal qir-enc-5 T257-source reference (callee1)");
+
+    // (b) re-executed envelope returns SUCCESS scalar 42 in both QnIR artifacts with exact trace-line parity.
+    let emitted_cbor = d.join("emitted.cbor");
+    std::fs::write(&emitted_cbor, &emitted).unwrap();
+    let rr = qnir_out(&emitted_cbor, 100000);
+    assert!(rr.contains("outcome: SUCCESS"), "rust emitted (callee1): {rr}");
+    assert_eq!(last_scalar_i128(&rr), Some(42), "emitted value (callee1): {rr}");
+    if let Some(pr) = python_out(&emitted_cbor, 100000) {
+        assert!(pr.contains("outcome: SUCCESS"), "python emitted (callee1): {pr}");
+        assert_eq!(last_scalar_i128(&pr), Some(42), "python emitted value (callee1): {pr}");
+        assert_eq!(trace_lines(&rr), trace_lines(&pr), "emitted trace parity (callee1)");
+        assert_eq!(key_lines(&rr), key_lines(&pr), "emitted envelope parity (callee1)");
+    }
+
+    println!("T258 dynemit callee1 fixed: emitted=532B B_hat_lower={} B_hat_qnir={} scalar=42 trace_parity=ok", lower_bhat, qnir_bhat);
+    let _ = std::fs::remove_dir_all(&d);
+}
