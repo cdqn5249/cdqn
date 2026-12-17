@@ -3,7 +3,7 @@
 Truth-source-first. Verify `git rev-parse HEAD`, `git status -s`, recompute `sha-256`, re-read source & logs before claiming. Receipt log per task. F19.
 
 ## Current
-Verified code baseline `62180d5379317ea2746c0c380bb9ef3768d14012` = T194 sealed; T252 sealed `5ed509811b73954d728e4f6f90d5b88b8e398b87` (`main == origin/main`, QnIR eval-cbor/SHA/store-path perf, 128/128, E/trace/fixtures unchanged). T253 (pipeline cap24 Phase 2a.1) **stopped uncommitted for review** on top of T252. Seals through T251: see git log/receipts (T250 `30ea369`, T251 `220a058`, T252 `5ed5098`). `src/qnir` **128/128**. `src/qnlangc` **335/335 executed, 0 ignored, 0 dropped, full §4.1 gate sequential at T253** (A1 13/9.8s A2 6/37.8s A3 15/80.6s B 259/63.5s C1a 5/195.8s C1b 5/183.8s C1c 4/150.9s C1d 1/235.7s C2a 7/81.0s C2b 6/75.0s C2c 14/88.1s; C1a/C1b/C1d WARN>150s<300s). T253: pipeline.qnl cap(24) lex/parse stream+toks (nodes cap16/output cap56 unchanged), node-overflow guard, harness 22-byte/24-code budget + valid 15-byte case, pipeline LF digest `15df1108a153023e3b6f7d3c6efdca258c39bad02a0f8cecd859bcd49bb6e3b3`, B_hat pipeline 64218<=65000 e2e 73350/73550/73710<=74000. QnIR `[PENDING]`, QnLang `[PENDING]`.
+Verified code baseline `62180d5379317ea2746c0c380bb9ef3768d14012` = T194 sealed; T253 sealed `7d132a6b5fcf3e9c668ce3f923e8a9b02041aec7` (`main == origin/main`, pipeline cap24 Phase 2a.1 on top of T252 `5ed5098` QnIR eval-cbor/SHA/store-path perf). T254 (portal/README/nav sync) **stopped uncommitted for review** on top of T253. Seals: see git log/receipts (T250 `30ea369`, T251 `220a058`, T252 `5ed5098`, T253 `7d132a6`). `src/qnir` **128/128**. `src/qnlangc` **335/335 executed, 0 ignored, 0 dropped, full §4.1 gate sequential at T253** (A1 13/9.8s A2 6/37.8s A3 15/80.6s B 259/63.5s C1a 5/195.8s C1b 5/183.8s C1c 4/150.9s C1d 1/235.7s C2a 7/81.0s C2b 6/75.0s C2c 14/88.1s; C1a/C1b/C1d WARN>150s<300s). T253: pipeline.qnl cap(24) lex/parse stream+toks (nodes cap16/output cap56 unchanged), node-overflow guard, harness 22-byte/24-code budget + valid 15-byte case, pipeline LF digest `15df1108a153023e3b6f7d3c6efdca258c39bad02a0f8cecd859bcd49bb6e3b3`, B_hat pipeline 64218<=65000 e2e 73350/73550/73710<=74000. QnIR `[PENDING]`, QnLang `[PENDING]`.
 - Chronosa guardrails: read `docs/chronosa.md` (v0.3.1) before any implementation task touching dispatch, bootstrap seeds, calibration, projections, or non-promotion.
 
 ## Session-Boot Protocol
@@ -30,7 +30,7 @@ Verified code baseline `62180d5379317ea2746c0c380bb9ef3768d14012` = T194 sealed;
 
 ## Latest logs
 - QnIR: `docs/logs/qnir/index.md` - latest `t252-qnir-eval-optimization`.
-- QnLang: `docs/logs/qnlang/index.md` - latest `t253-pipeline-cap24`; T252 is QnIR-only (no qnlang receipt).
+- QnLang: `docs/logs/qnlang/index.md` - latest `t253-pipeline-cap24`; T254 portal/README/nav sync pending review; T252 is QnIR-only (no qnlang receipt).
 - Roadmap (proposal, non-promoted): `docs/logs/boc-u-guided-discovery-roadmap.md`.
 
 ## Open Alpha gaps
