@@ -24,70 +24,153 @@ const H0: [u32; 8] = [
     0x5be0cd19,
 ];
 
+/// T252: absorb exactly one 64-byte block into the chaining state. The
+/// message schedule and 64 rounds are unrolled in eight-round groups with a
+/// rotating variable order (no unsafe, no allocation).
+#[inline(always)]
+fn compress_block(h: &mut [u32; 8], block: &[u8]) {
+    let mut w = [0u32; 64];
+    for i in 0..16 {
+        let j = 4 * i;
+        w[i] = u32::from_be_bytes([block[j], block[j + 1], block[j + 2], block[j + 3]]);
+    }
+    for i in 16..64 {
+        let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
+        let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
+        w[i] = w[i - 16]
+            .wrapping_add(s0)
+            .wrapping_add(w[i - 7])
+            .wrapping_add(s1);
+    }
+    let (mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh) =
+        (h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7]);
+    macro_rules! round {
+        ($a:ident, $b:ident, $c:ident, $d:ident, $e:ident, $f:ident, $g:ident, $h:ident, $ki:expr, $wi:expr) => {{
+            let s1 = $e.rotate_right(6) ^ $e.rotate_right(11) ^ $e.rotate_right(25);
+            let ch = ($e & $f) ^ ((!$e) & $g);
+            let t1 = $h
+                .wrapping_add(s1)
+                .wrapping_add(ch)
+                .wrapping_add($ki)
+                .wrapping_add($wi);
+            let s0 = $a.rotate_right(2) ^ $a.rotate_right(13) ^ $a.rotate_right(22);
+            let maj = ($a & $b) ^ ($a & $c) ^ ($b & $c);
+            let t2 = s0.wrapping_add(maj);
+            $d = $d.wrapping_add(t1);
+            $h = t1.wrapping_add(t2);
+        }};
+    }
+    macro_rules! rounds8 {
+        ($base:expr) => {{
+            let base: usize = $base;
+            round!(a, b, c, d, e, f, g, hh, K[base], w[base]);
+            round!(hh, a, b, c, d, e, f, g, K[base + 1], w[base + 1]);
+            round!(g, hh, a, b, c, d, e, f, K[base + 2], w[base + 2]);
+            round!(f, g, hh, a, b, c, d, e, K[base + 3], w[base + 3]);
+            round!(e, f, g, hh, a, b, c, d, K[base + 4], w[base + 4]);
+            round!(d, e, f, g, hh, a, b, c, K[base + 5], w[base + 5]);
+            round!(c, d, e, f, g, hh, a, b, K[base + 6], w[base + 6]);
+            round!(b, c, d, e, f, g, hh, a, K[base + 7], w[base + 7]);
+        }};
+    }
+    rounds8!(0);
+    rounds8!(8);
+    rounds8!(16);
+    rounds8!(24);
+    rounds8!(32);
+    rounds8!(40);
+    rounds8!(48);
+    rounds8!(56);
+    h[0] = h[0].wrapping_add(a);
+    h[1] = h[1].wrapping_add(b);
+    h[2] = h[2].wrapping_add(c);
+    h[3] = h[3].wrapping_add(d);
+    h[4] = h[4].wrapping_add(e);
+    h[5] = h[5].wrapping_add(f);
+    h[6] = h[6].wrapping_add(g);
+    h[7] = h[7].wrapping_add(hh);
+}
+
 /// One SHA-256 digest of `msg` (32 bytes).
 pub fn sha256(msg: &[u8]) -> [u8; 32] {
     let mut h = H0;
-    // padded length: message + 0x80 + zeros + 8-byte big-endian bit length
-    let bit_len = (msg.len() as u64).wrapping_mul(8);
-    let mut padded = msg.to_vec();
-    padded.push(0x80);
-    while padded.len() % 64 != 56 {
-        padded.push(0);
+    // T252: full 64-byte blocks are absorbed directly from `msg` (zero-copy);
+    // only the final one or two padded blocks are staged in a 128-byte stack
+    // buffer.
+    let full = msg.len() & !63;
+    for chunk in msg[..full].chunks_exact(64) {
+        compress_block(&mut h, chunk);
     }
-    padded.extend_from_slice(&bit_len.to_be_bytes());
-
-    let mut w = [0u32; 64];
-    for chunk in padded.chunks_exact(64) {
-        for i in 0..16 {
-            w[i] = u32::from_be_bytes([
-                chunk[4 * i],
-                chunk[4 * i + 1],
-                chunk[4 * i + 2],
-                chunk[4 * i + 3],
-            ]);
-        }
-        for i in 16..64 {
-            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
-            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
-            w[i] = w[i - 16]
-                .wrapping_add(s0)
-                .wrapping_add(w[i - 7])
-                .wrapping_add(s1);
-        }
-        let (mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh) =
-            (h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7]);
-        for i in 0..64 {
-            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
-            let ch = (e & f) ^ ((!e) & g);
-            let t1 = hh
-                .wrapping_add(s1)
-                .wrapping_add(ch)
-                .wrapping_add(K[i])
-                .wrapping_add(w[i]);
-            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
-            let maj = (a & b) ^ (a & c) ^ (b & c);
-            let t2 = s0.wrapping_add(maj);
-            hh = g;
-            g = f;
-            f = e;
-            e = d.wrapping_add(t1);
-            d = c;
-            c = b;
-            b = a;
-            a = t1.wrapping_add(t2);
-        }
-        h[0] = h[0].wrapping_add(a);
-        h[1] = h[1].wrapping_add(b);
-        h[2] = h[2].wrapping_add(c);
-        h[3] = h[3].wrapping_add(d);
-        h[4] = h[4].wrapping_add(e);
-        h[5] = h[5].wrapping_add(f);
-        h[6] = h[6].wrapping_add(g);
-        h[7] = h[7].wrapping_add(hh);
+    let rem = &msg[full..];
+    let mut tail = [0u8; 128];
+    tail[..rem.len()].copy_from_slice(rem);
+    tail[rem.len()] = 0x80;
+    let bit_len = (msg.len() as u64).wrapping_mul(8);
+    if rem.len() < 56 {
+        tail[56..64].copy_from_slice(&bit_len.to_be_bytes());
+        compress_block(&mut h, &tail[..64]);
+    } else {
+        tail[120..128].copy_from_slice(&bit_len.to_be_bytes());
+        compress_block(&mut h, &tail[..64]);
+        compress_block(&mut h, &tail[64..128]);
     }
     let mut out = [0u8; 32];
     for (i, v) in h.iter().enumerate() {
         out[4 * i..4 * i + 4].copy_from_slice(&v.to_be_bytes());
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sha256;
+
+    fn hex(bytes: &[u8]) -> String {
+        const H: &[u8; 16] = b"0123456789abcdef";
+        let mut out = String::with_capacity(bytes.len() * 2);
+        for &b in bytes {
+            out.push(H[(b >> 4) as usize] as char);
+            out.push(H[(b & 0x0f) as usize] as char);
+        }
+        out
+    }
+
+    fn pattern(n: usize) -> Vec<u8> {
+        (0..n).map(|i| ((i * 37 + 11) & 0xff) as u8).collect()
+    }
+
+    #[test]
+    fn nist_known_answers() {
+        let cases: [(&[u8], &str); 3] = [
+            (b"", "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+            (b"abc", "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"),
+            (
+                b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq",
+                "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1",
+            ),
+        ];
+        for (msg, want) in cases {
+            assert_eq!(hex(&sha256(msg)), want);
+        }
+    }
+
+    #[test]
+    fn block_boundary_known_answers() {
+        // 55/56/63/64/65/119/120/128 straddle the one- vs two-block padding
+        // boundary and full-block absorption (reference digests from hashlib).
+        let cases: [(usize, &str); 9] = [
+            (0, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+            (55, "2900465fcb533e05a158fd2b3be0e5e3b03740d83060aa3580e0d98a96bf2384"),
+            (56, "31454ff48ef36af2f08fd511bdc37d9d5855ac23e992e5ff5445cb6b7674a674"),
+            (63, "5f6401b96532c36de4e65beec0409b69b1d181864c8009b7a04f43e5d56350d1"),
+            (64, "94eb5de4943613fd048dc93393ab06877405faa39c11f53e9386083339833e7e"),
+            (65, "fc518669b6eb4b4dd91827ecacef86689c725bd5bab888fd3b26dbb196eec954"),
+            (119, "b0dc41b1a384e2f1203f0351b38fbeaafceef577ce1191d5bfc25da39f721eae"),
+            (120, "5df24dd802ac26132ce608dcb5f09841eef039ee0f152acf98d26d17fe4e88e6"),
+            (128, "0aedd4856f8eba0963627336ad5144a9a7dbe12498e6066f0165fc97d8ddee4c"),
+        ];
+        for (n, want) in cases {
+            assert_eq!(hex(&sha256(&pattern(n))), want, "length {n}");
+        }
+    }
 }

@@ -39,6 +39,7 @@ mod value;
 use insn::{SrcInsn, *};
 use crate::cbor::Cbor;
 use std::fs;
+use std::io::Write as _;
 use value::{enc_value, Value};
 
 pub(crate) use interp::{
@@ -1875,7 +1876,13 @@ fn parse_src_insn(body: &str) -> SrcInsn {
 
 /// Lowercase hex of a byte slice (the transcript's digest rendering).
 fn to_hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for &b in bytes {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 0x0f) as usize] as char);
+    }
+    out
 }
 
 /// The implementation artifact's own identity (commitments §6.2): the
@@ -2097,6 +2104,8 @@ fn intent_has_emit(intent: &insn::Intent) -> bool {
 
 /// Standalone qir-enc-4 envelope execution (no QnLang content in this tool).
 fn eval_cbor(path: &str, budget: u64) {
+    let stdout = std::io::stdout();
+    let mut out = std::io::BufWriter::new(stdout.lock());
     let bytes = match fs::read(path) {
         Ok(b) => b,
         Err(e) => {
@@ -2107,17 +2116,19 @@ fn eval_cbor(path: &str, budget: u64) {
     let intent = match insn::decode_envelope(&bytes) {
         Ok(i) => i,
         Err(e) => {
-            println!("ENVELOPE {path} ({} bytes) decode: FAIL", bytes.len());
-            println!("CHANNEL_A (E_WIRE_MISMATCH, {}, envelope, expected a strict qir-enc-4/5 envelope, got {}, fix the emitter, receipt:qnir/--eval-cbor)", e, e);
-            println!("cause: E_WIRE_MISMATCH ({})", e);
-            println!("qir-verbalizer-1: E_WIRE_MISMATCH at {path}:1 — envelope decode; expected a strict qir-enc-4/5 envelope, got {e}; remedy fix the emitter");
+            writeln!(out, "ENVELOPE {path} ({} bytes) decode: FAIL", bytes.len()).unwrap();
+            writeln!(out, "CHANNEL_A (E_WIRE_MISMATCH, {}, envelope, expected a strict qir-enc-4/5 envelope, got {}, fix the emitter, receipt:qnir/--eval-cbor)", e, e).unwrap();
+            writeln!(out, "cause: E_WIRE_MISMATCH ({})", e).unwrap();
+            writeln!(out, "qir-verbalizer-1: E_WIRE_MISMATCH at {path}:1 — envelope decode; expected a strict qir-enc-4/5 envelope, got {e}; remedy fix the emitter").unwrap();
+            out.flush().unwrap();
             std::process::exit(1);
         }
     };
-    println!(
+    writeln!(
+        out,
         "ENVELOPE {path} ({} bytes) V = ({}, {}, {}) blocks={} callees={}",
         bytes.len(), intent.sem, intent.enc, intent.prof, intent.n_blocks, intent.callees.len()
-    );
+    ).unwrap();
     // T115: static edge well-formedness of the entry stream (target range and
     // edge-arity closure, semantics §2.6) is a gateway legality verdict, not
     // a wire malformation. Callee streams are validated at machine
@@ -2126,8 +2137,8 @@ fn eval_cbor(path: &str, budget: u64) {
         .ok_or_else(|| "the instruction stream is unreadable".to_string())
         .and_then(|st| insn::validate_stream_edges(&st, intent.n_blocks, intent.enc != "qir-enc-2"));
     if entry_edges.is_err() {
-        println!("outcome: REJECTION_BY_GATEWAY");
-        println!("cause: REJECTION_BY_GATEWAY");
+        writeln!(out, "outcome: REJECTION_BY_GATEWAY").unwrap();
+        writeln!(out, "cause: REJECTION_BY_GATEWAY").unwrap();
         return;
     }
     // T93: the closed V.prof registry (docs/dcc_profile.md §3) replaces the
@@ -2136,20 +2147,20 @@ fn eval_cbor(path: &str, budget: u64) {
     let profile = match bhat::profile_for_name(&intent.prof) {
         Some(p) => p,
         None => {
-            println!("outcome: REJECTION_BY_GATEWAY");
-            println!("cause: REJECTION_BY_GATEWAY");
+            writeln!(out, "outcome: REJECTION_BY_GATEWAY").unwrap();
+            writeln!(out, "cause: REJECTION_BY_GATEWAY").unwrap();
             return;
         }
     };
     let enc_ok = bhat::enc_rank(&intent.enc).map(|r| r <= profile.enc_max).unwrap_or(false);
     if !enc_ok {
-        println!("outcome: REJECTION_BY_GATEWAY");
-        println!("cause: REJECTION_BY_GATEWAY");
+        writeln!(out, "outcome: REJECTION_BY_GATEWAY").unwrap();
+        writeln!(out, "cause: REJECTION_BY_GATEWAY").unwrap();
         return;
     }
     if !profile.may_emit && intent_has_emit(&intent) {
-        println!("outcome: REJECTION_BY_GATEWAY");
-        println!("cause: REJECTION_BY_GATEWAY");
+        writeln!(out, "outcome: REJECTION_BY_GATEWAY").unwrap();
+        writeln!(out, "cause: REJECTION_BY_GATEWAY").unwrap();
         return;
     }
     // Declared call ceilings: exact call-chain depth from the encoded streams
@@ -2192,26 +2203,30 @@ fn eval_cbor(path: &str, budget: u64) {
         .unwrap_or_default();
     let depth = calls::declared_depth(&entry_targets, &callee_targets);
     if calls::calls_ok_with_limits(depth, max_frame_live, profile.c_max, profile.f_max).is_err() {
-        println!("outcome: REJECTION_BY_GATEWAY");
-        println!("cause: REJECTION_BY_GATEWAY");
+        writeln!(out, "outcome: REJECTION_BY_GATEWAY").unwrap();
+        writeln!(out, "cause: REJECTION_BY_GATEWAY").unwrap();
         return;
     }
     match run_vector(&bytes, budget, &profile, &[]) {
         Ok(run) => {
             // The compositional surrogate (callee interiors folded at OP_CALL
             // sites) is the admission bound actually used by the machine.
-            println!(
+            writeln!(
+                out,
                 "B_hat = {}",
                 run.bh.map(|v| v.to_string()).unwrap_or_else(|| "null".into())
-            );
+            ).unwrap();
+            // T252: the program root is independent of the record; hash the
+            // envelope once, not once per emitted record.
+            let prog_root = crate::sha256::sha256(&bytes);
             let recs: Vec<Vec<u8>> = run
                 .records
                 .iter()
-                .map(|r| encode_record(r, &crate::sha256::sha256(&bytes), [&intent.sem, &intent.enc, &intent.prof]))
+                .map(|r| encode_record(r, &prog_root, [&intent.sem, &intent.enc, &intent.prof]))
                 .collect();
             let root = trace_root(&recs.iter().map(|b| b.as_slice()).collect::<Vec<_>>());
             let p1 = final_p1_root(&run);
-            println!("cause: {}", run.cause);
+            writeln!(out, "cause: {}", run.cause).unwrap();
             for t in &run.trace {
                 let mnem = insn::op_name(t.tag).unwrap_or("UNKNOWN");
                 let io: Vec<String> = t.io_ids.iter().map(|b| to_hex(b)).collect();
@@ -2221,7 +2236,8 @@ fn eval_cbor(path: &str, budget: u64) {
                     .map(|(tag, id)| format!("({},[{}])", tag, id.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(",")))
                     .collect();
                 let rids: Vec<String> = t.receipt_ids.iter().map(|x| x.to_string()).collect();
-                println!(
+                writeln!(
+                    out,
                     "trace[{}]: prog={} pc=({},{}) op={}({}) io=[{}] out={} charge={} U refund={} U events=[{}] receipts=[{}] pre={} post={}",
                     t.step,
                     t.prog,
@@ -2237,7 +2253,7 @@ fn eval_cbor(path: &str, budget: u64) {
                     rids.join(","),
                     &to_hex(&t.pre)[..16],
                     &to_hex(&t.post)[..16]
-                );
+                ).unwrap();
             }
             let receipt_items: Vec<String> = run
                 .records
@@ -2245,23 +2261,27 @@ fn eval_cbor(path: &str, budget: u64) {
                 .flat_map(|r| r.receipt_ids.clone())
                 .map(|x| x.to_string())
                 .collect();
-            println!("receipts: {} [{}]", receipt_items.len(), receipt_items.join(","));
-            println!("outcome: {}", outcome_name(run.outcome));
-            println!("Work(E) = {} U", run.acc.charged);
-            println!("n = {}", run.records.len());
-            println!(
+            writeln!(out, "receipts: {} [{}]", receipt_items.len(), receipt_items.join(",")).unwrap();
+            writeln!(out, "outcome: {}", outcome_name(run.outcome)).unwrap();
+            writeln!(out, "Work(E) = {} U", run.acc.charged).unwrap();
+            writeln!(out, "n = {}", run.records.len()).unwrap();
+            writeln!(
+                out,
                 "reserved/charged/refunded = {}/{}/{} U",
                 run.acc.reserved, run.acc.charged, run.acc.refunded
-            );
-            println!("final P1 = {}", to_hex(&p1));
-            println!(
+            ).unwrap();
+            writeln!(out, "final P1 = {}", to_hex(&p1)).unwrap();
+            writeln!(
+                out,
                 "qir-trace-root-1 (scope = vector, n = {}, root = {})",
                 recs.len(),
                 to_hex(&root)
-            );
+            ).unwrap();
+            out.flush().unwrap();
         }
         Err(e) => {
-            println!("EVAL_FAIL {}", e);
+            writeln!(out, "EVAL_FAIL {}", e).unwrap();
+            out.flush().unwrap();
             std::process::exit(1);
         }
     }

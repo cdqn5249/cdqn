@@ -30,7 +30,8 @@ use crate::insn::{decode_envelope, op_name, token_type_name, Intent};
 use crate::sha256::sha256;
 use crate::value::{dec_value, enc_value, normalize_zoom, skip_value, w, words_of, Value, WordReader};
 use std::borrow::Cow;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
+use std::rc::Rc;
 
 // ------------------------------------------ artifact-wave parameters (P5–P8)
 // Declared by the corpus preamble; §2.6's own receipt vocabulary for the
@@ -135,7 +136,9 @@ enum Exec {
 
 #[derive(Clone, Debug)]
 struct ExecInsn {
-    op: Exec,
+    // T252: shared immutable op so the run loop can dispatch without cloning
+    // the instruction's operand vectors every step.
+    op: Rc<Exec>,
     start: usize,
     end: usize, // word span [start, end) in the stream's word list
 }
@@ -347,7 +350,7 @@ fn make_sids(
         let mut row = Vec::new();
         for ins in &b.insns {
             let defining = matches!(
-                ins.op,
+                ins.op.as_ref(),
                 Exec::Const { .. } | Exec::Cload { .. } | Exec::Tuple { .. }
                     | Exec::Field { .. } | Exec::Arith { .. } | Exec::Cmp { .. }
                     | Exec::Obs { .. } | Exec::ArrNew { .. } | Exec::ArrSet { .. }
@@ -434,7 +437,7 @@ pub(crate) fn peak_live_values(
         }
         for (ii, ins) in b.insns.iter().enumerate() {
             let nd = en + 1 + ii;
-            uses[nd] = exec_uses(&ins.op);
+            uses[nd] = exec_uses(ins.op.as_ref());
             if let Some(Some(sid)) = sids.get(bi).and_then(|r| r.get(ii)) {
                 defs[nd] = vec![*sid];
             }
@@ -443,7 +446,7 @@ pub(crate) fn peak_live_values(
                 let t = t as usize;
                 if t < blocks.len() { Some(entry_node[t]) } else { None }
             };
-            succ[nd] = match &ins.op {
+            succ[nd] = match ins.op.as_ref() {
                 Exec::Br { t, f, .. } => [entry_of(*t), entry_of(*f)].into_iter().flatten().collect(),
                 Exec::Jmp { target, .. } => entry_of(*target).into_iter().collect(),
                 Exec::Halt | Exec::Ret { .. } => Vec::new(),
@@ -501,7 +504,7 @@ pub(crate) fn stream_peak_live(stream: &[u8], argc: u64, max_tag: u64) -> Result
 fn validate_exec_edges(blocks: &[ExecBlock], n_blocks: usize) -> Result<(), String> {
     for b in blocks {
         for ins in &b.insns {
-            let (targets, edge_args): (&[u64], &[Vec<u64>]) = match &ins.op {
+            let (targets, edge_args): (&[u64], &[Vec<u64>]) = match ins.op.as_ref() {
                 Exec::Br { t, t_args, f, f_args, .. } => (
                     &[*t, *f][..],
                     &[t_args.clone(), f_args.clone()][..],
@@ -764,7 +767,7 @@ fn decode_exec_stream(stream: &[u8], max_tag: u64, _callee: bool) -> Result<Vec<
             };
             let _ = r.next("instruction")?; // trailing ext word
             insns.push(ExecInsn {
-                op,
+                op: Rc::new(op),
                 start,
                 end: r.i,
             });
@@ -787,7 +790,7 @@ fn back_edge_set(blocks: &[ExecBlock]) -> std::collections::BTreeSet<(usize, usi
     let mut edges: Vec<(usize, usize)> = Vec::new();
     for b in blocks {
         for ins in &b.insns {
-            match &ins.op {
+            match ins.op.as_ref() {
                 Exec::Br { t, f, .. } => {
                     edges.push((b.id as usize, *t as usize));
                     edges.push((b.id as usize, *f as usize));
@@ -1158,7 +1161,14 @@ struct Machine<'a> {
     /// are clone-on-write, never mutated in place; moves re-key via the
     /// is-container flag check), so cached bytes are bit-identical to
     /// recomputation and P1 is unchanged.
-    store_enc: BTreeMap<(u64, u64), (bool, Vec<u8>)>,
+    store_enc: HashMap<(u64, u64), (bool, Vec<u8>)>,
+    /// T252: sorted `(sid, iid)` store keys maintained incrementally on every
+    /// store insertion (mint / container bind / move re-key), mirroring the
+    /// Python artifact's `_store_keys_sorted`; avoids a collect+sort per step.
+    store_keys_sorted: Vec<(u64, u64)>,
+    /// T252: previous store-segment length, used to preallocate the next
+    /// `config_p2` store segment without changing its bytes.
+    store_seg_cap: usize,
     /// T166: memoized pool row encodings keyed by the full token field
     /// tuple (state/tier transitions miss and recompute once).
     pool_enc: HashMap<(u64, u64, u64, u64, u64, u64, u64), Vec<u8>>,
@@ -1295,7 +1305,7 @@ impl<'a> Machine<'a> {
         let mut check_calls = |blocks: &[ExecBlock], caller_callee: Option<usize>| -> Result<(), String> {
             for eb in blocks {
                 for ins in &eb.insns {
-                    if let Exec::Call { callee, argc, retc, .. } = &ins.op {
+                    if let Exec::Call { callee, argc, retc, .. } = ins.op.as_ref() {
                         let cid = *callee as usize;
                         if cid >= n_cal {
                             return Err(format!("unknown callee_id {} (K6a)", callee));
@@ -1431,7 +1441,9 @@ impl<'a> Machine<'a> {
             pending_miss: None,
             fatal_selected: None,
             containers: HashMap::new(),
-            store_enc: BTreeMap::new(),
+            store_enc: HashMap::new(),
+            store_keys_sorted: Vec::new(),
+            store_seg_cap: 0,
             pool_enc: HashMap::new(),
             callee_blocks,
             callee_sids,
@@ -1453,12 +1465,12 @@ impl<'a> Machine<'a> {
     /// the table's order; a value inside CBOR rides as the byte string of
     /// its §2.6 word encoding).
     fn config_p2(&mut self, pc: (u64, u64)) -> Vec<u8> {
-        // T166: store/pool segments assembled from memoized per-entry
+        // T166/T252: store/pool segments assembled from memoized per-entry
         // encodings (immutable minted values; container moves re-key and
         // are caught by the is-container flag). Byte-identical to encoding
         // the rebuilt nested Cbor lists: an array segment is its head plus
         // the concatenation of its encoded entries.
-        let mut store_seg = Vec::new();
+        let mut store_seg = Vec::with_capacity(self.store_seg_cap.max(9));
         let mut pool_seg = Vec::new();
         {
             let Machine {
@@ -1467,19 +1479,14 @@ impl<'a> Machine<'a> {
                 containers,
                 store,
                 pool,
+                store_keys_sorted,
                 ..
             } = self;
-            let mut store_ids: Vec<(u64, u64)> = store.keys().copied().collect();
-            store_ids.sort();
-            store_seg.extend_from_slice(&cbor::head(4, store_ids.len() as u64));
-            for &(sid, iid) in &store_ids {
-                let key = (sid, iid);
+            store_seg.extend_from_slice(&cbor::head(4, store_keys_sorted.len() as u64));
+            for &key in store_keys_sorted.iter() {
+                let (sid, iid) = key;
                 let is_cont = containers.contains_key(&key);
-                let needs = match store_enc.get(&key) {
-                    Some((c, _)) => *c != is_cont,
-                    None => true,
-                };
-                if needs {
+                let e = store_enc.entry(key).or_insert_with(|| {
                     let vb = if is_cont {
                         containers[&key].canonical_bytes()
                     } else {
@@ -1490,9 +1497,24 @@ impl<'a> Machine<'a> {
                         Cbor::UInt(iid),
                         Cbor::Bytes(vb),
                     ]));
-                    store_enc.insert(key, (is_cont, ent));
+                    (is_cont, ent)
+                });
+                if e.0 != is_cont {
+                    let vb = if is_cont {
+                        containers[&key].canonical_bytes()
+                    } else {
+                        enc_value(&store[&key])
+                    };
+                    *e = (
+                        is_cont,
+                        cbor::encode(&Cbor::Array(vec![
+                            Cbor::UInt(sid),
+                            Cbor::UInt(iid),
+                            Cbor::Bytes(vb),
+                        ])),
+                    );
                 }
-                store_seg.extend_from_slice(&store_enc[&key].1);
+                store_seg.extend_from_slice(&e.1);
             }
             let mut pool_sorted: Vec<&Token> = pool.iter().collect();
             pool_sorted.sort_by_key(|t| full_id(t));
@@ -1513,6 +1535,7 @@ impl<'a> Machine<'a> {
                 pool_seg.extend_from_slice(row);
             }
         }
+        self.store_seg_cap = store_seg.len();
         // T115: component 2 carries the current block instance's bound
         // arguments as `[static id, instance id]` pairs in declared order.
         // Empty (every frozen vector) reproduces the committed bytes exactly.
@@ -1583,10 +1606,21 @@ impl<'a> Machine<'a> {
             .saturating_sub(self.acc.refunded)
     }
 
+    /// T252: insert a store value and keep `store_keys_sorted` in exact
+    /// ascending `(sid, iid)` order (the persistent store never removes keys;
+    /// moves may re-key under a new sid while retaining the old key, mirroring
+    /// the Python artifact).
+    fn store_insert(&mut self, key: (u64, u64), value: Value) {
+        if let Err(pos) = self.store_keys_sorted.binary_search(&key) {
+            self.store_keys_sorted.insert(pos, key);
+        }
+        self.store.insert(key, value);
+    }
+
     fn mint(&mut self, sid: u64, value: Value) {
         let iid = self.next_iid;
         self.next_iid += 1;
-        self.store.insert((sid, iid), value);
+        self.store_insert((sid, iid), value);
         self.current.insert(sid, iid);
     }
 
@@ -1728,24 +1762,20 @@ impl<'a> Machine<'a> {
         loop {
             let blk = pc.0 as usize;
             let idx = pc.1 as usize;
-            let (cur_sids, span) = if prog == 0 {
-                (sids.clone(), self.blocks[blk].insns[idx].start..self.blocks[blk].insns[idx].end)
+            let (start, end, cur_sid, op) = if prog == 0 {
+                let ins = &self.blocks[blk].insns[idx];
+                (ins.start, ins.end, sids[blk][idx], Rc::clone(&ins.op))
             } else {
-                let cb = &self.callee_blocks[prog - 1];
-                (self.callee_sids[prog - 1].clone(), cb[blk].insns[idx].start..cb[blk].insns[idx].end)
-            };
-            let ins = if prog == 0 {
-                self.blocks[blk].insns[idx].clone()
-            } else {
-                self.callee_blocks[prog - 1][blk].insns[idx].clone()
+                let ins = &self.callee_blocks[prog - 1][blk].insns[idx];
+                (ins.start, ins.end, self.callee_sids[prog - 1][blk][idx], Rc::clone(&ins.op))
             };
             let decoded = if prog == 0 {
                 self.decoded_at(blk, idx)
             } else {
-                words_to_bytes(&self.callee_words[prog - 1][span.clone()])
+                words_to_bytes(&self.callee_words[prog - 1][start..end])
             };
             let tag = words_of(&decoded)?[0];
-            let c = match &ins.op {
+            let c = match op.as_ref() {
                 Exec::Hash { b_bnd, .. } => bhat::hash_charge(*b_bnd),
                 _ => bhat::charge_of(self.profile, tag),
             };
@@ -1758,7 +1788,7 @@ impl<'a> Machine<'a> {
             // transition, so the latch attempt is reported as
             // "trip ceiling exceeded", not fuel exhaustion.
             if self.escrow_open {
-                let ceiling_hit = match &ins.op {
+                let ceiling_hit = match op.as_ref() {
                     Exec::Jmp { target, .. } => self.check_ceiling(prog, pc, *target, 0).is_err(),
                     Exec::Br { cc, cond, t, f, .. } => {
                         match self.ref_int(*cond) {
@@ -1793,7 +1823,7 @@ impl<'a> Machine<'a> {
             }
             self.last_tag = tag;
             self.last_defining = matches!(
-                ins.op,
+                op.as_ref(),
                 Exec::Const { .. } | Exec::Cload { .. } | Exec::Tuple { .. }
                     | Exec::Field { .. } | Exec::Arith { .. } | Exec::Cmp { .. }
                     | Exec::Obs { .. } | Exec::ArrNew { .. } | Exec::ArrSet { .. }
@@ -1804,14 +1834,14 @@ impl<'a> Machine<'a> {
                     | Exec::Bitwise { .. } | Exec::Hash { .. }
             );
             self.last_sid = if self.last_defining {
-                cur_sids[blk][idx].unwrap_or(0)
+                cur_sid.unwrap_or(0)
             } else {
                 0
             };
             let transfer =
                 match {
                     self.step_receipt_ids.clear();
-                    self.dispatch(&ins.op, pc, prog, &mut events, &mut io_ids, &cur_sids)
+                    self.dispatch(op.as_ref(), pc, prog, &mut events, &mut io_ids, cur_sid)
                 } {
                     Ok(t) => t,
                     Err(f) => {
@@ -1983,7 +2013,7 @@ impl<'a> Machine<'a> {
                         if let Some(c) = self.containers.remove(&(from_sid, iid)) {
                             self.containers.insert((f.ret_sid, iid), c);
                         }
-                        self.store.insert((f.ret_sid, iid), Value::int(0));
+                        self.store_insert((f.ret_sid, iid), Value::int(0));
                         self.current.insert(f.ret_sid, iid);
                         prog = f.ret_prog;
                         pc = (f.ret_pc.0, f.ret_pc.1 + 1);
@@ -1994,11 +2024,6 @@ impl<'a> Machine<'a> {
                 Transfer::Halt => unreachable!(),
             }
         }
-    }
-
-    fn sid_for(op: &Exec, pc: (u64, u64), sids: &[Vec<Option<u64>>]) -> u64 {
-        let _ = op;
-        sids[pc.0 as usize][pc.1 as usize].unwrap_or(0)
     }
 
     /// T149 (§8.2.1): a moved container instance must satisfy its declared
@@ -2041,7 +2066,7 @@ impl<'a> Machine<'a> {
         let iid = self.next_iid;
         self.next_iid += 1;
         self.containers.insert((sid, iid), c);
-        self.store.insert((sid, iid), Value::int(0)); // opaque handle, same instance
+        self.store_insert((sid, iid), Value::int(0)); // opaque handle, same instance
         self.current.insert(sid, iid);
     }
 
@@ -2067,12 +2092,12 @@ impl<'a> Machine<'a> {
         prog: usize,
         events: &mut Vec<(u64, [u64; 5])>,
         io_ids: &mut Vec<Vec<u8>>,
-        sids: &[Vec<Option<u64>>],
+        cur_sid: Option<u64>,
     ) -> Result<Option<Transfer>, FatalErr> {
         let etc = || FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: Cow::Borrowed("EXPRESSION_TOO_COMPLEX") };
         match op {
             Exec::Const { imm, bound } => {
-                let sid = sids[pc.0 as usize][pc.1 as usize].unwrap();
+                let sid = cur_sid.unwrap();
                 match value_as_i128(imm, "immediate") {
                     Ok(v) => {
                         if v > *bound {
@@ -2125,7 +2150,7 @@ impl<'a> Machine<'a> {
                         }
                     }
                 }
-                let sid = sids[pc.0 as usize][pc.1 as usize].unwrap();
+                let sid = cur_sid.unwrap();
                 self.mint(sid, Value::Tuple(comps));
                 Ok(None)
             }
@@ -2140,7 +2165,7 @@ impl<'a> Machine<'a> {
                     Value::Tuple(fs) => fs.get(*idx as usize).cloned().ok_or_else(|| etc())?,
                     _ => return Err(etc()),
                 };
-                let sid = sids[pc.0 as usize][pc.1 as usize].unwrap();
+                let sid = cur_sid.unwrap();
                 self.mint(sid, comp);
                 Ok(None)
             }
@@ -2155,7 +2180,7 @@ impl<'a> Machine<'a> {
                     if vi > *bound {
                         return Err(etc());
                     }
-                    let sid = sids[pc.0 as usize][pc.1 as usize].unwrap();
+                    let sid = cur_sid.unwrap();
                     self.mint(sid, v);
                     Ok(None)
                 } else {
@@ -2171,7 +2196,7 @@ impl<'a> Machine<'a> {
                 }
             }
             Exec::Arith { tag, a, b, bound } => {
-                let sid = sids[pc.0 as usize][pc.1 as usize].unwrap();
+                let sid = cur_sid.unwrap();
                 if *tag == 8 {
                     // §2.3's division rule: the zero divisor births the
                     // domain error; the quotient truncates toward zero
@@ -2221,7 +2246,7 @@ impl<'a> Machine<'a> {
                 if r > *bound {
                     return Err(etc());
                 }
-                let sid = sids[pc.0 as usize][pc.1 as usize].unwrap();
+                let sid = cur_sid.unwrap();
                 self.mint(sid, Value::int(r));
                 Ok(None)
             }
@@ -2243,7 +2268,7 @@ impl<'a> Machine<'a> {
                         }
                     }
                     let r = cmp_under_n(&x, &y)?;
-                    let sid = sids[pc.0 as usize][pc.1 as usize].unwrap();
+                    let sid = cur_sid.unwrap();
                     self.mint(sid, Value::int(r));
                     return Ok(None);
                 }
@@ -2255,7 +2280,7 @@ impl<'a> Machine<'a> {
                 } else {
                     0
                 };
-                let sid = sids[pc.0 as usize][pc.1 as usize].unwrap();
+                let sid = cur_sid.unwrap();
                 self.mint(sid, Value::int(r));
                 Ok(None)
             }
@@ -2288,7 +2313,7 @@ impl<'a> Machine<'a> {
                     .pool
                     .iter()
                     .any(|t| t.ttype == *ttype && t.state == STATE_OUTSTANDING);
-                let sid = sids[pc.0 as usize][pc.1 as usize].unwrap();
+                let sid = cur_sid.unwrap();
                 self.mint(sid, Value::int(if present { 1 } else { 0 }));
                 Ok(None)
             }
@@ -2333,13 +2358,13 @@ impl<'a> Machine<'a> {
             Exec::ArrNew { cap, elem } => {
                 let c = containers::Container::new(containers::ARRAY_RRB16, *cap, *elem)
                     .map_err(|e| FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: Cow::Owned(e) })?;
-                self.put_container(Self::sid_for(op, pc, sids), c);
+                self.put_container(cur_sid.unwrap_or(0), c);
                 Ok(None)
             }
             Exec::TblNew { cap, elem } => {
                 let c = containers::Container::new(containers::TABLE_MBTREE16, *cap, *elem)
                     .map_err(|e| FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: Cow::Owned(e) })?;
-                self.put_container(Self::sid_for(op, pc, sids), c);
+                self.put_container(cur_sid.unwrap_or(0), c);
                 Ok(None)
             }
             Exec::ArrLen { a, bound } | Exec::TblLen { a, bound } => {
@@ -2347,7 +2372,7 @@ impl<'a> Machine<'a> {
                 if c.len() as i128 > *bound {
                     return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: Cow::Borrowed("EXPRESSION_TOO_COMPLEX") });
                 }
-                let sid = Self::sid_for(op, pc, sids);
+                let sid = cur_sid.unwrap_or(0);
                 self.mint(sid, Value::int(c.len() as i128));
                 Ok(None)
             }
@@ -2358,7 +2383,7 @@ impl<'a> Machine<'a> {
                 if v > *bound {
                     return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: Cow::Borrowed("val > bound") });
                 }
-                let sid = Self::sid_for(op, pc, sids);
+                let sid = cur_sid.unwrap_or(0);
                 self.mint(sid, Value::int(v));
                 Ok(None)
             }
@@ -2369,7 +2394,7 @@ impl<'a> Machine<'a> {
                 if v > *vbound {
                     return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: Cow::Borrowed("EXPRESSION_TOO_COMPLEX") });
                 }
-                let sid = Self::sid_for(op, pc, sids);
+                let sid = cur_sid.unwrap_or(0);
                 self.mint(sid, Value::int(v));
                 Ok(None)
             }
@@ -2383,7 +2408,7 @@ impl<'a> Machine<'a> {
                     c.set_key(i as u64, v)
                 }
                 .map_err(|e| FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: Cow::Owned(e) })?;
-                let sid = Self::sid_for(op, pc, sids);
+                let sid = cur_sid.unwrap_or(0);
                 self.put_container(sid, next);
                 Ok(None)
             }
@@ -2394,7 +2419,7 @@ impl<'a> Machine<'a> {
                     if v > *bound {
                         return Err(FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: Cow::Borrowed("EXPRESSION_TOO_COMPLEX") });
                     }
-                    let sid = Self::sid_for(op, pc, sids);
+                    let sid = cur_sid.unwrap_or(0);
                     self.mint(sid, Value::int(v));
                     return Ok(None);
                 }
@@ -2426,7 +2451,7 @@ impl<'a> Machine<'a> {
                     items.push((k as u64, v));
                 }
                 let next = c.batch(&items).map_err(|e| FatalErr { ttype: TT_EXPRESSION_TOO_COMPLEX, reason: Cow::Owned(e) })?;
-                let sid = Self::sid_for(op, pc, sids);
+                let sid = cur_sid.unwrap_or(0);
                 self.put_container(sid, next);
                 Ok(None)
             }
@@ -2437,7 +2462,7 @@ impl<'a> Machine<'a> {
                 for w in d {
                     fields.push(Value::int(w as i128));
                 }
-                let sid = Self::sid_for(op, pc, sids);
+                let sid = cur_sid.unwrap_or(0);
                 self.mint(sid, Value::Tuple(fields));
                 Ok(None)
             }
@@ -2528,10 +2553,10 @@ impl<'a> Machine<'a> {
                     if let Some(c) = self.containers.remove(&(csid, iid)) {
                         self.containers.insert((callee_sid, iid), c);
                     }
-                    self.store.insert((callee_sid, iid), Value::int(0));
+                    self.store_insert((callee_sid, iid), Value::int(0));
                     self.current.insert(callee_sid, iid);
                 }
-                let ret_sid = Self::sid_for(op, pc, sids);
+                let ret_sid = cur_sid.unwrap_or(0);
                 let ret_bound = match rets.first() {
                     Some(BoundSig::Scalar { bound, .. }) => *bound,
                     _ => 0,
@@ -2649,7 +2674,7 @@ impl<'a> Machine<'a> {
                     }
                     _ => unreachable!(),
                 };
-                let sid = Self::sid_for(op, pc, sids);
+                let sid = cur_sid.unwrap_or(0);
                 self.mint(sid, Value::int(r as i128));
                 Ok(None)
             }
@@ -2667,7 +2692,7 @@ impl<'a> Machine<'a> {
                         Value::int(u64::from_be_bytes([c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]]) as i128)
                     })
                     .collect();
-                let sid = Self::sid_for(op, pc, sids);
+                let sid = cur_sid.unwrap_or(0);
                 self.mint(sid, Value::Tuple(fields));
                 Ok(None)
             }
