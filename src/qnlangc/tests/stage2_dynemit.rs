@@ -20,7 +20,7 @@ const PIN_TYPES_CRLF: &str = "be1e5d8919845ffdd5d3ab80576edb6a33df05855a1b8c5218
 const PIN_LEXER_LF: &str = "b768079d5be004d8f77269d37b5d51eeee76b43597b037c3fd2ff3a454fe9cc3";
 const PIN_PARSER_LF: &str = "4fc0fcc616885d29f4f39dc6165caac75151c46c1e532e5b4be85faedc3fa990";
 const PIN_EMIT_LF: &str = "c988dd149dd86c320493c1a6591b542022b6aa8ac49534b227a2bf16fb457007";
-const PIN_PIPELINE_LF: &str = "d2e885cf16c365999ae5a602981d377827c00acc4f9c327dbad91f4e1d80a186";
+const PIN_PIPELINE_LF: &str = "15df1108a153023e3b6f7d3c6efdca258c39bad02a0f8cecd859bcd49bb6e3b3";
 const PIN_CBOR: &str = "67e02e4228d062926c353bbfb44af4798b42f27417cb46cfa72669770a34e766";
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -387,12 +387,12 @@ fn dynemit_sub00_byte_exact() {
 
 #[test]
 fn dynemit_pipeline_e2e_add34_byte_exact() {
-    run_case_e2e("e2eadd", "3+4->x;;;;", "Q(3)+Q(4)", 428, 54, 60000, 44, 6, 7);
+    run_case_e2e("e2eadd", "3+4->x;;;;", "Q(3)+Q(4)", 428, 54, 74000, 44, 6, 7);
 }
 
 #[test]
 fn dynemit_pipeline_e2e_sub94_byte_exact() {
-    run_case_e2e("e2esub", "9-4->x;;;;", "Q(9)-Q(4)", 428, 54, 60000, 44, 6, 5);
+    run_case_e2e("e2esub", "9-4->x;;;;", "Q(9)-Q(4)", 428, 54, 74000, 44, 6, 5);
 }
 
 #[test]
@@ -436,16 +436,16 @@ fn parse_bhat(out: &str) -> u64 {
 /// T165 end-to-end wiring driver: byte array -> `pipeline::lex_all` ->
 /// `pipeline::parse_all` -> `dynemit::build_words` -> `frame_envelope`.
 fn driver_src_e2e(stream: &str, word_len: usize) -> String {
-    // T240: same loud stream-cap discipline as the pipeline harness —
-    // assert the 14-byte budget (16 codes incl. terminators), never truncate.
+    // T253: same loud stream-cap discipline as the pipeline harness —
+    // assert the 22-byte budget (24 codes incl. terminators), never truncate.
     assert!(
-        stream.len() <= 14,
-        "seed driver stream cap: {stream:?} exceeds the 14-byte stream budget (16 codes incl. terminators)"
+        stream.len() <= 22,
+        "seed driver stream cap: {stream:?} exceeds the 22-byte stream budget (24 codes incl. terminators)"
     );
     let mut codes: Vec<u64> = vec![0];
     codes.extend(stream.bytes().map(|b| b as u64));
     codes.push(0);
-    while codes.len() < 16 {
+    while codes.len() < 24 {
         codes.push(0);
     }
     let mut s = String::new();
@@ -459,16 +459,16 @@ fn driver_src_e2e(stream: &str, word_len: usize) -> String {
         stage1_pin("dynemit.qnl")
     ));
     s.push_str("Q(type) TT : u64;\nQ(anchor) zz : Q(0) : TT;\n");
-    s.push_str("Q(arr_new)<u64, cap(16)> -> arr : Q(array)<u64, cap(16)>;\n");
+    s.push_str("Q(arr_new)<u64, cap(24)> -> arr : Q(array)<u64, cap(24)>;\n");
     let mut prev = "arr".to_string();
     for (i, c) in codes.iter().enumerate() {
         s.push_str(&format!(
-            "Q(store)({prev}, Q({c})) -> b{i} : Q(array)<u64, cap(16)>;\n"
+            "Q(store)({prev}, Q({c})) -> b{i} : Q(array)<u64, cap(24)>;\n"
         ));
         prev = format!("b{i}");
     }
     s.push_str(&format!(
-        "pipeline::lex_all({prev}) -> toks : Q(array)<u64, cap(16)>;\n"
+        "pipeline::lex_all({prev}) -> toks : Q(array)<u64, cap(24)>;\n"
     ));
     s.push_str("pipeline::parse_all(toks) -> nodes : Q(array)<u64, cap(16)>;\n");
     s.push_str("dynemit::build_words(nodes) -> words : Q(array)<u64, cap(64)>;\n");
@@ -555,22 +555,22 @@ fn run_case_e2e(
 
 #[test]
 fn dynemit_pipeline_e2e_lit_zero_byte_exact() {
-    // Bound 60000 unchanged; T206 re-measured the builder (unpaired-bind
-    // guard added to dynemit) at DP == QnIR == 48192 on this host.
-    run_case_e2e("e2e", "0->x;;;;", "Q(0)", 283, 36, 60000, 36, 4, 0);
+    // T253: cap raised 60000 -> 74000; cap(24) pipeline folds raise the
+    // measured builder to DP == QnIR == 73350 on this host.
+    run_case_e2e("e2e", "0->x;;;;", "Q(0)", 283, 36, 74000, 36, 4, 0);
 }
 
 #[test]
 fn dynemit_pipeline_e2e_multi2_byte_exact() {
-    // Bound 60000 unchanged; T206 re-measured the builder at
-    // DP == QnIR == 48392 on this host.
+    // T253: cap raised 60000 -> 74000; cap(24) pipeline folds raise the
+    // measured builder to DP == QnIR == 73550 on this host.
     run_case_e2e(
         "e2emulti",
         "3->a; 4->b;",
         "Q(3)->a:T; Q(4)->b:T;",
         364,
         46,
-        60000,
+        74000,
         40,
         5,
         4,
@@ -678,6 +678,6 @@ fn dynemit_incomplete_bind_fails_closed_empty_frame() {
 #[test]
 #[should_panic(expected = "seed driver stream cap")]
 fn dynemit_overlong_stream_rejected_loudly() {
-    // T240: same loud stream-cap discipline as the pipeline harness.
-    let _ = driver_src_e2e("0123456789abcdef", 36);
+    // T253: same loud stream-cap discipline as the pipeline harness.
+    let _ = driver_src_e2e("0123456789abcdef0123456", 36);
 }

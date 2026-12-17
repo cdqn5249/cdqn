@@ -10,5 +10,10 @@ description = "Stage 0 QnLang Rung-0 parser, CAE-AST builder and 14-gate checker
 # no per-target opt-level, so the integration test binaries inherit this too;
 # it is the finest granularity the tool offers. No `package.*` row is needed:
 # the crate has zero dependencies.
+# T253: strip debug info from test-profile builds to permanently eliminate
+# the multi-GB Windows MSVC test .pdb bloat.
+[profile.test]
+debug = 0
+
 [profile.test.package.qnlangc]
 opt-level = 2

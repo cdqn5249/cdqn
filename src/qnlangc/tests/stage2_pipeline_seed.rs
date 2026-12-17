@@ -159,18 +159,18 @@ fn setup(tag: &str) -> PathBuf {
 }
 
 fn driver_src(stream: &str) -> String {
-    // T240: the 16-code driver budget (incl. both terminators) is asserted,
+    // T253: the 24-code driver budget (incl. both terminators) is asserted,
     // never silently truncated — an overlong stream is a harness authoring
     // error and must fail loudly with the cap named (seed-cap raises are a
     // seed wave with re-pins, not a truncation).
     assert!(
-        stream.len() <= 14,
-        "seed driver stream cap: {stream:?} exceeds the 14-byte stream budget (16 codes incl. terminators)"
+        stream.len() <= 22,
+        "seed driver stream cap: {stream:?} exceeds the 22-byte stream budget (24 codes incl. terminators)"
     );
     let mut codes: Vec<u64> = vec![0];
     codes.extend(stream.bytes().map(|b| b as u64));
     codes.push(0);
-    while codes.len() < 16 {
+    while codes.len() < 24 {
         codes.push(0);
     }
     let mut s = String::new();
@@ -180,16 +180,16 @@ fn driver_src(stream: &str) -> String {
         pipeline_pin()
     ));
     s.push_str("Q(type) TT : u64;\nQ(anchor) zz : Q(0) : TT;\n");
-    s.push_str("Q(arr_new)<u64, cap(16)> -> arr : Q(array)<u64, cap(16)>;\n");
+    s.push_str("Q(arr_new)<u64, cap(24)> -> arr : Q(array)<u64, cap(24)>;\n");
     let mut prev = "arr".to_string();
     for (i, c) in codes.iter().enumerate() {
         s.push_str(&format!(
-            "Q(store)({prev}, Q({c})) -> b{i} : Q(array)<u64, cap(16)>;\n"
+            "Q(store)({prev}, Q({c})) -> b{i} : Q(array)<u64, cap(24)>;\n"
         ));
         prev = format!("b{i}");
     }
     s.push_str(&format!(
-        "pipeline::lex_all({prev}) -> toks : Q(array)<u64, cap(16)>;\n"
+        "pipeline::lex_all({prev}) -> toks : Q(array)<u64, cap(24)>;\n"
     ));
     s.push_str("pipeline::parse_all(toks) -> nodes : Q(array)<u64, cap(16)>;\n");
     s.push_str("pipeline::emit_program(nodes) -> words : Q(array)<u64, cap(56)>;\n");
@@ -214,13 +214,11 @@ fn run_case(tag: &str, stream: &str, expr: &str, len: usize, work: u64, n_insn: 
         "qir-enc-5 ({tag}): {:?}",
         ok5.diagnostics.iter().map(|x| &x.code).collect::<Vec<_>>()
     );
-    // Measured pipeline B_hat = 38572 for every case (same stage shapes;
-    // T205 parse_all pad blocks plus the T206 unpaired-bind guard and
-    // `astx`/`astbx` safe-word select, +216 over the 38356 baseline);
-    // T245: parser SUB support (+20 statements in parse_step) raises the
-    // measured pipeline B_hat to 40980; cap raised 40000 -> 42000.
-    // 42000 is the smallest honest round bound above it.
-    assert!(ok5.b_hat.unwrap() <= 42000, "B_hat budget ({tag}): {}", ok5.b_hat.unwrap());
+    // T253: measured pipeline B_hat = 64218 for every case (same stage
+    // shapes; cap(24) lex/parse folds plus the 23-block parse pad chain,
+    // +23238 over the sealed T245 40980); cap raised 42000 -> 65000.
+    // 65000 is the smallest honest round bound above it.
+    assert!(ok5.b_hat.unwrap() <= 65000, "B_hat budget ({tag}): {}", ok5.b_hat.unwrap());
 
     let cbor = d.join("driver.cbor");
     std::fs::write(&cbor, ok5.cbor.as_ref().unwrap()).unwrap();
@@ -297,6 +295,14 @@ fn pipeline_add34_byte_exact() {
     run_case("add34", "3+4->x; a->b;;", "Q(3)+Q(4)", 428, 44, 6, 7);
 }
 
+// T253: valid 15-byte stream (above the old 14-byte harness budget) exercises
+// the widened cap(24) lex/parse traversal end-to-end with byte-exact
+// reference agreement and Rust == Python parity.
+#[test]
+fn pipeline_long_add34_stream_byte_exact() {
+    run_case("longadd", "3+4->x;200->y;;", "Q(3)+Q(4)", 428, 44, 6, 7);
+}
+
 #[test]
 fn pipeline_add00_byte_exact() {
     run_case("add00", "0+0->x; a->b;;", "Q(0)+Q(0)", 412, 44, 6, 0);
@@ -358,8 +364,8 @@ fn pipeline_invalid_syntax_sentinel_empty_parity() {
         "qir-enc-5 (sentinel): {:?}",
         ok5.diagnostics.iter().map(|x| &x.code).collect::<Vec<_>>()
     );
-    // Same honest bound as run_case (measured pipeline B_hat = 38572).
-    assert!(ok5.b_hat.unwrap() <= 42000, "B_hat budget (sentinel)");
+    // Same honest bound as run_case (T253 measured pipeline B_hat = 64218).
+    assert!(ok5.b_hat.unwrap() <= 65000, "B_hat budget (sentinel)");
 
     let cbor = d.join("driver.cbor");
     std::fs::write(&cbor, ok5.cbor.as_ref().unwrap()).unwrap();
@@ -392,10 +398,10 @@ fn pipeline_short_invalid_stream_sentinel_empty_parity() {
     let mut codes: Vec<u64> = vec![0];
     codes.extend(stream.bytes().map(|b| b as u64));
     codes.push(0);
-    while codes.len() < 16 {
+    while codes.len() < 24 {
         codes.push(0);
     }
-    codes.truncate(16);
+    codes.truncate(24);
     let mut text = String::new();
     text.push_str("Q(dcc) d;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\n");
     text.push_str(&format!(
@@ -403,16 +409,16 @@ fn pipeline_short_invalid_stream_sentinel_empty_parity() {
         pipeline_pin()
     ));
     text.push_str("Q(type) TT : u64;\nQ(anchor) zz : Q(0) : TT;\n");
-    text.push_str("Q(arr_new)<u64, cap(16)> -> arr : Q(array)<u64, cap(16)>;\n");
+    text.push_str("Q(arr_new)<u64, cap(24)> -> arr : Q(array)<u64, cap(24)>;\n");
     let mut prev = "arr".to_string();
     for (i, c) in codes.iter().enumerate() {
         text.push_str(&format!(
-            "Q(store)({prev}, Q({c})) -> b{i} : Q(array)<u64, cap(16)>;\n"
+            "Q(store)({prev}, Q({c})) -> b{i} : Q(array)<u64, cap(24)>;\n"
         ));
         prev = format!("b{i}");
     }
     text.push_str(&format!(
-        "pipeline::lex_all({prev}) -> toks : Q(array)<u64, cap(16)>;\n"
+        "pipeline::lex_all({prev}) -> toks : Q(array)<u64, cap(24)>;\n"
     ));
     text.push_str("pipeline::parse_all(toks) -> nodes : Q(array)<u64, cap(16)>;\n");
     text.push_str("pipeline::emit_program(nodes) -> words : Q(array)<u64, cap(56)>;\n");
@@ -430,7 +436,7 @@ fn pipeline_short_invalid_stream_sentinel_empty_parity() {
         "qir-enc-5 (short sentinel): {:?}",
         ok5.diagnostics.iter().map(|x| &x.code).collect::<Vec<_>>()
     );
-    assert!(ok5.b_hat.unwrap() <= 42000, "B_hat budget (short sentinel)");
+    assert!(ok5.b_hat.unwrap() <= 65000, "B_hat budget (short sentinel)");
 
     let cbor = d.join("driver.cbor");
     std::fs::write(&cbor, ok5.cbor.as_ref().unwrap()).unwrap();
@@ -465,10 +471,10 @@ fn pipeline_short_valid_parse_parity() {
     let mut codes: Vec<u64> = vec![0];
     codes.extend(stream.bytes().map(|b| b as u64));
     codes.push(0);
-    while codes.len() < 16 {
+    while codes.len() < 24 {
         codes.push(0);
     }
-    codes.truncate(16);
+    codes.truncate(24);
     let mut text = String::new();
     text.push_str("Q(dcc) d;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\n");
     text.push_str(&format!(
@@ -476,16 +482,16 @@ fn pipeline_short_valid_parse_parity() {
         pipeline_pin()
     ));
     text.push_str("Q(type) TT : u64;\nQ(anchor) zz : Q(0) : TT;\n");
-    text.push_str("Q(arr_new)<u64, cap(16)> -> arr : Q(array)<u64, cap(16)>;\n");
+    text.push_str("Q(arr_new)<u64, cap(24)> -> arr : Q(array)<u64, cap(24)>;\n");
     let mut prev = "arr".to_string();
     for (i, c) in codes.iter().enumerate() {
         text.push_str(&format!(
-            "Q(store)({prev}, Q({c})) -> b{i} : Q(array)<u64, cap(16)>;\n"
+            "Q(store)({prev}, Q({c})) -> b{i} : Q(array)<u64, cap(24)>;\n"
         ));
         prev = format!("b{i}");
     }
     text.push_str(&format!(
-        "pipeline::lex_all({prev}) -> toks : Q(array)<u64, cap(16)>;\n"
+        "pipeline::lex_all({prev}) -> toks : Q(array)<u64, cap(24)>;\n"
     ));
     text.push_str("pipeline::parse_all(toks) -> nodes : Q(array)<u64, cap(16)>;\n");
     text.push_str("Q(arr_len)(nodes) -> ln : u64;\n");
@@ -502,7 +508,7 @@ fn pipeline_short_valid_parse_parity() {
         "qir-enc-5 (short valid): {:?}",
         ok5.diagnostics.iter().map(|x| &x.code).collect::<Vec<_>>()
     );
-    assert!(ok5.b_hat.unwrap() <= 42000, "B_hat budget (short valid)");
+    assert!(ok5.b_hat.unwrap() <= 65000, "B_hat budget (short valid)");
 
     let cbor = d.join("driver.cbor");
     std::fs::write(&cbor, ok5.cbor.as_ref().unwrap()).unwrap();
@@ -535,6 +541,7 @@ fn pipeline_short_valid_parse_parity() {
 // The driver returns only `arr_len(words)`, so the empty result is
 // observable without an `arr_get` on slot 53 of a zero-length array.
 fn fail_closed_driver_src(codes: &[u64], via_stream: bool) -> String {
+    let cap = if via_stream { 24 } else { 16 };
     let mut s = String::new();
     s.push_str("Q(dcc) d;\nQ(kappa) dyadic;\nQ(domain) Qm;\nQ(mode) L0;\n");
     s.push_str(&format!(
@@ -542,17 +549,19 @@ fn fail_closed_driver_src(codes: &[u64], via_stream: bool) -> String {
         pipeline_pin()
     ));
     s.push_str("Q(type) TT : u64;\nQ(anchor) zz : Q(0) : TT;\n");
-    s.push_str("Q(arr_new)<u64, cap(16)> -> arr : Q(array)<u64, cap(16)>;\n");
+    s.push_str(&format!(
+        "Q(arr_new)<u64, cap({cap})> -> arr : Q(array)<u64, cap({cap})>;\n"
+    ));
     let mut prev = "arr".to_string();
     for (i, c) in codes.iter().enumerate() {
         s.push_str(&format!(
-            "Q(store)({prev}, Q({c})) -> b{i} : Q(array)<u64, cap(16)>;\n"
+            "Q(store)({prev}, Q({c})) -> b{i} : Q(array)<u64, cap({cap})>;\n"
         ));
         prev = format!("b{i}");
     }
     if via_stream {
         s.push_str(&format!(
-            "pipeline::lex_all({prev}) -> toks : Q(array)<u64, cap(16)>;\n"
+            "pipeline::lex_all({prev}) -> toks : Q(array)<u64, cap(24)>;\n"
         ));
         s.push_str("pipeline::parse_all(toks) -> nodes : Q(array)<u64, cap(16)>;\n");
         s.push_str("pipeline::emit_program(nodes) -> words : Q(array)<u64, cap(56)>;\n");
@@ -582,7 +591,7 @@ fn assert_fail_closed(tag: &str, codes: &[u64], via_stream: bool) {
         ok5.diagnostics.iter().map(|x| &x.code).collect::<Vec<_>>()
     );
     // Same honest bound as run_case (measured pipeline B_hat).
-    assert!(ok5.b_hat.unwrap() <= 42000, "B_hat budget ({tag}): {}", ok5.b_hat.unwrap());
+    assert!(ok5.b_hat.unwrap() <= 65000, "B_hat budget ({tag}): {}", ok5.b_hat.unwrap());
 
     let cbor = d.join("driver.cbor");
     std::fs::write(&cbor, ok5.cbor.as_ref().unwrap()).unwrap();
@@ -605,10 +614,10 @@ fn stream_codes(stream: &str) -> Vec<u64> {
     let mut codes: Vec<u64> = vec![0];
     codes.extend(stream.bytes().map(|b| b as u64));
     codes.push(0);
-    while codes.len() < 16 {
+    while codes.len() < 24 {
         codes.push(0);
     }
-    codes.truncate(16);
+    codes.truncate(24);
     codes
 }
 
@@ -624,9 +633,7 @@ fn pipeline_incomplete_bind_streams_fail_closed() {
 
 #[test]
 fn pipeline_bind_then_op_nodes_fail_closed() {
-    // Mixed shape that the 16-code store chain cannot carry end-to-end
-    // (`1->x;3+4;` is 10 bytes but its parsed node array cannot be
-    // rebuilt through a 16-slot stream without truncation): the bind
+    // Mixed shape exercised synthetically at the nodes boundary: the bind
     // word for `x` followed by an unpaired ADD node word. `iserr` is set
     // by the unpaired-op term, so the build is dropped.
     assert_fail_closed(
@@ -646,9 +653,9 @@ fn pipeline_overflow_256_fails_closed_empty() {
 #[test]
 #[should_panic(expected = "seed driver stream cap")]
 fn pipeline_overlong_stream_rejected_loudly() {
-    // T240: streams over the 14-byte budget (16 codes incl. terminators)
+    // T253: streams over the 22-byte budget (24 codes incl. terminators)
     // fail at harness construction with the cap named — never truncated.
-    let _ = driver_src("0123456789abcdef");
+    let _ = driver_src("0123456789abcdef0123456");
 }
 
 #[test]
