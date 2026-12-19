@@ -4235,10 +4235,9 @@ def intent_has_emit(env):
             if ins["op"] == "EMIT":
                 return True
     for rec in env.get("callees", []):
-        try:
-            cb = decode_stream(rec[3], None, True)
-        except Exception:
-            continue
+        # T262: a malformed callee stream is a gateway error, never a
+        # silently skipped emit scan.
+        cb = decode_stream(rec[3], None, True)
         for b in cb:
             for ins in b["instrs"]:
                 if ins["op"] == "EMIT":
@@ -4289,19 +4288,38 @@ def eval_cbor(path, budget=1000):
         print("outcome: REJECTION_BY_GATEWAY")
         print("cause: REJECTION_BY_GATEWAY")
         return 1
-    if not profile["may_emit"] and intent_has_emit(env):
-        print("outcome: REJECTION_BY_GATEWAY")
-        print("cause: REJECTION_BY_GATEWAY")
-        return 1
+    if not profile["may_emit"]:
+        try:
+            has_emit = intent_has_emit(env)
+        except Exception as e:
+            print("outcome: REJECTION_BY_GATEWAY")
+            print("cause: REJECTION_BY_GATEWAY")
+            print(f"detail: callee emit scan decode: {e}")
+            return 1
+        if has_emit:
+            print("outcome: REJECTION_BY_GATEWAY")
+            print("cause: REJECTION_BY_GATEWAY")
+            return 1
     callee_blocks = []
     max_frame_live = 0
     for rec in env.get("callees", []):
+        # T262: malformed callee stream or signature bytes fail closed.
         try:
             cb = decode_stream(rec[3], None, True)
-        except Exception:
-            cb = []
+        except Exception as e:
+            print("outcome: REJECTION_BY_GATEWAY")
+            print("cause: REJECTION_BY_GATEWAY")
+            print(f"detail: callee stream decode: {e}")
+            return 1
+        try:
+            # T149/T262: parsed signature count (64-byte container sig = 1 arg).
+            argc = len(dec_bound_sigs(rec[1]))
+        except Exception as e:
+            print("outcome: REJECTION_BY_GATEWAY")
+            print("cause: REJECTION_BY_GATEWAY")
+            print(f"detail: callee signature decode: {e}")
+            return 1
         callee_blocks.append(cb)
-        argc = len(rec[1]) // 32
         # T177: the arity term covers every block (`max_b arity(b)`), not
         # only block 0's `argc` — a non-entry block declaring
         # `arity > f_max` binds that many `active_args` at runtime.

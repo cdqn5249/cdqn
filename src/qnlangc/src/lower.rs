@@ -190,7 +190,16 @@ fn peak_live(blocks: &[BlockOut]) -> u64 {
         }
         for (ii, &tag) in b.op_tags.iter().enumerate() {
             let nd = en + 1 + ii;
-            uses[nd] = b.insn_uses.get(ii).cloned().unwrap_or_default();
+            // T262: recompute uses/succ/fallback from the FINALIZED words
+            // (after all forward target patches), never stale push-time
+            // metadata that may still hold placeholder-0 targets.
+            let (ru, rs, rf) = match b.insn_spans.get(ii) {
+                Some(&(start, len)) if start + len <= b.words.len() => {
+                    insn_uses_succ(tag, &b.words[start..start + len])
+                }
+                _ => (Vec::new(), Vec::new(), None),
+            };
+            uses[nd] = ru;
             if let Some(Some(sid)) = b.insn_defs.get(ii) {
                 defs[nd] = vec![*sid];
             }
@@ -200,16 +209,12 @@ fn peak_live(blocks: &[BlockOut]) -> u64 {
                 if t < blocks.len() { Some(entry_node[t]) } else { None }
             };
             succ[nd] = match tag {
-                11 | 12 => b
-                    .insn_succ
-                    .get(ii)
-                    .map(|v| v.iter().filter_map(|&t| entry_of(t)).collect())
-                    .unwrap_or_default(),
+                11 | 12 => rs.iter().filter_map(|&t| entry_of(t)).collect(),
                 16 | 31 => Vec::new(),
                 2 | 25 => {
                     let mut v: Vec<usize> = next.into_iter().collect();
-                    if let Some(Some(fb)) = b.insn_fallback.get(ii) {
-                        v.extend(entry_of(*fb));
+                    if let Some(fb) = rf {
+                        v.extend(entry_of(fb));
                     }
                     v
                 }
@@ -536,6 +541,10 @@ struct BlockOut {
     /// T192: per-instruction operand uses (static ids), parallel to
     /// `op_tags` — exact peak-liveness F_max check.
     insn_uses: Vec<Vec<u64>>,
+    /// T262: per-instruction `(word_start, word_len)` spans into the
+    /// finalized `words` buffer, parallel to `op_tags`; peak_live
+    /// recomputes uses/succ/fallback from these patched words.
+    insn_spans: Vec<(usize, usize)>,
     /// T192: per-instruction defining sid (`emit` results), parallel.
     insn_defs: Vec<Option<u64>>,
     /// T192: per-instruction terminator successor block ids (BR/JMP).
@@ -574,6 +583,8 @@ struct Emitter<'a> {
     /// T192: current-block instruction liveness records, parallel to
     /// `op_tags` (flushed into the matching `BlockOut` fields).
     insn_uses: Vec<Vec<u64>>,
+    /// T262: current-block `(word_start, word_len)` spans in `words`.
+    insn_spans: Vec<(usize, usize)>,
     insn_defs: Vec<Option<u64>>,
     insn_succ: Vec<Vec<u64>>,
     insn_fallback: Vec<Option<u64>>,
@@ -615,10 +626,13 @@ impl<'a> Emitter<'a> {
         self.blocks[i].hash_bnds.extend_from_slice(&self.hash_bnds);
         self.blocks[i].op_callees.extend_from_slice(&self.op_callees);
         self.blocks[i].insn_uses.extend_from_slice(&self.insn_uses);
+        let base = self.blocks[i].words.len() - self.words.len();
+        self.blocks[i].insn_spans.extend(self.insn_spans.iter().map(|&(s, l)| (base + s, l)));
         self.blocks[i].insn_defs.extend_from_slice(&self.insn_defs);
         self.blocks[i].insn_succ.extend_from_slice(&self.insn_succ);
         self.blocks[i].insn_fallback.extend_from_slice(&self.insn_fallback);
         self.words.clear();
+        self.insn_spans.clear();
         self.op_tags.clear();
         self.hash_bnds.clear();
         self.op_callees.clear();
@@ -886,6 +900,8 @@ fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &
     }
 
     fn push(&mut self, w: Vec<u64>) {
+        let start = self.words.len();
+        let wlen = w.len();
         if let Some(&tag) = w.first() {
             if (1..=37).contains(&tag) {
                 self.op_tags.push(tag);
@@ -898,6 +914,8 @@ fn dp_charge(blocks_in: &[BlockOut], trip_ceiling: u32, fold: &[u64], logical: &
                 self.insn_defs.push(None);
                 self.insn_succ.push(succ);
                 self.insn_fallback.push(fall);
+                // T262: record this instruction's span into the block words.
+                self.insn_spans.push((start, wlen));
                 self.opcodes += 1;
             }
         }
@@ -3284,7 +3302,7 @@ fn topo_order_callables<'a>(p: &Program, callables: &[&'a TopDecl]) -> Vec<&'a T
     order.into_iter().map(|i| callables[i]).collect()
 }
 
-fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResult {
+fn run_inner(p: &Program, _source: &str, materialize: bool, target: &str) -> Result<LowerResult, String> {
     let bootstrap = target == "qir-enc-5";
     // T94: the resolved DCC profile of this (already attenuated) program.
     let dcc_prof = crate::dcc::profile_of(p).unwrap_or_default();
@@ -3305,6 +3323,7 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
         opcodes: 0, refs: HashMap::new(), types: HashMap::new(), next_id: n_callees, callee_ids,
         op_callees: Vec::new(), hash_bnds: Vec::new(),
         insn_uses: Vec::new(), insn_defs: Vec::new(), insn_succ: Vec::new(), insn_fallback: Vec::new(),
+        insn_spans: Vec::new(),
         bootstrap,
         trip_ceiling: dcc_prof.trip_ceiling,
         in_callee: false, segments: Vec::new(), diags: Vec::new(),
@@ -3363,6 +3382,7 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
             let entry_op_callees = std::mem::take(&mut em.op_callees);
             let entry_bnds = std::mem::take(&mut em.hash_bnds);
             let entry_insn_uses = std::mem::take(&mut em.insn_uses);
+            let entry_insn_spans = std::mem::take(&mut em.insn_spans);
             let entry_insn_defs = std::mem::take(&mut em.insn_defs);
             let entry_insn_succ = std::mem::take(&mut em.insn_succ);
             let entry_insn_fallback = std::mem::take(&mut em.insn_fallback);
@@ -3408,7 +3428,11 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
             }
             em.push(insn(OP_RET, &[1u64, ret_ref]));
             em.flush_block();
-            debug_assert!(em.pending_targets.iter().all(|(_, _, l)| em.logical_targets.contains_key(l)));
+            // T262 P1: unresolved pending control-flow target is a hard
+            // fail-closed lowering error, never a debug-only assertion/panic.
+            if em.pending_targets.iter().any(|(_, _, l)| !em.logical_targets.contains_key(l)) {
+                return Err("unresolved pending control-flow target at callee emission".to_string());
+            }
             // T181: stash the emitted blocks (+ logical map snapshot) for
             // the descending in-DP interior computation below; the segment
             // charge is filled there (excludes the ret charge, as before).
@@ -3427,6 +3451,7 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
             em.op_callees = entry_op_callees;
             em.hash_bnds = entry_bnds;
             em.insn_uses = entry_insn_uses;
+            em.insn_spans = entry_insn_spans;
             em.insn_defs = entry_insn_defs;
             em.insn_succ = entry_insn_succ;
             em.insn_fallback = entry_insn_fallback;
@@ -3604,7 +3629,7 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
     } else { None };
     let bytes = cbor.as_ref().map(|c| c.len()).unwrap_or(0);
     let digest = cbor.as_ref().map(|c| sha256::hex16(&sha256::sha256(c))).unwrap_or_default();
-    LowerResult {
+    Ok(LowerResult {
         ok, cbor, sha256: digest, bytes, words, opcodes: em.opcodes, blocks: block_count as usize,
         callees: callees.len(), ext_records: 0, b_hat: Some(b_hat),
         callee_blocks: callee_block_counts,
@@ -3613,5 +3638,23 @@ fn run(p: &Program, _source: &str, materialize: bool, target: &str) -> LowerResu
         u_op_crit: Some(b_hat.saturating_sub(20)),
         f_max_metrics,
         diagnostics: em.diags,
+    })
+}
+
+fn run(p: &Program, source: &str, materialize: bool, target: &str) -> LowerResult {
+    match run_inner(p, source, materialize, target) {
+        Ok(r) => r,
+        Err(e) => LowerResult {
+            ok: false, cbor: None, sha256: String::new(), bytes: 0, words: 0,
+            opcodes: 0, blocks: 0, callees: 0, ext_records: 0, b_hat: None,
+            budgets: Vec::new(), budget_checks: Vec::new(), u_op_crit: None,
+            f_max_metrics: Vec::new(), callee_blocks: Vec::new(),
+            diagnostics: vec![diag(
+                "E_LOWERING_AMBIGUOUS", Span { line: 1, col: 1 },
+                "unresolved pending control-flow target",
+                "every pending target resolves to a logical block",
+                &e, "restructure callee control flow; fail closed",
+            )],
+        },
     }
 }

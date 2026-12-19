@@ -2081,25 +2081,32 @@ fn envelope_stream_bytes(bytes: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// T93: does the Intent (entry blocks or any callee stream) carry `OP_EMIT`?
-fn intent_has_emit(intent: &insn::Intent) -> bool {
+fn intent_has_emit(intent: &insn::Intent) -> Result<bool, String> {
     fn scan(blocks: &[insn::Block]) -> bool {
         blocks.iter().any(|b| b.insns.iter().any(|i| i.tag == insn::OP_EMIT))
     }
     if scan(&intent.blocks) {
-        return true;
+        return Ok(true);
     }
     for rec in &intent.callees {
-        if let Cbor::Array(f) = rec {
-            if let Some(Cbor::Bytes(b)) = f.get(3) {
-                if let Ok(cb) = insn::decode_stream_to_end(b, true) {
-                    if scan(&cb) {
-                        return true;
-                    }
-                }
-            }
+        // T262: malformed callee records/streams fail closed, never a
+        // silently ignored emit scan.
+        let f = match rec {
+            Cbor::Array(f) if f.len() == 4 && matches!(f[0], Cbor::UInt(_))
+                && matches!(f[1], Cbor::Bytes(_)) && matches!(f[2], Cbor::Bytes(_)) => f,
+            _ => return Err("malformed callee record".to_string()),
+        };
+        let b = match &f[3] {
+            Cbor::Bytes(b) => b,
+            _ => return Err("non-Bytes callee blocks".to_string()),
+        };
+        let cb = insn::decode_stream_to_end(b, true)
+            .map_err(|e| format!("callee emit scan decode: {e}"))?;
+        if scan(&cb) {
+            return Ok(true);
         }
     }
-    false
+    Ok(false)
 }
 
 /// Standalone qir-enc-4 envelope execution (no QnLang content in this tool).
@@ -2158,10 +2165,21 @@ fn eval_cbor(path: &str, budget: u64) {
         writeln!(out, "cause: REJECTION_BY_GATEWAY").unwrap();
         return;
     }
-    if !profile.may_emit && intent_has_emit(&intent) {
-        writeln!(out, "outcome: REJECTION_BY_GATEWAY").unwrap();
-        writeln!(out, "cause: REJECTION_BY_GATEWAY").unwrap();
-        return;
+    if !profile.may_emit {
+        match intent_has_emit(&intent) {
+            Ok(true) => {
+                writeln!(out, "outcome: REJECTION_BY_GATEWAY").unwrap();
+                writeln!(out, "cause: REJECTION_BY_GATEWAY").unwrap();
+                return;
+            }
+            Ok(false) => {}
+            Err(e) => {
+                writeln!(out, "outcome: REJECTION_BY_GATEWAY").unwrap();
+                writeln!(out, "cause: REJECTION_BY_GATEWAY").unwrap();
+                writeln!(out, "detail: {e}").unwrap();
+                return;
+            }
+        }
     }
     // Declared call ceilings: exact call-chain depth from the encoded streams
     // (callee ids are discarded by the operand summary, so calls::call_targets
@@ -2177,30 +2195,104 @@ fn eval_cbor(path: &str, budget: u64) {
     let mut callee_targets: Vec<Vec<u64>> = Vec::new();
     let mut max_frame_live = 0u64;
     for rec in &intent.callees {
-        if let Cbor::Array(f) = rec {
-            if let Some(Cbor::Bytes(b)) = f.get(3) {
-                callee_targets.push(calls::call_targets_all(b, true).unwrap_or_default());
-                let argc = match f.get(1) {
-                    // T149: parsed signature count (container sigs are
-                    // variable-length; never byte-length/4).
-                    Some(Cbor::Bytes(x)) => interp::dec_bound_sigs(x).map(|s| s.len() as u64).unwrap_or(0),
-                    _ => 0,
-                };
-                // T177: the arity term covers every block (`max_b arity(b)`),
-                // not only block 0's `argc` — a non-entry block declaring
-                // `arity > f_max` binds that many `active_args` at runtime.
-                let max_arity = calls::max_block_arity(b, true).unwrap_or(argc);
-                max_frame_live = max_frame_live.max(
-                    calls::frame_peak_live(b, argc, max_tag).unwrap_or(argc).max(argc).max(max_arity)
-                );
-            } else {
-                callee_targets.push(Vec::new());
+        // T262 P0: fail closed on any malformed callee record shape. Never
+        // default argc=0 or push an empty target on a malformed record.
+        let f = match rec {
+            Cbor::Array(f) if f.len() == 4 => f,
+            _ => {
+                writeln!(out, "outcome: REJECTION_BY_GATEWAY").unwrap();
+                writeln!(out, "cause: REJECTION_BY_GATEWAY").unwrap();
+                writeln!(out, "detail: malformed callee record").unwrap();
+                return;
             }
+        };
+        if !matches!(f[0], Cbor::UInt(_)) {
+            writeln!(out, "outcome: REJECTION_BY_GATEWAY").unwrap();
+            writeln!(out, "cause: REJECTION_BY_GATEWAY").unwrap();
+            writeln!(out, "detail: non-UInt callee_id").unwrap();
+            return;
         }
+        let arg_bnds = match &f[1] {
+            Cbor::Bytes(x) => x,
+            _ => {
+                writeln!(out, "outcome: REJECTION_BY_GATEWAY").unwrap();
+                writeln!(out, "cause: REJECTION_BY_GATEWAY").unwrap();
+                writeln!(out, "detail: non-Bytes callee arg_bnds").unwrap();
+                return;
+            }
+        };
+        if !matches!(f[2], Cbor::Bytes(_)) {
+            writeln!(out, "outcome: REJECTION_BY_GATEWAY").unwrap();
+            writeln!(out, "cause: REJECTION_BY_GATEWAY").unwrap();
+            writeln!(out, "detail: non-Bytes callee ret_bnds").unwrap();
+            return;
+        }
+        let b = match &f[3] {
+            Cbor::Bytes(b) => b,
+            _ => {
+                writeln!(out, "outcome: REJECTION_BY_GATEWAY").unwrap();
+                writeln!(out, "cause: REJECTION_BY_GATEWAY").unwrap();
+                writeln!(out, "detail: non-Bytes callee blocks").unwrap();
+                return;
+            }
+        };
+        let targets = match calls::call_targets_all(b, true) {
+            Ok(v) => v,
+            Err(e) => {
+                writeln!(out, "outcome: REJECTION_BY_GATEWAY").unwrap();
+                writeln!(out, "cause: REJECTION_BY_GATEWAY").unwrap();
+                writeln!(out, "detail: callee target scan: {e}").unwrap();
+                return;
+            }
+        };
+        callee_targets.push(targets);
+        // T149: parsed signature count (container sigs are variable-length;
+        // never byte-length/4). T262: invalid signatures fail closed.
+        let argc = match interp::dec_bound_sigs(arg_bnds) {
+            Ok(s) => s.len() as u64,
+            Err(e) => {
+                writeln!(out, "outcome: REJECTION_BY_GATEWAY").unwrap();
+                writeln!(out, "cause: REJECTION_BY_GATEWAY").unwrap();
+                writeln!(out, "detail: callee signature decode: {e}").unwrap();
+                return;
+            }
+        };
+        // T177: the arity term covers every block (`max_b arity(b)`),
+        // not only block 0's `argc` - a non-entry block declaring
+        // `arity > f_max` binds that many `active_args` at runtime.
+        let max_arity = match calls::max_block_arity(b, true) {
+            Ok(v) => v,
+            Err(e) => {
+                writeln!(out, "outcome: REJECTION_BY_GATEWAY").unwrap();
+                writeln!(out, "cause: REJECTION_BY_GATEWAY").unwrap();
+                writeln!(out, "detail: callee arity scan: {e}").unwrap();
+                return;
+            }
+        };
+        let peak = match calls::frame_peak_live(b, argc, max_tag) {
+            Ok(v) => v,
+            Err(e) => {
+                writeln!(out, "outcome: REJECTION_BY_GATEWAY").unwrap();
+                writeln!(out, "cause: REJECTION_BY_GATEWAY").unwrap();
+                writeln!(out, "detail: callee frame_live decode: {e}").unwrap();
+                return;
+            }
+        };
+        max_frame_live = max_frame_live.max(peak.max(argc).max(max_arity));
     }
-    let entry_targets = envelope_stream_bytes(&bytes)
-        .and_then(|st| calls::call_targets(&st, intent.n_blocks, true).ok())
-        .unwrap_or_default();
+    // T262: entry target scan must also fail closed, never default empty.
+    let entry_targets = match envelope_stream_bytes(&bytes)
+        .ok_or_else(|| "the instruction stream is unreadable".to_string())
+        .and_then(|st| calls::call_targets(&st, intent.n_blocks, true))
+    {
+        Ok(v) => v,
+        Err(e) => {
+            writeln!(out, "outcome: REJECTION_BY_GATEWAY").unwrap();
+            writeln!(out, "cause: REJECTION_BY_GATEWAY").unwrap();
+            writeln!(out, "detail: entry target scan: {e}").unwrap();
+            return;
+        }
+    };
     let depth = calls::declared_depth(&entry_targets, &callee_targets);
     if calls::calls_ok_with_limits(depth, max_frame_live, profile.c_max, profile.f_max).is_err() {
         writeln!(out, "outcome: REJECTION_BY_GATEWAY").unwrap();
