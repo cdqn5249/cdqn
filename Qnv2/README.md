@@ -76,6 +76,7 @@ H_pub = sha-256:efc34e6ec67424daa24a4821dba3cf27154fc3c1b45a9ad929ce6c9a0d479b43
 
 ## Task Logs
 
-Task receipts are tracked in [`logs/index.md`](logs/index.md). **Mandatory per-task log rule:** every future `Qnv2` task MUST write a log under `Qnv2/logs/` and update `Qnv2/logs/index.md` before sealing. The ledger includes backfilled logs for `V2-T01` and `V2-T02` and the establishing log for `V2-T03`. Logs are documentation only and never modify sealed charters, profiles, receipts, or Qnv1 artifacts.
+- Session/agent entrypoints: [`logs/CONTEXT_BOOT.md`](logs/CONTEXT_BOOT.md) and [`logs/OPENCODE_RUNBOOK.md`](logs/OPENCODE_RUNBOOK.md).
+- Task receipts are tracked in [`logs/index.md`](logs/index.md). **Mandatory per-task log rule:** every future `Qnv2` task MUST write a log under `Qnv2/logs/` and update `Qnv2/logs/index.md` before sealing. The ledger includes backfilled logs for `V2-T01` and `V2-T02` and the establishing log for `V2-T03`. Logs are documentation only and never modify sealed charters, profiles, receipts, or Qnv1 artifacts.
 
 GitHub Pages entry points for this material are published under [`docs/v2/`](../docs/v2/index.md).

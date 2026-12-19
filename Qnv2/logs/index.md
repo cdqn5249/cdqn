@@ -17,7 +17,8 @@ Logs are documentation only. They add no source code, build files, runtime binar
 | `V2-T03` | `7f632d899f52839de77a5e26416769bf70b7df74` | Create `Qnv2/logs/` ledger and backfill `V2-T01`/`V2-T02` logs; establish mandatory per-task log rule | Sealed | [`v2-t03-logs-ledger.md`](v2-t03-logs-ledger.md) |
 | `V2-T04` | `d3bf1f2cd52dc0c171d4d1fa2a3463be2e5c847b` | Persist M2 canonical receipt, M2 profile addendum, and task log/index/docs links (docs/receipts only) | Sealed | [`v2-t04-m2-receipt.md`](v2-t04-m2-receipt.md) |
 | `V2-T05` | `099bfdd1ea5cab3a4407c6ef4967d13ff84be1d4` | Lock QIR2 v1 spec, persist M3 native ELF64 receipt, update logs and root v2 pointers | Sealed | [`v2-t05-m3-qir2-elf64.md`](v2-t05-m3-qir2-elf64.md) |
-| `V2-T06` | Seal commit for this task (baseline `099bfdd1ea5cab3a4407c6ef4967d13ff84be1d4`) | Add canonical `LEMMAS_DES0_1.md`, persist M4-L1 receipt, and update logs/docs | Sealed by this commit | [`v2-t06-lemmas-and-m4-l1.md`](v2-t06-lemmas-and-m4-l1.md) |
+| `V2-T06` | `02747f43c09e7a6f9f4a70cdb8e25d4d7b03f5ba` | Add canonical `LEMMAS_DES0_1.md`, persist M4-L1 receipt, and update logs/docs | Sealed | [`v2-t06-lemmas-and-m4-l1.md`](v2-t06-lemmas-and-m4-l1.md) |
+| `V2-T07` | Seal commit for this task (baseline `02747f43c09e7a6f9f4a70cdb8e25d4d7b03f5ba`) | Add dedicated Qnv2 `CONTEXT_BOOT.md` and `OPENCODE_RUNBOOK.md`; update index/README | Sealed by this commit | [`v2-t07-boot-and-runbook.md`](v2-t07-boot-and-runbook.md) |
 
 ## Lineage baseline
 
