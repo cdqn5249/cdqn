@@ -18,7 +18,8 @@ Logs are documentation only. They add no source code, build files, runtime binar
 | `V2-T04` | `d3bf1f2cd52dc0c171d4d1fa2a3463be2e5c847b` | Persist M2 canonical receipt, M2 profile addendum, and task log/index/docs links (docs/receipts only) | Sealed | [`v2-t04-m2-receipt.md`](v2-t04-m2-receipt.md) |
 | `V2-T05` | `099bfdd1ea5cab3a4407c6ef4967d13ff84be1d4` | Lock QIR2 v1 spec, persist M3 native ELF64 receipt, update logs and root v2 pointers | Sealed | [`v2-t05-m3-qir2-elf64.md`](v2-t05-m3-qir2-elf64.md) |
 | `V2-T06` | `02747f43c09e7a6f9f4a70cdb8e25d4d7b03f5ba` | Add canonical `LEMMAS_DES0_1.md`, persist M4-L1 receipt, and update logs/docs | Sealed | [`v2-t06-lemmas-and-m4-l1.md`](v2-t06-lemmas-and-m4-l1.md) |
-| `V2-T07` | Seal commit for this task (baseline `02747f43c09e7a6f9f4a70cdb8e25d4d7b03f5ba`) | Add dedicated Qnv2 `CONTEXT_BOOT.md` and `OPENCODE_RUNBOOK.md`; update index/README | Sealed by this commit | [`v2-t07-boot-and-runbook.md`](v2-t07-boot-and-runbook.md) |
+| `V2-T07` | `ee574a86e80f499430cdcd1f01c9c6c23f4a9b70` | Add dedicated Qnv2 `CONTEXT_BOOT.md` and `OPENCODE_RUNBOOK.md`; update index/README | Sealed | [`v2-t07-boot-and-runbook.md`](v2-t07-boot-and-runbook.md) |
+| `V2-T08` | Seal commit for this task (baseline `ee574a86e80f499430cdcd1f01c9c6c23f4a9b70`) | Persist M5-L2 receipt, promote `L₂` to `RECEIPT_VERIFIED`, and sync logs/boot/docs | Sealed by this commit | [`v2-t08-m5-l2-receipt.md`](v2-t08-m5-l2-receipt.md) |
 
 ## Lineage baseline
 
@@ -28,3 +29,4 @@ Logs are documentation only. They add no source code, build files, runtime binar
 - `V2-T04` receipt: [`../receipts/m2-des0-1.json`](../receipts/m2-des0-1.json) — 23670 bytes, `sha3-384:50c791292a1aef8bc24afa817c4a5a58b653be78897f1b4f3819a0b4f7e7510e6e0f4646dfd567788cc145b96fd94812`, `sha-256:a03ea95e3d737c8ccf157533fb4badadadecc682b6f04e523aa00a197b7b7c5a`.
 - `V2-T05` receipt: [`../receipts/m3-qir2-elf64.json`](../receipts/m3-qir2-elf64.json) — 3630 bytes, `sha3-384:cff0336195ed5cefbc98457ce20350023978e90dee4f3bb34d606cca955d1a651e80ca3d7a2153b9576cdf188e8fffd2`, `sha-256:0df49ed57a4e965c4fabc857ba62c176a492c03c8a8d4149ae3feec0643b3b77`.
 - `V2-T06` receipt: [`../receipts/m4-l1-rep-closure.json`](../receipts/m4-l1-rep-closure.json) — 3456 bytes, `sha3-384:064bb003972c65496d7a2539d20ff14f5b6a101b415b163ec96b4b3de4d005a504bfeac7d7300d2966485f8174fcc318`, `sha-256:103f09ed58919af8d97693b0f6f587d5246373803a40d40ac0ad168af14b1c52`.
+- `V2-T08` receipt: [`../receipts/m5-l2-div-euc.json`](../receipts/m5-l2-div-euc.json) — 5990 bytes, `sha3-384:4616ec3dcc3c87bd5f6da21f769afddf2b3c388f7d0a0c1068f24abd47a7a4eadad9a60693650cb7f2b05fadcfb21a7d`, `sha-256:c77aa5b93d174a1c5e80caf641f17444809a8c199e42fb6397e0039de5ca40bc`.

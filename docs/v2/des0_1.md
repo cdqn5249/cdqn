@@ -44,23 +44,30 @@ Summary (8/8, native ELF64 `312-453 B`):
 - `FAIL1` bad DIV_EUC witness -> native trap exit `127` (not 0/34). `FAIL2` reserved field non-zero, `FAIL3` secret `BR`, `FAIL4` bad trailer digest -> `REJECTION_BY_GATEWAY`, no binary emitted.
 - Spec: [`Qnv2/QIR2_SPEC.md`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/QIR2_SPEC.md) (`res:u16=0` instruction-size fix recorded; 64B header offsets normative).
 
-## Lemma ladder (canonical) — `M4-L1`
+## Lemma ladder (canonical) — `M4-L1`, `M5-L2`
 
 Canonical source: [`Qnv2/LEMMAS_DES0_1.md`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/LEMMAS_DES0_1.md). Future lemma-verification tasks MUST read it in Step 0 and assert the exact lemma ID/statement.
 
 - `L₁ Rep(s,w)` exactness/zero-overflow closure — **`RECEIPT_VERIFIED (M4-L1)`**.
-- `L₂` witnessed `DIV_EUC` isolation — `PENDING_LEMMA_RECEIPT`.
+- `L₂` witnessed `DIV_EUC` isolation — **`RECEIPT_VERIFIED (M5-L2)`**.
 - `L₃` monotone `MOVE` / hold-zero — `PENDING_LEMMA_RECEIPT`.
 - `L₄` step-level work–span & strict budget decrement — `PENDING_LEMMA_RECEIPT`.
 - `L₅` `Qcc §5` constant-time taint non-leakage — `PENDING_LEMMA_RECEIPT`.
 - `L₆` frame bounds & zero-uninit safety — `PENDING_LEMMA_RECEIPT`.
 - `Θ₁` structural halting / `S_crit <= tau <= U` / frame+taint safety — `SKETCHED (awaits L₂–L₆)`. `Θ₂` — `0_COUNTEREXAMPLES (M2, 482 checks)`. `Θ₃` — `SKETCHED`. `K₁` — `HYPOTHESIS`.
 
-M4-L1 receipt: [`Qnv2/receipts/m4-l1-rep-closure.json`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/receipts/m4-l1-rep-closure.json) (3456 B, no trailing newline; exhaustive `w∈{1,2,4}` 1656 + boundary `w∈{8,16,32,64}` 824 + invalid-input 28 = 2508 checks, 0 failures; `TRACE_OFF == TRACE_ON`).
+M4-L1 receipt: [`Qnv2/receipts/m4-l1-rep-closure.json`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/receipts/m4-l1-rep-closure.json) (3456 B; exhaustive `w∈{1,2,4}` 1656 + boundary `w∈{8,16,32,64}` 824 + invalid-input 28 = 2508 checks, 0 failures; `TRACE_OFF == TRACE_ON`).
 
 ```text
 H_pub = sha3-384:064bb003972c65496d7a2539d20ff14f5b6a101b415b163ec96b4b3de4d005a504bfeac7d7300d2966485f8174fcc318
 H_pub = sha-256:103f09ed58919af8d97693b0f6f587d5246373803a40d40ac0ad168af14b1c52
+```
+
+M5-L2 receipt: [`Qnv2/receipts/m5-l2-div-euc.json`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/receipts/m5-l2-div-euc.json) (5990 B; exhaustive `w∈{1,2,4}` 2660 + boundary `w∈{8,16,32,64}` 1188 + INT_MIN/-1 21 + budget 3 + trunc 2 = 3874 exercised; adversarial 3018/3018 rejected; `r_z` preserved on 725/725 OK; 0 failures; `TRACE_OFF == TRACE_ON`).
+
+```text
+H_pub = sha3-384:4616ec3dcc3c87bd5f6da21f769afddf2b3c388f7d0a0c1068f24abd47a7a4eadad9a60693650cb7f2b05fadcfb21a7d
+H_pub = sha-256:c77aa5b93d174a1c5e80caf641f17444809a8c199e42fb6397e0039de5ca40bc
 ```
 
 ## `M2` receipt — `m2-des0-1`

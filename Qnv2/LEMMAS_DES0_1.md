@@ -39,8 +39,13 @@ Replay rule: enabling/disabling observation-only diagnostics must not change can
 
 ### L₂ — Witnessed `DIV_EUC` Isolation
 
-- **Status:** `PENDING_LEMMA_RECEIPT` (covered once in M2/M3, not yet exhaustively verified).
-- **Statement (to verify):** for integers with divisor `b != 0`, `DIV_EUC` accepts only a witness `(q,r_euc)` satisfying `a == b*q + r_euc` and Euclidean remainder bounds; accepted result is deterministic and budget/accounting effects are explicit. Invalid witness/divisor/overflow is fail-closed (typed reject/trap, no silent quotient).
+- **Status:** `RECEIPT_VERIFIED (M5-L2)`
+- **Receipt:** `Qnv2/receipts/m5-l2-div-euc.json` (5990 bytes; `sha3-384:4616ec3dcc3c87bd5f6da21f769afddf2b3c388f7d0a0c1068f24abd47a7a4eadad9a60693650cb7f2b05fadcfb21a7d`; `sha-256:c77aa5b93d174a1c5e80caf641f17444809a8c199e42fb6397e0039de5ca40bc`).
+- **COVERED_DOMAIN:** exhaustive `w∈{1,2,4}` over all `(a,b)∈Rep(s,w)^2` (Unsigned+Signed) with `b==0`, valid Euclidean witness, adversarial corrupted witnesses (`q*+1`,`r*+1`,`r=-1`,`r=|b|`), and non-Euclidean truncated C/Rust remainder cases when `a<0` = 2660 cases (505 OK, 2102/2102 adversarial rejected, `r_z` preserved on 505/505 OK, 0 failures); boundary matrix `w∈{8,16,32,64}` = 1188 cases (220 OK, 916/916 adversarial rejected, `r_z` preserved on 220/220 OK, 0 failures); `INT_MIN/-1` overflow/wrapped-witness rejects = 21/21; budget guard = 3/3; truncated-negative example (`-7/3`: Euclidean `q=-3,r=2` OK; truncated `q=-2,r=-1` rejected) = 2/2. Total 3874 exercised, 0 failures. Replay `TRACE_OFF == TRACE_ON` canonical bytes/hash identical.
+- **Statement:** for integers with divisor `b != 0`, `DIV_EUC` accepts only a witness `(q,r_euc)` satisfying `a == b*q + r_euc` and Euclidean remainder bounds; accepted result is deterministic and budget/accounting effects are explicit. Invalid witness/divisor/overflow is fail-closed (typed reject/trap, no silent quotient).
+- **Preconditions:** `a,b,q,r_euc ∈ Rep(s,w)` as supplied inputs/witness fields; budgets admit one step (`u_rem >= 6`, `s_rem >= 1`, `witness_div=6`).
+- **Postcondition (OK):** if `b != 0`, `a == b*q + r_euc`, `0 <= r_euc < |b|`, and `q ∈ Rep(s,w)`, return `OK(q,r_euc)` with `(ΔU,Δtau,ΔS)=(6,6,1)` and `r_z` untouched.
+- **Postcondition (fail-closed):** `b == 0` => `E_DIV_ZERO`; exact quotient outside `Rep(s,w)` (e.g. `INT_MIN/-1`) => `E_WIDTH_OVERFLOW` (wrapped witness also rejected); invalid witness => `E_DIV_EUC_WITNESS`; budget exhaustion => `E_BUDGET_EXHAUSTED`. No silent quotient, no wrapped value.
 
 ### L₃ — Monotone `MOVE` / Hold-Zero
 
