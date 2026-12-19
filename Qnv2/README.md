@@ -11,6 +11,8 @@ Qnv2 begins after the frozen Qnv1 baseline. Qnv1 is sealed at annotated tag **`q
 | Path | Purpose |
 |---|---|
 | [`CHARTER_DES0_1.md`](CHARTER_DES0_1.md) | `cdqn des0.1` (`des0-math-1`) charter: direct native L1 workflow, M0/M1 corrections, three-level `Qn` hierarchy, halting/timing law, proof rules, and `Qcc` + `alg_tag` split |
+| [`QIR2_SPEC.md`](QIR2_SPEC.md) | QIR2 v1 minimal binary spec (64B header, 16B instruction with `res:u16=0`, closed ops `0..=22`, SHA3-384 trailer, fail-closed rules) |
+| [`receipts/m3-qir2-elf64.json`](receipts/m3-qir2-elf64.json) | Canonical M3 receipt (3630 bytes UTF-8, no trailing newline); 8/8 cases pass, direct QIR2->x86-64 ELF64 (`312-453 B`), deterministic replay |
 | [`receipts/m2-des0-1.json`](receipts/m2-des0-1.json) | Canonical M2 receipt payload (23670 bytes UTF-8, no trailing newline); 15/15 cases pass, `Θ₂` 482/482 0-counterexample sweep, deterministic replay |
 | [`profiles/des0-ref-0-m2-addendum.json`](profiles/des0-ref-0-m2-addendum.json) | M2 static per-alg hash/op-cost reconciliation (`sha3-384=779, blake3=140, sha-256=1143`, `bit/cmp/br/jmp/alloc=1`, `W_gate=20`, `seal_reserve=800`, `d_hold=0`) and residual notes |
 | [`receipts/m1-des0-1.json`](receipts/m1-des0-1.json) | Canonical M1 receipt payload (2470 bytes UTF-8, no trailing newline); 11/11 cases pass, deterministic replay |
@@ -21,6 +23,13 @@ Qnv2 begins after the frozen Qnv1 baseline. Qnv1 is sealed at annotated tag **`q
 | [`receipts/community/README.md`](receipts/community/README.md) | Language-neutral community receipt schema and falsification rule |
 
 ## Recorded public hashes
+
+The canonical M3 receipt `receipts/m3-qir2-elf64.json` is 3630 bytes and has:
+
+```text
+H_pub = sha3-384:cff0336195ed5cefbc98457ce20350023978e90dee4f3bb34d606cca955d1a651e80ca3d7a2153b9576cdf188e8fffd2
+H_pub = sha-256:0df49ed57a4e965c4fabc857ba62c176a492c03c8a8d4149ae3feec0643b3b77
+```
 
 The canonical M2 receipt `receipts/m2-des0-1.json` is 23670 bytes and has:
 
@@ -48,6 +57,7 @@ H_pub = sha-256:efc34e6ec67424daa24a4821dba3cf27154fc3c1b45a9ad929ce6c9a0d479b43
 - **Candidate, not frozen:** `des0.1` supersedes `des0` v0.1 under Axiom 13; both are CANDIDATE working hypotheses referencing `docs/simemp.md` v1.5.1 and `docs/boc.md` v0.4.8.
 - **Qnv1 untouched:** `qnv1-archive` remains the final green Qnv1 baseline before Qnv2 work at `8230484d1660f67b7ce52e2b840a0a47cf294325`.
 - **No code:** this directory intentionally contains no build files, source code, or runtime binaries.
+- **M3 results:** all 8 cases pass (4 PASS + 4 fail-closed/runtime-trap cases); direct QIR2->native x86-64 `ELF64` emission (312-453 B) with validator-gated reject/no-binary paths and deterministic rebuild.
 - **M2 results:** all 15 cases pass (10 PASS + 5 typed fail-closed/gateway/budget cases, including replay); M1 `PASS1` work-step residual is closed (`S=158 -> S=3`, `U=160,tau=160` preserved). `Θ₂` sweep: 482 checks, 0 counterexamples (cold bypass, reuse/`Θ₂(2)` crossover, batching, codec).
 - **M1 results:** all 11 cases pass (5 positive, 5 fail-closed, 1 deterministic replay); `PASS1_ACCUM_MOVE` confirms accumulated `U = 160`, `tau = 160`; the M1 `S = 158` residual is closed by M2.
 - **`Qcc` split:** `sha3-384:` primary Outer Ring custody / root KDF; `blake3:` only non-secret node-local integrity and forbidden on secret-tainted `Q(reuse)`; `sha-256:` legacy M0/M1 floor.

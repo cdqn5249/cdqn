@@ -1,5 +1,8 @@
 # CDQN — Chained and Distributed Quang Numbers
 
+> **Qnv2 (CANDIDATE, Axiom 13):** [Qnv2/](Qnv2/) · [Qnv2 portal](https://cdqn5249.github.io/cdqn/v2/) · [qnv1-archive](https://github.com/cdqdn5249/cdqn/tree/qnv1-archive) (frozen Qnv1 baseline).
+> Qnv2 adds receipts/spec docs only; Qnv1 unchanged.
+
 **Author:** Christophe Duy Quang Nguyen  
 **Portal:** [https://cdqn5249.github.io/cdqn/](https://cdqn5249.github.io/cdqn/)  
 **License:** [Scaling Source License (SSL) 1.0](LICENSE.md)  

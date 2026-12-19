@@ -69,6 +69,9 @@ terms_used:
 
 # CDQN Documentation Portal
 
+> **Qnv2 (CANDIDATE, Axiom 13):** [Qnv2 hub](/cdqn/v2/) · [des0.1](/cdqn/v2/des0_1.html) · [qnv1-archive](https://github.com/cdqdn5249/cdqn/tree/qnv1-archive) (frozen Qnv1 baseline).
+> Qnv2 adds receipts/spec docs only; Qnv1 unchanged.
+
 **Project:** {% include term.html id="cdqn" %} — Chained and Distributed Quang Numbers  
 **Author:** Christophe Duy Quang Nguyen  
 **License:** [Scaling Source License (SSL) 1.0](https://github.com/cdqn5249/cdqn/blob/main/LICENSE.md)  

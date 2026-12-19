@@ -27,6 +27,23 @@ permalink: /v2/des0_1.html
 - **Three-level `Qn` hierarchy:** genesis basis `{0, 1}` with predicate `P` → `Qn_atom` `((v,w,s),(z,r_z),T_i,(U,tau))` → composed `Qn_tensor` (`+ shape`) / `Qn_boundary` (`+ lineage`) / upper `CAE-DAG`.
 - **Accounting:** `U = U_op + U_move`; `S` steps; `tau` logical critical path; exact-rational L1 physical bounds `T_phys_max` and `T_phys_min` remain profile-relative and `uncalibrated` on `des0-ref-0`. The `M1` `PASS1` `S = 158` work-step residual is closed by `M2` (`S=3`, `U=160,tau=160` preserved).
 
+## `M3` receipt — `m3-qir2-elf64`
+
+Artifact: [`Qnv2/receipts/m3-qir2-elf64.json`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/receipts/m3-qir2-elf64.json), canonical 3630-byte UTF-8 payload with no trailing newline. All 8 cases pass (4 PASS + 4 fail-closed/runtime-trap). QIR2 is lowered directly to raw native x86-64 `ELF64` bytes (no gcc/clang/as/ld/nasm/rustc/cargo/wasmtime; WSL2 `/usr/bin/python3` stdlib used only as temporary G0 byte-packer).
+
+```text
+H_pub = sha3-384:cff0336195ed5cefbc98457ce20350023978e90dee4f3bb34d606cca955d1a651e80ca3d7a2153b9576cdf188e8fffd2
+H_pub = sha-256:0df49ed57a4e965c4fabc857ba62c176a492c03c8a8d4149ae3feec0643b3b77
+```
+
+Summary (8/8, native ELF64 `312-453 B`):
+
+- QIR2 layout: 64B header (LE, `QIR2`, version=1, `alg_tag=1 sha3-384`, budgets/flags/counts/reserved=0) + 16B instructions (`op,flags,w,dst,a,b,imm,res:u16=0`) + `i64` const pool + trailer (`alg_tag u16, digest_len u16=48, sha3-384(header||code||const_pool)`).
+- `PASS1` arith+DIV_EUC witness -> ELF64 exit `34` (453B). `PASS2` bounded loop -> exit `15` (316B). `PASS3` branchless secret-tainted select (`0xAA`) -> exit `170` (312B), no `BR`.
+- `PASS4` deterministic rebuild: byte-identical QIR2 and ELF64, identical SHA3-384.
+- `FAIL1` bad DIV_EUC witness -> native trap exit `127` (not 0/34). `FAIL2` reserved field non-zero, `FAIL3` secret `BR`, `FAIL4` bad trailer digest -> `REJECTION_BY_GATEWAY`, no binary emitted.
+- Spec: [`Qnv2/QIR2_SPEC.md`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/QIR2_SPEC.md) (`res:u16=0` instruction-size fix recorded; 64B header offsets normative).
+
 ## `M2` receipt — `m2-des0-1`
 
 Artifact: [`Qnv2/receipts/m2-des0-1.json`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/receipts/m2-des0-1.json), canonical 23670-byte UTF-8 payload with no trailing newline. All 15 core cases pass (10 PASS + 5 typed fail-closed/gateway/budget cases, including replay); two from-scratch runs are byte-identical.
@@ -89,7 +106,7 @@ Small `Qn_atom`s use exact canonical bytes; no unvetted cryptographic hash enter
 
 ## Next theoretical queue
 
-`Theta_1` structural halting and `S_crit <= tau <= U` (M1 `S = 158` residual closed by M2; broader proof obligations remain); `Theta_2` asymmetric tier `Price_tier` and `Q(reuse)`/`BLAKE3` phase transitions (M2 gives a bounded 0-counterexample sweep, not a general proof); `Theta_3` finite simulation lemma; small-`n` automated conjecture/counterexample loop.
+`Theta_1` structural halting and `S_crit <= tau <= U` (M1 `S = 158` residual closed by M2; broader proof obligations remain); `Theta_2` asymmetric tier `Price_tier` and `Q(reuse)`/`BLAKE3` phase transitions (M2 gives a bounded 0-counterexample sweep, not a general proof); `Theta_3` finite simulation lemma (M3 gives bounded QIR2->ELF64 evidence, not a general proof); small-`n` automated conjecture/counterexample loop.
 
 Full charter: [`Qnv2/CHARTER_DES0_1.md`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/CHARTER_DES0_1.md).
 
