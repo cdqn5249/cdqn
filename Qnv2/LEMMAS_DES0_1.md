@@ -49,8 +49,13 @@ Replay rule: enabling/disabling observation-only diagnostics must not change can
 
 ### L₃ — Monotone `MOVE` / Hold-Zero
 
-- **Status:** `PENDING_LEMMA_RECEIPT`.
-- **Statement (to verify):** `qn_move` is monotone and accumulating on `U`/`tau` (`U := U + delta`, `tau := tau + delta`, never reset); same-tier hold is zero-cost (`d(a,a)=0` / `hold=0`); tier costs are asymmetric and profile-bound.
+- **Status:** `RECEIPT_VERIFIED (M6-L3)`
+- **Receipt:** `Qnv2/receipts/m6-l3-move-hold.json` (4335 bytes; `sha3-384:0c84412b3fb2527ff82189fd79b4032c137adda19eb4895ca3f74a4e423bac9f187984ffa137e49fed6ad7c187ef8d5d`; `sha-256:44ea5d62ada630db067b0efc10fffaea1cfd2073a556e4e9de0bd7ed3776f5bc`).
+- **COVERED_DOMAIN:** exhaustive 6x6x4 tier/mode matrix = 144 cases (hold_ok=6, hold_cross_tier_rejected=30, cross_tier_read_write_ok=60, same_tier_read_write_rejected=12, sync_to_nvm_ok=5, invalid_sync_rejected=31, 0 failures); invalid tier/mode/source-mismatch rejects = 4/4; 3-hop chains 216 (1296 checks with interleaved ADD/MUL accounting, `U` never resets, `S<=tau<=U` at every step, 0 failures); asymmetry/budget guards = 7/7 (`read_d==write_d==158` to/from DRAM, `sync_d==2400000` to `NVM_SYNC`; `u_rem<d` / `s_rem==0` with `d>0` fail closed; hold with zero budgets allowed). Total 1451 checks, 0 failures. Replay `TRACE_OFF == TRACE_ON` canonical bytes/hash identical.
+- **Statement:** `qn_move` is monotone and accumulating on `U`/`tau` (`U := U + delta`, `tau := tau + delta`, never reset); same-tier hold is zero-cost (`d(a,a)=0` / `hold=0`); tier costs are asymmetric and profile-bound.
+- **Preconditions:** `src_tier == state.tier`; known tier/mode; budgets admit move (`u_rem>=d`, `s_rem>=1` when `d>0`).
+- **Postcondition (OK):** `HOLD` valid iff `src==dst` => `d=0, ΔU=0, Δτ=0, ΔS=0`; cross-tier `READ/WRITE` valid iff `src!=dst` => `d=move_cost[src][dst]>=1`; `SYNC` valid only when targeting durable `NVM_SYNC` (`dst==5`, `src!=dst`) => `d=2400000`; state updates `U+=d, tau+=d, S+=(1 if d>0 else 0)`, decrements budgets when `d>0`, sets `tier=dst`, preserves `(v,w,sign,z,r_euc,r_z,taint,seal_reserve)`.
+- **Postcondition (fail-closed):** invalid cross-tier HOLD / same-tier READ|WRITE|SYNC / non-durable SYNC / unknown tier/mode / source-tier mismatch / budget exhaustion => typed error (`E_INVALID_MOVE_MODE`/`E_INVALID_SYNC_TARGET`/`E_UNKNOWN_TIER`/`E_TIER_MISMATCH`/`E_BUDGET_EXHAUSTED`), state unchanged. Full T5 read/buffered-write/sync split remains tracked in M1/M2 addenda (profile matrix symmetric residual).
 
 ### L₄ — Step-Level Work–Span & Strict Budget Decrement
 
