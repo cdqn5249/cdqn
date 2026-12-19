@@ -1,0 +1,62 @@
+{
+  "schema": "des0.1/m1-empirical-addendum-v1",
+  "profile": "des0-ref-0",
+  "calibration": "uncalibrated",
+  "scope": "empirical pi_env observations, not formal worst-case bounds",
+  "method": {
+    "toolchain": "rustc -O, stdlib only",
+    "trials": 5,
+    "hash_measurement": "black_box; whitespace-free scalar reference implementations",
+    "same_run_add_ns": 1
+  },
+  "storage_4kb": {
+    "read_cached": {
+      "median_ns": 3254,
+      "min_ns": 3199,
+      "max_ns": 3455,
+      "method": "open-once warm page cache; seek(0) + read_exact(4096)"
+    },
+    "cold_nvme_read": "UNRESOLVED",
+    "write_buffered_open_once": {
+      "median_ns": 3419,
+      "min_ns": 3348,
+      "max_ns": 3586,
+      "method": "open-once; seek(0) + write_all(4096) without sync_all"
+    },
+    "write_sync_all": {
+      "median_ns": 1442320,
+      "min_ns": 1407260,
+      "max_ns": 1518245,
+      "method": "open-once; seek(0) + write_all(4096) + sync_all"
+    }
+  },
+  "hashes": {
+    "sha-256": {
+      "64b": { "median_ns": 857, "min_ns": 718, "max_ns": 967 },
+      "4096b": { "median_ns": 18517, "min_ns": 18142, "max_ns": 18757 }
+    },
+    "sha3-384": {
+      "64b": { "median_ns": 584, "min_ns": 577, "max_ns": 660 },
+      "4096b": { "median_ns": 17637, "min_ns": 17095, "max_ns": 18839 }
+    },
+    "blake3": {
+      "64b": { "median_ns": 105, "min_ns": 86, "max_ns": 134 },
+      "4096b": { "median_ns": 5661, "min_ns": 5653, "max_ns": 6694 }
+    }
+  },
+  "environment": {
+    "cpu": "Intel Core i7-8565U",
+    "sha_ni": false,
+    "avx2": true,
+    "cuda_sdk": false,
+    "nvcuda_dll": true,
+    "nvidia_smi": true,
+    "cudart_dll": false,
+    "python_cuda_opencl_bindings": false
+  },
+  "t_vram": {
+    "status": "UNDECIDABLE (NO_CUDA_SDK)",
+    "measured": false,
+    "note": "no nvcc, cudart*.dll, or Python CUDA/OpenCL binding; nothing installed"
+  }
+}

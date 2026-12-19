@@ -1,0 +1,81 @@
+---
+layout: default
+title: CDQN Qnv2 — des0.1 (Direct Native L1 Candidate)
+description: Publication of cdqn des0.1, the M1 canonical receipt H_pub, empirical M1 bounds, and the Qcc alg_tag split.
+version: 0.1
+updated: 2026-12-19
+author: Christophe Duy Quang Nguyen
+license: Scaling Source License (SSL) 1.0
+license_file: LICENSE.md
+license_location: repository root
+file_repo_path: docs/v2/des0_1.md
+parent_repository: https://github.com/cdqdn5249/cdqn
+permalink: /v2/des0_1.html
+---
+
+# `cdqn des0.1` (`des0-math-1`) — Direct Native L1 Candidate
+
+**Status:** `CANDIDATE` working hypothesis under **Axiom 13**, referencing `docs/simemp.md` v1.5.1 and `docs/boc.md` v0.4.8. `des0.1` supersedes [`des0` v0.1]({{ '/v2/des0.html' | relative_url }}) at the specification level while keeping `Qnv2/CHARTER_DES0.md`, `Qnv2/profiles/des0-ref-0.json`, `Qnv2/receipts/m0-des0-math-0.json`, and all Qnv1 artifacts immutable. Qnv1 remains sealed at [`qnv1-archive`](https://github.com/cdqdn5249/cdqn/tree/qnv1-archive), commit `8230484d1660f67b7ce52e2b840a0a47cf294325`.
+
+## Locked workflow
+
+- **Direct native L1 machine bytes:** no `Wasm`/C/Rust runtime dependency and no `QnLang` frontend syntax required yet. L2 (`QnIR` v2 ~21-op law) targets the common integer core in `PE32+`/`ELF64`, with DCC-gated SoC extensions (`AVX2`, `AES-NI`, `SHA-NI`, `CUDA`, optional CRT/Ozaki-II) and a minimal `G0` seed bootstrap path.
+- **No global completeness claim:** only `HOLE_FREE_CERT` and `COVERED_DOMAIN` for a declared finite domain; `UNRESOLVED`, `INCONCLUSIVE`, `BUDGET_EXHAUSTED`, and `FALSIFIED` are permanent typed outcomes.
+- **Separate sign and remainders:** `Rep(s, w)` uses explicit `Sign::{Unsigned, Signed}` (no merged range); `r_euc` (Euclidean remainder) and `r_z` (zoom residual) are distinct fields.
+- **Accumulating moves:** `qn_move` adds `delta` to both `U` and `tau` and never resets either; `d(a, a) = 0`; `hold`/`read`/`write`/`sync` costs are asymmetric.
+- **Structural halting:** every operation strictly decreases `(u_rem, step_rem)`; every PASS trace satisfies `S_crit <= tau <= U`.
+- **Three-level `Qn` hierarchy:** genesis basis `{0, 1}` with predicate `P` → `Qn_atom` `((v,w,s),(z,r_z),T_i,(U,tau))` → composed `Qn_tensor` (`+ shape`) / `Qn_boundary` (`+ lineage`) / upper `CAE-DAG`.
+- **Accounting:** `U = U_op + U_move`; `S` steps; `tau` logical critical path; exact-rational L1 physical bounds `T_phys_max` and `T_phys_min` remain profile-relative and `uncalibrated` on `des0-ref-0`. The `M1` `PASS1` `S = 158` work-step residual is recorded for `M2` cleanup.
+
+## `M1` receipt — `m1-des0-1`
+
+Artifact: [`Qnv2/receipts/m1-des0-1.json`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/receipts/m1-des0-1.json), canonical 2470-byte UTF-8 payload with no trailing newline. All 11 cases pass (5 positive, 5 fail-closed, 1 replay); both from-scratch runs are byte-identical.
+
+```text
+H_pub = sha-256:4389a98cc95016759dd97872e66f6f822d77b830887321c8ac049af9b78b5224
+```
+
+Key verified states:
+
+- `PASS1_ACCUM_MOVE`: add `1 U`, mul `1 U`, move `T3 -> T0` `158 U` accumulates to `U = 160`, `tau = 160`.
+- `PASS2_SAME_TIER_HOLD`: `move(T3 -> T3)` charges `0 U`.
+- `PASS3_DIV_EUC_AND_SIGNED`: unsigned `q=14, r_euc=2, r_z=0`; signed `q=-15, r_euc=5, r_z=0`.
+- `PASS4_PARALLEL_AND_HALT`: fork-join verifies `S_crit = 1 <= tau = 1 < U = 2`; budgets strictly decrease to typed exhaustion.
+- `PASS5_ZOOM_REUSE`: `z 0 -> 1 -> 2`, clean `(v, r_z)`, `r_euc` preserved, `U` monotone.
+- `FAIL1_U8_256`: unsigned `u8` `250 + 10 = 260` rejected and signed `i8` `127 + 1 = 128` rejected; `FAIL2_BAD_WITNESS`, `FAIL3_DIV_ZERO`, `FAIL4_FREE_ZOOM`, `FAIL5_BUDGET_HALT` all fail closed.
+
+## Empirical `M1` bounds (`des0-ref-0`)
+
+Addendum: [`Qnv2/profiles/des0-ref-0-m1-addendum.json`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/profiles/des0-ref-0-m1-addendum.json). Values are empirical `pi_env` observations on the uncalibrated reference host (`SHA-NI=N`, `AVX2=Y`, 5 trials), not formal worst-case guarantees.
+
+| Measurement | Median | Min–max |
+|---|---:|---:|
+| 4 KB warm cached read | 3254 ns | 3199–3455 ns |
+| 4 KB buffered write | 3419 ns | 3348–3586 ns |
+| 4 KB write + `sync_all()` | 1,442,320 ns | 1,407,260–1,518,245 ns |
+| SHA-256, 64 B / 4096 B | 857 / 18,517 ns | 718–967 / 18,142–18,757 ns |
+| SHA3-384, 64 B / 4096 B | 584 / 17,637 ns | 577–660 / 17,095–18,839 ns |
+| BLAKE3, 64 B / 4096 B | 105 / 5,661 ns | 86–134 / 5,653–6,694 ns |
+
+Same-run ADD baseline: 1 ns (integer-ns resolution). Cold NVMe read remains `UNRESOLVED`.
+
+## `Qcc` + `alg_tag` split (December 2026 PQC, `M1`-backed)
+
+| `alg_tag` | Role | Status |
+|---|---|---|
+| **`sha3-384:`** | Primary Outer Ring / `Qcc` custody and Inner-Ring root KDF | `FIPS 202`, 192-bit PQC collision margin, length-extension immune, 104 B/perm sponge rate; 1.47× faster than SHA-256 at 64 B on `des0-ref-0` |
+| **`blake3:`** | Fast node-local non-secret `T_nvm` / local `CAE-DAG` integrity | Non-FIPS, 128-bit security target; strictly forbidden on secret-tainted `Q(reuse)` per `Qcc` §5; 8.2× faster at 64 B and 3.3× faster at 4 KB than SHA-256 |
+| **`sha-256:`** | Legacy `M0`/`M1` interoperability floor | Used for M0 and M1 `H_pub`; not the future custody default |
+| **`sha3-512:` / `sha-512:`** | Optional reserved tags | Speed `UNRESOLVED` on `des0-ref-0`; not selected by default |
+
+Small `Qn_atom`s use exact canonical bytes; no unvetted cryptographic hash enters the `Qn` law. Hardware entropy (`RDRAND`/`RDSEED`) is strictly for `Qcc` ephemeral keys/nonces and non-secret local dynamic `Q(reuse)` tables (`arXiv:2612.15100`), never for `H_pub`. `T_vram` is `UNDECIDABLE (NO_CUDA_SDK)` and remains `UNRESOLVED`; nothing was installed.
+
+## Next theoretical queue
+
+`Theta_1` structural halting and `S_crit <= tau <= U` (including cleanup of the M1 `S = 158` residual); `Theta_2` asymmetric tier `Price_tier` and `Q(reuse)`/`BLAKE3` phase transitions; `Theta_3` finite simulation lemma; small-`n` automated conjecture/counterexample loop.
+
+Full charter: [`Qnv2/CHARTER_DES0_1.md`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/CHARTER_DES0_1.md).
+
+---
+
+[Back to Qnv2 hub]({{ '/v2/' | relative_url }}) · [`Qnv2/` on GitHub](https://github.com/cdqdn5249/cdqn/tree/main/Qnv2) · [`qnv1-archive`](https://github.com/cdqdn5249/cdqn/tree/qnv1-archive)
