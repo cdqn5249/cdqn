@@ -14,10 +14,12 @@ Logs are documentation only. They add no source code, build files, runtime binar
 |---|---|---|---|---|
 | `V2-T01` | `c4e675c814eb3030b5f6b3e2d7e2060a1906e556` | Scaffold `des0` v0.1 charter, `des0-ref-0` baseline profile, M0 receipt, community receipt guide, and `docs/v2/` portal | Sealed | [`v2-t01-des0-scaffold.md`](v2-t01-des0-scaffold.md) |
 | `V2-T02` | `861af62c2141847f34fc980d49665a4e164c9c3c` | Persist `des0.1` (`des0-math-1`) charter, M1 canonical receipt, M1 empirical addendum, `Qcc`/`alg_tag` split, and `docs/v2/des0_1.md` | Sealed | [`v2-t02-des0-1-and-m1.md`](v2-t02-des0-1-and-m1.md) |
-| `V2-T03` | Seal commit for this ledger (baseline `861af62c2141847f34fc980d49665a4e164c9c3c`) | Create `Qnv2/logs/` ledger and backfill `V2-T01`/`V2-T02` logs; establish mandatory per-task log rule | Sealed by this commit | [`v2-t03-logs-ledger.md`](v2-t03-logs-ledger.md) |
+| `V2-T03` | `7f632d899f52839de77a5e26416769bf70b7df74` | Create `Qnv2/logs/` ledger and backfill `V2-T01`/`V2-T02` logs; establish mandatory per-task log rule | Sealed | [`v2-t03-logs-ledger.md`](v2-t03-logs-ledger.md) |
+| `V2-T04` | Seal commit for this task (baseline `7f632d899f52839de77a5e26416769bf70b7df74`) | Persist M2 canonical receipt, M2 profile addendum, and task log/index/docs links (docs/receipts only) | Sealed by this commit | [`v2-t04-m2-receipt.md`](v2-t04-m2-receipt.md) |
 
 ## Lineage baseline
 
 - Frozen Qnv1 baseline tag: `qnv1-archive` at commit `8230484d1660f67b7ce52e2b840a0a47cf294325`.
 - `V2-T01` receipt: [`../receipts/m0-des0-math-0.json`](../receipts/m0-des0-math-0.json) — 1792 bytes, `sha-256:efc34e6ec67424daa24a4821dba3cf27154fc3c1b45a9ad929ce6c9a0d479b43`.
 - `V2-T02` receipt: [`../receipts/m1-des0-1.json`](../receipts/m1-des0-1.json) — 2470 bytes, `sha-256:4389a98cc95016759dd97872e66f6f822d77b830887321c8ac049af9b78b5224`.
+- `V2-T04` receipt: [`../receipts/m2-des0-1.json`](../receipts/m2-des0-1.json) — 23670 bytes, `sha3-384:50c791292a1aef8bc24afa817c4a5a58b653be78897f1b4f3819a0b4f7e7510e6e0f4646dfd567788cc145b96fd94812`, `sha-256:a03ea95e3d737c8ccf157533fb4badadadecc682b6f04e523aa00a197b7b7c5a`.

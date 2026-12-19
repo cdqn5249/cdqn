@@ -25,7 +25,24 @@ permalink: /v2/des0_1.html
 - **Accumulating moves:** `qn_move` adds `delta` to both `U` and `tau` and never resets either; `d(a, a) = 0`; `hold`/`read`/`write`/`sync` costs are asymmetric.
 - **Structural halting:** every operation strictly decreases `(u_rem, step_rem)`; every PASS trace satisfies `S_crit <= tau <= U`.
 - **Three-level `Qn` hierarchy:** genesis basis `{0, 1}` with predicate `P` → `Qn_atom` `((v,w,s),(z,r_z),T_i,(U,tau))` → composed `Qn_tensor` (`+ shape`) / `Qn_boundary` (`+ lineage`) / upper `CAE-DAG`.
-- **Accounting:** `U = U_op + U_move`; `S` steps; `tau` logical critical path; exact-rational L1 physical bounds `T_phys_max` and `T_phys_min` remain profile-relative and `uncalibrated` on `des0-ref-0`. The `M1` `PASS1` `S = 158` work-step residual is recorded for `M2` cleanup.
+- **Accounting:** `U = U_op + U_move`; `S` steps; `tau` logical critical path; exact-rational L1 physical bounds `T_phys_max` and `T_phys_min` remain profile-relative and `uncalibrated` on `des0-ref-0`. The `M1` `PASS1` `S = 158` work-step residual is closed by `M2` (`S=3`, `U=160,tau=160` preserved).
+
+## `M2` receipt — `m2-des0-1`
+
+Artifact: [`Qnv2/receipts/m2-des0-1.json`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/receipts/m2-des0-1.json), canonical 23670-byte UTF-8 payload with no trailing newline. All 15 core cases pass (10 PASS + 5 typed fail-closed/gateway/budget cases, including replay); two from-scratch runs are byte-identical.
+
+```text
+H_pub = sha3-384:50c791292a1aef8bc24afa817c4a5a58b653be78897f1b4f3819a0b4f7e7510e6e0f4646dfd567788cc145b96fd94812
+H_pub = sha-256:a03ea95e3d737c8ccf157533fb4badadadecc682b6f04e523aa00a197b7b7c5a
+```
+
+Summary (15/15, `Θ₂` 482/482, 0 counterexamples):
+
+- M1 residual closed: `PASS1_ACCUM_MOVE_S3` gives `U=160, tau=160, S=3` (M1 `S=158 -> S=3`).
+- `Θ₁`: `S_crit <= tau <= U` holds on passing states; budget exhaustion is fail-closed and preserves `seal_reserve=800`.
+- `Qcc §5` / law checks: branchless secret-tainted select passes; secret-conditioned `BR` and secret-offset `LOAD` reject at gateway; `op_id` replay is idempotent (no double-charge); breaker/lease rejects are visible; `d(t,t,hold)=0`.
+- `Θ₂` sweep (`0_COUNTEREXAMPLES`, 482 checks): cold bypass `Uf < Uf+H+L` for all `U_f>=0` (H,L>0); reuse/`Θ₂(2)` exact crossover `Uf=2*L` (handle) / `Uf=H+2*L` (hash), admission `Uf>2*L`; batching gain exact `(N-1)*F/N`; codec wins iff `U_enc+U_dec < DeltaU_move` (tie at equality).
+- Residuals (recorded): hash-cost discrepancy (repo `hash_64b=989`, M1 medians `sha3-384=584/blake3=105/sha-256=857` ns, M2 static `779/140/1143`); asymmetric `read/write/sync` move matrix pending M3; cold NVMe read `UNRESOLVED`; `T_vram UNDECIDABLE`; `PASS7 RECV ack=0` vs standalone `RECV`.
 
 ## `M1` receipt — `m1-des0-1`
 
@@ -72,7 +89,7 @@ Small `Qn_atom`s use exact canonical bytes; no unvetted cryptographic hash enter
 
 ## Next theoretical queue
 
-`Theta_1` structural halting and `S_crit <= tau <= U` (including cleanup of the M1 `S = 158` residual); `Theta_2` asymmetric tier `Price_tier` and `Q(reuse)`/`BLAKE3` phase transitions; `Theta_3` finite simulation lemma; small-`n` automated conjecture/counterexample loop.
+`Theta_1` structural halting and `S_crit <= tau <= U` (M1 `S = 158` residual closed by M2; broader proof obligations remain); `Theta_2` asymmetric tier `Price_tier` and `Q(reuse)`/`BLAKE3` phase transitions (M2 gives a bounded 0-counterexample sweep, not a general proof); `Theta_3` finite simulation lemma; small-`n` automated conjecture/counterexample loop.
 
 Full charter: [`Qnv2/CHARTER_DES0_1.md`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/CHARTER_DES0_1.md).
 
