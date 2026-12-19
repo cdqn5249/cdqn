@@ -16,7 +16,8 @@ Logs are documentation only. They add no source code, build files, runtime binar
 | `V2-T02` | `861af62c2141847f34fc980d49665a4e164c9c3c` | Persist `des0.1` (`des0-math-1`) charter, M1 canonical receipt, M1 empirical addendum, `Qcc`/`alg_tag` split, and `docs/v2/des0_1.md` | Sealed | [`v2-t02-des0-1-and-m1.md`](v2-t02-des0-1-and-m1.md) |
 | `V2-T03` | `7f632d899f52839de77a5e26416769bf70b7df74` | Create `Qnv2/logs/` ledger and backfill `V2-T01`/`V2-T02` logs; establish mandatory per-task log rule | Sealed | [`v2-t03-logs-ledger.md`](v2-t03-logs-ledger.md) |
 | `V2-T04` | `d3bf1f2cd52dc0c171d4d1fa2a3463be2e5c847b` | Persist M2 canonical receipt, M2 profile addendum, and task log/index/docs links (docs/receipts only) | Sealed | [`v2-t04-m2-receipt.md`](v2-t04-m2-receipt.md) |
-| `V2-T05` | Seal commit for this task (baseline `d3bf1f2cd52dc0c171d4d1fa2a3463be2e5c847b`) | Lock QIR2 v1 spec, persist M3 native ELF64 receipt, update logs and root v2 pointers | Sealed by this commit | [`v2-t05-m3-qir2-elf64.md`](v2-t05-m3-qir2-elf64.md) |
+| `V2-T05` | `099bfdd1ea5cab3a4407c6ef4967d13ff84be1d4` | Lock QIR2 v1 spec, persist M3 native ELF64 receipt, update logs and root v2 pointers | Sealed | [`v2-t05-m3-qir2-elf64.md`](v2-t05-m3-qir2-elf64.md) |
+| `V2-T06` | Seal commit for this task (baseline `099bfdd1ea5cab3a4407c6ef4967d13ff84be1d4`) | Add canonical `LEMMAS_DES0_1.md`, persist M4-L1 receipt, and update logs/docs | Sealed by this commit | [`v2-t06-lemmas-and-m4-l1.md`](v2-t06-lemmas-and-m4-l1.md) |
 
 ## Lineage baseline
 
@@ -25,3 +26,4 @@ Logs are documentation only. They add no source code, build files, runtime binar
 - `V2-T02` receipt: [`../receipts/m1-des0-1.json`](../receipts/m1-des0-1.json) — 2470 bytes, `sha-256:4389a98cc95016759dd97872e66f6f822d77b830887321c8ac049af9b78b5224`.
 - `V2-T04` receipt: [`../receipts/m2-des0-1.json`](../receipts/m2-des0-1.json) — 23670 bytes, `sha3-384:50c791292a1aef8bc24afa817c4a5a58b653be78897f1b4f3819a0b4f7e7510e6e0f4646dfd567788cc145b96fd94812`, `sha-256:a03ea95e3d737c8ccf157533fb4badadadecc682b6f04e523aa00a197b7b7c5a`.
 - `V2-T05` receipt: [`../receipts/m3-qir2-elf64.json`](../receipts/m3-qir2-elf64.json) — 3630 bytes, `sha3-384:cff0336195ed5cefbc98457ce20350023978e90dee4f3bb34d606cca955d1a651e80ca3d7a2153b9576cdf188e8fffd2`, `sha-256:0df49ed57a4e965c4fabc857ba62c176a492c03c8a8d4149ae3feec0643b3b77`.
+- `V2-T06` receipt: [`../receipts/m4-l1-rep-closure.json`](../receipts/m4-l1-rep-closure.json) — 3456 bytes, `sha3-384:064bb003972c65496d7a2539d20ff14f5b6a101b415b163ec96b4b3de4d005a504bfeac7d7300d2966485f8174fcc318`, `sha-256:103f09ed58919af8d97693b0f6f587d5246373803a40d40ac0ad168af14b1c52`.
