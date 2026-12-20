@@ -3,7 +3,7 @@ layout: default
 title: CDQN Qnv2 — des0.1 (Direct Native L1 Candidate)
 description: Publication of cdqn des0.1, the M1 canonical receipt H_pub, empirical M1 bounds, and the Qcc alg_tag split.
 version: 0.1
-updated: 2026-12-19
+updated: 2026-12-20
 author: Christophe Duy Quang Nguyen
 license: Scaling Source License (SSL) 1.0
 license_file: LICENSE.md
@@ -44,7 +44,7 @@ Summary (8/8, native ELF64 `312-453 B`):
 - `FAIL1` bad DIV_EUC witness -> native trap exit `127` (not 0/34). `FAIL2` reserved field non-zero, `FAIL3` secret `BR`, `FAIL4` bad trailer digest -> `REJECTION_BY_GATEWAY`, no binary emitted.
 - Spec: [`Qnv2/QIR2_SPEC.md`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/QIR2_SPEC.md) (`res:u16=0` instruction-size fix recorded; 64B header offsets normative).
 
-## Lemma ladder (canonical) — `M4-L1`, `M5-L2`, `M6-L3`, `M7-L4`, `M8-L5`
+## Lemma ladder (canonical) — `M4-L1`, `M5-L2`, `M6-L3`, `M7-L4`, `M8-L5`, `M9-L6`
 
 Canonical source: [`Qnv2/LEMMAS_DES0_1.md`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/LEMMAS_DES0_1.md). Future lemma-verification tasks MUST read it in Step 0 and assert the exact lemma ID/statement.
 
@@ -53,8 +53,8 @@ Canonical source: [`Qnv2/LEMMAS_DES0_1.md`](https://github.com/cdqdn5249/cdqn/bl
 - `L₃` monotone `MOVE` / hold-zero — **`RECEIPT_VERIFIED (M6-L3)`**.
 - `L₄` step-level work–span & strict budget decrement — **`RECEIPT_VERIFIED (M7-L4)`**.
 - `L₅` `Qcc §5` constant-time taint non-leakage — **`RECEIPT_VERIFIED (M8-L5)`**.
-- `L₆` frame bounds & zero-uninit safety — `PENDING_LEMMA_RECEIPT`.
-- `Θ₁` structural halting / `S_crit <= tau <= U` / frame+taint safety — `SKETCHED (awaits L₆)`. `Θ₂` — `0_COUNTEREXAMPLES (M2, 482 checks)`. `Θ₃` — `SKETCHED`. `K₁` — `HYPOTHESIS`.
+- `L₆` frame bounds & zero-uninit safety — **`RECEIPT_VERIFIED (M9-L6)`**.
+- `Θ₁` structural halting / `S_crit <= tau <= U` / frame+taint safety — `SKETCHED (L₁–L₆ verified; ready for M10-THETA1)`. `Θ₂` — `0_COUNTEREXAMPLES (M2, 482 checks)`. `Θ₃` — `SKETCHED`. `K₁` — `HYPOTHESIS`.
 
 M4-L1 receipt: [`Qnv2/receipts/m4-l1-rep-closure.json`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/receipts/m4-l1-rep-closure.json) (3456 B; exhaustive `w∈{1,2,4}` 1656 + boundary `w∈{8,16,32,64}` 824 + invalid-input 28 = 2508 checks, 0 failures; `TRACE_OFF == TRACE_ON`).
 
@@ -91,7 +91,14 @@ H_pub = sha3-384:f5bdb1e776595b750ef67d4345abdd0f200f045349e0016ad37f8334f156ac6
 H_pub = sha-256:36375381f4598473725022c2dfc47c8c42263b52da9cbb10cfa160bc3d7ebdc9
 ```
 
-`BOC_Card` (tentative, **`TENTATIVE / UNFIXED`**): proposed shape only — `mode ∈ {build, check, find}`, `family`, `dcc_req`, `deps`, `u_budget`/`space_bytes`/`duration`, and `L1`-only `t_phys_proj` excluded from `H_pub`. The `proof_card` inside M8-L5 is a tentative `mode="check"` example; builder/checker implementation is not chosen.
+M9-L6 receipt: [`Qnv2/receipts/m9-l6-frame-bounds.json`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/receipts/m9-l6-frame-bounds.json) (5545 B; 204 exhaustive small-frame bounds incl. `u64` wraparound + 4 alloc guards + 8 ownership/taint guards + 12 budget guards = 228/228 cases, 0 failures; `E_FRAME_OOB`/`E_ALLOC_BOUNDS`/`E_FRAME_CAP_EXCEEDED`/`E_INVALID_FID`/`E_USE_AFTER_FREE`/`E_DOUBLE_FREE`/`E_TAINT_SECRET_ADDR`/`E_BUDGET_EXHAUSTED` fail closed with memory unchanged; includes tentative `boc_card`; `TRACE_OFF == TRACE_ON`).
+
+```text
+H_pub = sha3-384:7b98dbbd5d383dfbf47e6bef583102b9289e20f5e2cf582262093555d893b5efdf5ef0e535648b7231fa568c12344fb2
+H_pub = sha-256:fd30e00f1a0206761538af4cd897689cca21a4b30350f5429e876332951c7e93
+```
+
+`BOC_Card` (tentative, **`TENTATIVE / UNFIXED`**): proposed shape only — `mode ∈ {build, check, find}`, `family`, `dcc_req`, `deps`, `u_budget`/`space_bytes`/`duration`, and `L1`-only `t_phys_proj` excluded from `H_pub`. The `proof_card` inside M8-L5 and the `boc_card` inside M9-L6 are tentative `mode="check"` examples; builder/checker implementation is not chosen. `Qnv2/LEMMAS_DES0_1.md` now carries a tentative `BOC_Card` summary index across `L₁–L₆` grounded to `m4`–`m9` (the `m4`–`m7` rows summarize those immutable pre-`BOC_Card` receipts without altering their JSON files).
 
 ## `M2` receipt — `m2-des0-1`
 
@@ -155,7 +162,7 @@ Small `Qn_atom`s use exact canonical bytes; no unvetted cryptographic hash enter
 
 ## Next theoretical queue
 
-`Theta_1` structural halting and `S_crit <= tau <= U` (M1 `S = 158` residual closed by M2; broader proof obligations remain); `Theta_2` asymmetric tier `Price_tier` and `Q(reuse)`/`BLAKE3` phase transitions (M2 gives a bounded 0-counterexample sweep, not a general proof); `Theta_3` finite simulation lemma (M3 gives bounded QIR2->ELF64 evidence, not a general proof); small-`n` automated conjecture/counterexample loop.
+`M10-THETA1`: compose and verify `Theta_1` structural halting and `S_crit <= tau <= U` from verified `L₁–L₆` plus the tentative `BOC_Card` compatibility meet (`L₁–L₆` are `RECEIPT_VERIFIED`; M9-L6 adds frame bounds / zero-uninit safety); `Theta_2` asymmetric tier `Price_tier` and `Q(reuse)`/`BLAKE3` phase transitions (M2 gives a bounded 0-counterexample sweep, not a general proof); `Theta_3` finite simulation lemma (M3 gives bounded QIR2->ELF64 evidence, not a general proof); small-`n` automated conjecture/counterexample loop.
 
 Full charter: [`Qnv2/CHARTER_DES0_1.md`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/CHARTER_DES0_1.md).
 

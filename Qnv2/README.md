@@ -13,6 +13,7 @@ Qnv2 begins after the frozen Qnv1 baseline. Qnv1 is sealed at annotated tag **`q
 | [`CHARTER_DES0_1.md`](CHARTER_DES0_1.md) | `cdqn des0.1` (`des0-math-1`) charter: direct native L1 workflow, M0/M1 corrections, three-level `Qn` hierarchy, halting/timing law, proof rules, and `Qcc` + `alg_tag` split |
 | [`LEMMAS_DES0_1.md`](LEMMAS_DES0_1.md) | Canonical `L1..L6` / `Θ₁..Θ₃` / `K₁` lemma source (exact IDs/statements/statuses); every future lemma-verification task MUST read it in Step 0 and assert the exact lemma ID & statement |
 | [`QIR2_SPEC.md`](QIR2_SPEC.md) | QIR2 v1 minimal binary spec (64B header, 16B instruction with `res:u16=0`, closed ops `0..=22`, SHA3-384 trailer, fail-closed rules) |
+| [`receipts/m9-l6-frame-bounds.json`](receipts/m9-l6-frame-bounds.json) | Canonical M9-L6 receipt (5545 bytes UTF-8, no trailing newline); `L₆` frame bounds & zero-uninit safety verified (204 exhaustive bounds + 4 alloc guards + 8 ownership/taint guards + 12 budget guards = 228/228 cases, 0 failures; tentative `boc_card`; TRACE_OFF==TRACE_ON) |
 | [`receipts/m8-l5-qcc-taint.json`](receipts/m8-l5-qcc-taint.json) | Canonical M8-L5 receipt (4370 bytes UTF-8, no trailing newline); `L₅` `Qcc` §5 constant-time taint non-leakage verified (48 lattice + 22 gateway/11 rejects + 512 branchless cases/130816 non-interference pairs = 131398/131398 checks, 0 failures; includes tentative `proof_card`; TRACE_OFF==TRACE_ON) |
 | [`receipts/m7-l4-work-span.json`](receipts/m7-l4-work-span.json) | Canonical M7-L4 receipt (5373 bytes UTF-8, no trailing newline); `L₄` step-level work–span & strict budget decrement verified (23 op checks + 7056 JOIN pairs + 250 DAG/loop traces + 57 budget boundary = 7386/7386 checks, 0 failures; TRACE_OFF==TRACE_ON) |
 | [`receipts/m6-l3-move-hold.json`](receipts/m6-l3-move-hold.json) | Canonical M6-L3 receipt (4335 bytes UTF-8, no trailing newline); `L₃` monotone `MOVE`/hold-zero verified (144 matrix + 4 invalid + 216 chains/1296 checks + 7 asymmetry/budget = 1451 checks, 0 failures; TRACE_OFF==TRACE_ON) |
@@ -29,6 +30,13 @@ Qnv2 begins after the frozen Qnv1 baseline. Qnv1 is sealed at annotated tag **`q
 | [`receipts/community/README.md`](receipts/community/README.md) | Language-neutral community receipt schema and falsification rule |
 
 ## Recorded public hashes
+
+The canonical M9-L6 receipt `receipts/m9-l6-frame-bounds.json` is 5545 bytes and has:
+
+```text
+H_pub = sha3-384:7b98dbbd5d383dfbf47e6bef583102b9289e20f5e2cf582262093555d893b5efdf5ef0e535648b7231fa568c12344fb2
+H_pub = sha-256:fd30e00f1a0206761538af4cd897689cca21a4b30350f5429e876332951c7e93
+```
 
 The canonical M8-L5 receipt `receipts/m8-l5-qcc-taint.json` is 4370 bytes and has:
 
@@ -98,6 +106,7 @@ H_pub = sha-256:efc34e6ec67424daa24a4821dba3cf27154fc3c1b45a9ad929ce6c9a0d479b43
 - **Candidate, not frozen:** `des0.1` supersedes `des0` v0.1 under Axiom 13; both are CANDIDATE working hypotheses referencing `docs/simemp.md` v1.5.1 and `docs/boc.md` v0.4.8.
 - **Qnv1 untouched:** `qnv1-archive` remains the final green Qnv1 baseline before Qnv2 work at `8230484d1660f67b7ce52e2b840a0a47cf294325`.
 - **No code:** this directory intentionally contains no build files, source code, or runtime binaries.
+- **M9-L6 results:** `L₆` (frame bounds & zero-uninit safety) verified on covered domain (204 exhaustive small-frame bounds incl. `u64` wraparound + 4 alloc guards + 8 ownership/taint guards + 12 budget guards = 228/228 cases, 0 failures); `ALLOC_FRAME` zero-initializes, `0<bytes<=cap`, `live_bytes+cap<=frame_cap`; `LOAD`/`STORE` require live `fid`, `Public` offset and exact bounds (`E_FRAME_OOB` fail-closed with memory unchanged); `DROP`/double-drop/use-after-free/secret-offset/budget shortfall fail closed; tentative `boc_card` included; TRACE_OFF==TRACE_ON.
 - **M8-L5 results:** `L₅` (`Qcc` §5 constant-time taint non-leakage) verified on covered domain (48 lattice checks + 22 gateway cases/11 rejects + 512 exhaustive branchless cases with 130816 pairwise non-interference comparisons = 131398/131398 checks, 0 failures); taint lattice `Public=0<Secret=1` with `t'=t_a|t_b` (0 leaks), secret `BR`/address/`Q(reuse)`/`Q(bypass)` refused at gateway, branchless select value-correct and trace-identical across secret inputs; tentative `proof_card` included; TRACE_OFF==TRACE_ON.
 - **M7-L4 results:** `L₄` (step-level work–span & strict budget decrement) verified on covered domain (23 single-op checks + 7056 exhaustive JOIN pairs + 250 DAG/loop traces + 57 budget-boundary cases = 7386/7386 checks, 0 failures); `ΔS<=Δτ<=Δu`, strict `(u_rem,s_rem)` decrement, `S<=τ<=U` at every transition, JOIN preserves `S<=τ<=U`, budget exhaustion fail-closed with `seal_reserve` unchanged; TRACE_OFF==TRACE_ON.
 - **M6-L3 results:** `L₃` (monotone `MOVE` / hold-zero) verified on covered domain (144 tier/mode matrix + 4 invalid/mismatch + 216 3-hop chains/1296 checks + 7 asymmetry/budget = 1451 checks, 0 failures); `U/tau` monotone/accumulating, hold zero-cost, invalid moves/budgets fail closed; `read_d==write_d==158` vs `sync_d==2400000` (NVM_SYNC barrier; full T5 split tracked in M1/M2 addenda); TRACE_OFF==TRACE_ON.

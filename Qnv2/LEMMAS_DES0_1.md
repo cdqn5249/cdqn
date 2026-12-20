@@ -87,18 +87,37 @@ Status: **`TENTATIVE / UNFIXED`**. Not a locked schema; builder/checker implemen
 - `deps` — upstream lemma/proof-card IDs.
 - `u_budget` / `space_bytes` / `duration` — declared budgets and bounds.
 - `t_phys_proj` — `L1`-only physical projection; **excluded from `H_pub`** (uncalibrated, never metered).
-- The `proof_card` embedded in `M8-L5` is a tentative `mode="check"` example only.
+- The `proof_card` embedded in `M8-L5` and the `boc_card` embedded in `M9-L6` are tentative `mode="check"` examples only.
+
+### `BOC_Card` summary index (`L₁`–`L₆`; `TENTATIVE / UNFIXED`)
+
+Grounding: sealed receipts `m4`–`m9` only. `m4`–`m7` were sealed before `BOC_Card` existed, so their rows are **index summaries derived from the immutable receipts** (no embedded card; absent fields marked `—`); `m4`–`m8` JSON files are not altered. `L₅` grounds to the embedded `proof_card` (`m8`); `L₆` grounds to the embedded `boc_card` (`m9`).
+
+| Lemma | Sealed receipt | Card source | `mode` | `family` | `dcc_req` | `deps` | `u_budget` / `space_bytes` / `duration` | `t_phys_proj` | `outcome` |
+|---|---|---|---|---|---|---|---|---|---|
+| `L₁` | `m4-l1-rep-closure.json` | index summary (pre-`BOC_Card`) | — | `rep_closure` | `{alg_tag: sha3-384, calibration: uncalibrated}` | — | — | — | `COVERED_DOMAIN` (2508 checks, 0 failures) |
+| `L₂` | `m5-l2-div-euc.json` | index summary (pre-`BOC_Card`) | — | `div_euc` | `{alg_tag: sha3-384, calibration: uncalibrated}` | — | — (`witness_div=6` in receipt) | — | `COVERED_DOMAIN` (3874 exercised, 0 failures) |
+| `L₃` | `m6-l3-move-hold.json` | index summary (pre-`BOC_Card`) | — | `move_hold` | `{alg_tag: sha3-384, calibration: uncalibrated}` | — | — (`move_cost_matrix` in receipt) | — | `COVERED_DOMAIN` (1451 checks, 0 failures) |
+| `L₄` | `m7-l4-work-span.json` | index summary (pre-`BOC_Card`) | — | `work_span` | `{alg_tag: sha3-384, calibration: uncalibrated}` | — | — | — | `COVERED_DOMAIN` (7386 checks, 0 failures) |
+| `L₅` | `m8-l5-qcc-taint.json` | embedded `proof_card` + index | `check` (tentative) | `qcc_taint` | `{alg_tag: sha3-384, calibration: uncalibrated, taint_strict: true}` | `[]` | `u_check=10` / `space_bytes=0` / `steps_check=10, tau_check=10` | `uncalibrated (L1-only, excluded from H_pub)` | `COVERED_DOMAIN` (131398 checks, 0 failures) |
+| `L₆` | `m9-l6-frame-bounds.json` | embedded `boc_card` | `check` | `frame_mem` | `{alg_tag: sha3-384, calibration: uncalibrated, frame_cap_enforced: true, taint_strict: true, zero_uninit: true}` | `[]` | `u_budget=2996` / `space_bytes=64` / `steps=598, tau_span=2996` | `uncalibrated (L1-only, excluded from H_pub)` | `COVERED_DOMAIN` (228 cases, 0 failures) |
 
 ### L₆ — Frame Bounds & Zero-Uninit Safety
 
-- **Status:** `PENDING_LEMMA_RECEIPT`.
-- **Statement (to verify):** frame/register/const-pool accesses are bounds-checked against declared caps; uninitialized or out-of-range access is fail-closed (reject/trap), never undefined read.
+- **Status:** `RECEIPT_VERIFIED (M9-L6)`
+- **Receipt:** `Qnv2/receipts/m9-l6-frame-bounds.json` (5545 bytes; `sha3-384:7b98dbbd5d383dfbf47e6bef583102b9289e20f5e2cf582262093555d893b5efdf5ef0e535648b7231fa568c12344fb2`; `sha-256:fd30e00f1a0206761538af4cd897689cca21a4b30350f5429e876332951c7e93`).
+- **COVERED_DOMAIN:** exhaustive small-frame bounds `len∈{1,2,4,8} × off∈[-1..9] × w∈{8,16,32,64}` plus `u64` wraparound offsets = 204 cases (33 valid, 143 invalid, 28 wraparound; 342 `E_FRAME_OOB` rejects with memory unchanged; 33 zero-uninit checks; 0 failures); alloc guards = 4 cases (3 rejects: `E_ALLOC_BOUNDS` ×2, `E_FRAME_CAP_EXCEEDED` ×1; 1 exact-boundary OK; 0 failures); ownership/taint guards = 8 cases / 8 rejects (`E_INVALID_FID` 3, `E_USE_AFTER_FREE` 2, `E_DOUBLE_FREE` 1, `E_TAINT_SECRET_ADDR` 2; 0 failures); budget guards = 12 cases (8 `E_BUDGET_EXHAUSTED` rejects with memory unchanged, 4 exact-boundary OK; 0 failures); total 228/228 cases, 0 failures; replay `TRACE_OFF == TRACE_ON` canonical bytes/hash identical. Embedded `boc_card` (`TENTATIVE / UNFIXED`, `mode=check`).
+- **Statement:** frame/register/const-pool accesses are bounds-checked against declared caps; uninitialized or out-of-range access is fail-closed (reject/trap), never undefined read.
+- **Preconditions (modeled frame domain):** live frame identity with declared `cap`/frame length; `ALLOC_FRAME` requires `0 < bytes <= cap` and `live_bytes + cap <= frame_cap`; budgets admit the step (`u_rem >= cost`, `s_rem >= 1`); access offset taint is `Public`.
+- **Postcondition (OK):** `ALLOC_FRAME` zero-initializes all bytes, assigns a unique `fid`, and charges `alloc_base + tier_lat`; `LOAD`/`STORE` with `off >= 0` and `off + ceil(w/8) <= len` (exact `ℤ`) read/write little-endian `Rep(s,w)` bit-identically while untouched/unread bytes stay `0`; `DROP` frees the frame (`live_bytes -= cap`) and marks it dead.
+- **Postcondition (fail-closed):** out-of-range/negative/partial-tail or `u64` wraparound offset => `E_FRAME_OOB`; `bytes == 0` or `bytes > cap` => `E_ALLOC_BOUNDS`; `live_bytes + cap > frame_cap` => `E_FRAME_CAP_EXCEEDED`; unknown `fid` => `E_INVALID_FID`; use-after-drop `LOAD`/`STORE` => `E_USE_AFTER_FREE`; double drop => `E_DOUBLE_FREE`; `Secret`-tainted offset => `E_TAINT_SECRET_ADDR`; budget shortfall => `E_BUDGET_EXHAUSTED` with memory/state unchanged.
+- **Note:** the isolated `M9-L6` probe used `alloc_base=8, L1=4` whereas `M7-L4` / `des0-ref-0-m2-addendum.json` record `alloc=1, L1=3`; the verified bounds/cap/accounting invariants hold for all positive costs (recorded, not reconciled).
 
 ## Theorems / Corollaries
 
 ### Θ₁ — Structural Halting, `S_crit <= tau <= U`, Frame & Taint Safety
 
-- **Status:** `SKETCHED (awaits L₂–L₆)`.
+- **Status:** `SKETCHED (L₁–L₆ RECEIPT_VERIFIED; ready for M10-THETA1)`.
 - **Depends on:** `L1, L2, L3, L4, L5, L6`.
 - **Claim (sketch):** for a validated program under finite budgets and fail-closed rules, execution halts by strict budget decrement and satisfies `S_crit <= tau <= U`, with frame/taint safety preserved.
 

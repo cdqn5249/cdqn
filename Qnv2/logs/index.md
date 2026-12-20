@@ -23,6 +23,7 @@ Logs are documentation only. They add no source code, build files, runtime binar
 | `V2-T09` | `40a0f7c95b4490d6bd09220e8d325675b4f18b37` | Persist M6-L3 receipt, promote `L₃` to `RECEIPT_VERIFIED`, and sync logs/boot/docs | Sealed | [`v2-t09-m6-l3-receipt.md`](v2-t09-m6-l3-receipt.md) |
 | `V2-T10` | `d59451b286f56556270ff44c5445116804c21ff0` | Persist M7-L4 receipt, promote `L₄` to `RECEIPT_VERIFIED`, and sync logs/boot/docs | Sealed | [`v2-t10-m7-l4-receipt.md`](v2-t10-m7-l4-receipt.md) |
 | `V2-T11` | Seal commit for this task (baseline `d59451b286f56556270ff44c5445116804c21ff0`) | Persist M8-L5 receipt, promote `L₅` to `RECEIPT_VERIFIED`, note tentative `BOC_Card`, and sync logs/boot/docs | Sealed by this commit | [`v2-t11-m8-l5-receipt.md`](v2-t11-m8-l5-receipt.md) |
+| `V2-T12` | Seal commit for this task (baseline `f71701dee128476ed9613a860276246e6f4b9a63`) | Persist M9-L6 receipt, promote `L₆` to `RECEIPT_VERIFIED`, index `L₁–L₆` `BOC_Card` metadata, and sync logs/boot/docs | Sealed by this commit | [`v2-t12-m9-l6-receipt.md`](v2-t12-m9-l6-receipt.md) |
 
 ## Lineage baseline
 
@@ -36,3 +37,4 @@ Logs are documentation only. They add no source code, build files, runtime binar
 - `V2-T09` receipt: [`../receipts/m6-l3-move-hold.json`](../receipts/m6-l3-move-hold.json) — 4335 bytes, `sha3-384:0c84412b3fb2527ff82189fd79b4032c137adda19eb4895ca3f74a4e423bac9f187984ffa137e49fed6ad7c187ef8d5d`, `sha-256:44ea5d62ada630db067b0efc10fffaea1cfd2073a556e4e9de0bd7ed3776f5bc`.
 - `V2-T10` receipt: [`../receipts/m7-l4-work-span.json`](../receipts/m7-l4-work-span.json) — 5373 bytes, `sha3-384:2baa41a0877c5eb101b33faf0a1d0ed5e955afdeec998091631b4d8b8759f22088280d4ec061ccb9740abe05f201f311`, `sha-256:75649cdf147772835fcbf7fd91dd49dbc2f1b5377d82abcd1e79e445cec97b92`.
 - `V2-T11` receipt: [`../receipts/m8-l5-qcc-taint.json`](../receipts/m8-l5-qcc-taint.json) — 4370 bytes, `sha3-384:f5bdb1e776595b750ef67d4345abdd0f200f045349e0016ad37f8334f156ac62f4a8fe10ac9bdbb5250b9b31ca822b49`, `sha-256:36375381f4598473725022c2dfc47c8c42263b52da9cbb10cfa160bc3d7ebdc9`.
+- `V2-T12` receipt: [`../receipts/m9-l6-frame-bounds.json`](../receipts/m9-l6-frame-bounds.json) — 5545 bytes, `sha3-384:7b98dbbd5d383dfbf47e6bef583102b9289e20f5e2cf582262093555d893b5efdf5ef0e535648b7231fa568c12344fb2`, `sha-256:fd30e00f1a0206761538af4cd897689cca21a4b30350f5429e876332951c7e93`.
