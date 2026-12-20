@@ -44,7 +44,7 @@ Summary (8/8, native ELF64 `312-453 B`):
 - `FAIL1` bad DIV_EUC witness -> native trap exit `127` (not 0/34). `FAIL2` reserved field non-zero, `FAIL3` secret `BR`, `FAIL4` bad trailer digest -> `REJECTION_BY_GATEWAY`, no binary emitted.
 - Spec: [`Qnv2/QIR2_SPEC.md`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/QIR2_SPEC.md) (`res:u16=0` instruction-size fix recorded; 64B header offsets normative).
 
-## Lemma ladder (canonical) — `M4-L1`, `M5-L2`, `M6-L3`, `M7-L4`
+## Lemma ladder (canonical) — `M4-L1`, `M5-L2`, `M6-L3`, `M7-L4`, `M8-L5`
 
 Canonical source: [`Qnv2/LEMMAS_DES0_1.md`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/LEMMAS_DES0_1.md). Future lemma-verification tasks MUST read it in Step 0 and assert the exact lemma ID/statement.
 
@@ -52,9 +52,9 @@ Canonical source: [`Qnv2/LEMMAS_DES0_1.md`](https://github.com/cdqdn5249/cdqn/bl
 - `L₂` witnessed `DIV_EUC` isolation — **`RECEIPT_VERIFIED (M5-L2)`**.
 - `L₃` monotone `MOVE` / hold-zero — **`RECEIPT_VERIFIED (M6-L3)`**.
 - `L₄` step-level work–span & strict budget decrement — **`RECEIPT_VERIFIED (M7-L4)`**.
-- `L₅` `Qcc §5` constant-time taint non-leakage — `PENDING_LEMMA_RECEIPT`.
+- `L₅` `Qcc §5` constant-time taint non-leakage — **`RECEIPT_VERIFIED (M8-L5)`**.
 - `L₆` frame bounds & zero-uninit safety — `PENDING_LEMMA_RECEIPT`.
-- `Θ₁` structural halting / `S_crit <= tau <= U` / frame+taint safety — `SKETCHED (awaits L₅–L₆)`. `Θ₂` — `0_COUNTEREXAMPLES (M2, 482 checks)`. `Θ₃` — `SKETCHED`. `K₁` — `HYPOTHESIS`.
+- `Θ₁` structural halting / `S_crit <= tau <= U` / frame+taint safety — `SKETCHED (awaits L₆)`. `Θ₂` — `0_COUNTEREXAMPLES (M2, 482 checks)`. `Θ₃` — `SKETCHED`. `K₁` — `HYPOTHESIS`.
 
 M4-L1 receipt: [`Qnv2/receipts/m4-l1-rep-closure.json`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/receipts/m4-l1-rep-closure.json) (3456 B; exhaustive `w∈{1,2,4}` 1656 + boundary `w∈{8,16,32,64}` 824 + invalid-input 28 = 2508 checks, 0 failures; `TRACE_OFF == TRACE_ON`).
 
@@ -83,6 +83,15 @@ M7-L4 receipt: [`Qnv2/receipts/m7-l4-work-span.json`](https://github.com/cdqdn52
 H_pub = sha3-384:2baa41a0877c5eb101b33faf0a1d0ed5e955afdeec998091631b4d8b8759f22088280d4ec061ccb9740abe05f201f311
 H_pub = sha-256:75649cdf147772835fcbf7fd91dd49dbc2f1b5377d82abcd1e79e445cec97b92
 ```
+
+M8-L5 receipt: [`Qnv2/receipts/m8-l5-qcc-taint.json`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/receipts/m8-l5-qcc-taint.json) (4370 B; 48 taint-lattice checks + 22 gateway cases/11 rejects + 512 exhaustive branchless cases with 130816 pairwise non-interference comparisons = 131398/131398 checks, 0 failures; `Public=0<Secret=1`, `t'=t_a|t_b`, secret `BR`/address/`Q(reuse)`/`Q(bypass)` refused at gateway; `TRACE_OFF == TRACE_ON`).
+
+```text
+H_pub = sha3-384:f5bdb1e776595b750ef67d4345abdd0f200f045349e0016ad37f8334f156ac62f4a8fe10ac9bdbb5250b9b31ca822b49
+H_pub = sha-256:36375381f4598473725022c2dfc47c8c42263b52da9cbb10cfa160bc3d7ebdc9
+```
+
+`BOC_Card` (tentative, **`TENTATIVE / UNFIXED`**): proposed shape only — `mode ∈ {build, check, find}`, `family`, `dcc_req`, `deps`, `u_budget`/`space_bytes`/`duration`, and `L1`-only `t_phys_proj` excluded from `H_pub`. The `proof_card` inside M8-L5 is a tentative `mode="check"` example; builder/checker implementation is not chosen.
 
 ## `M2` receipt — `m2-des0-1`
 

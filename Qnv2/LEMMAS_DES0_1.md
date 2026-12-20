@@ -69,8 +69,25 @@ Replay rule: enabling/disabling observation-only diagnostics must not change can
 
 ### L₅ — `Qcc` §5 Constant-Time Taint Non-Leakage
 
-- **Status:** `PENDING_LEMMA_RECEIPT`.
-- **Statement (to verify):** secret-tainted values MUST NOT influence `BR` condition or `LOAD` address/offset (gateway reject / fail-closed). Public-safe selection requires branchless/masked form; no timing/branch/address leakage path is accepted.
+- **Status:** `RECEIPT_VERIFIED (M8-L5)`
+- **Receipt:** `Qnv2/receipts/m8-l5-qcc-taint.json` (4370 bytes; `sha3-384:f5bdb1e776595b750ef67d4345abdd0f200f045349e0016ad37f8334f156ac62f4a8fe10ac9bdbb5250b9b31ca822b49`; `sha-256:36375381f4598473725022c2dfc47c8c42263b52da9cbb10cfa160bc3d7ebdc9`).
+- **COVERED_DOMAIN:** taint lattice (`Public=0 < Secret=1`, `t'=t_a|t_b`) over 12 ops × 4 taint pairs = 48 checks, 0 leaks; `Qcc` §5 gateway rejections = 22 cases / 11 rejects, 0 failures (`E_TAINT_BR` 2, `E_TAINT_SECRET_ADDR` 4, `E_TAINT_QREUSE_FORBIDDEN` 2, `E_TAINT_BYPASS_FORBIDDEN` 3; state `(S,U,τ)` unchanged, no memory offset observed); exhaustive branchless masked select `w=4`, `[0..15]² × cond∈{0,1}` = 512/512 value-correct, 130816/130816 pairwise non-interference comparisons bit-identical (`pc_sequence,S,U,τ,mem_offsets,taint_out`), `taint_out=Secret`; total 131398/131398 checks, 0 failures. Replay `TRACE_OFF == TRACE_ON` canonical bytes/hash identical.
+- **Statement:** secret-tainted values MUST NOT influence `BR` condition or `LOAD` address/offset (gateway reject / fail-closed). Public-safe selection requires branchless/masked form; no timing/branch/address leakage path is accepted.
+- **Preconditions:** taint domain `{Public,Secret}`; gateway-visible operands for `BR`/`LOAD`/`STORE`/`Q(reuse)`/`Q(bypass)`; branchless select over declared width `w`.
+- **Postcondition (OK):** taint joins by `t' = t_a | t_b` (no `Secret`→`Public` downgrade); branchless select is value-correct, has a fixed `pc`/`(S,U,τ)`/memory-offset trace independent of secret inputs, and yields `Secret` output for secret inputs.
+- **Postcondition (fail-closed):** secret-tainted `BR` condition / `LOAD`|`STORE` address / `Q(reuse)` key / `Q(bypass)` selection => `REJECTION_BY_GATEWAY` with typed code (`E_TAINT_BR`, `E_TAINT_SECRET_ADDR`, `E_TAINT_QREUSE_FORBIDDEN`, `E_TAINT_BYPASS_FORBIDDEN`), accounting unchanged, no memory offset recorded.
+
+## `BOC_Card` — `TENTATIVE / UNFIXED`
+
+Status: **`TENTATIVE / UNFIXED`**. Not a locked schema; builder/checker implementation is not chosen. Recorded here so the shape is auditable, not as a normative commitment.
+
+- `mode ∈ {build, check, find}` (three modes proposed, semantics unfixed).
+- `family` — proof family tag (e.g., `qcc_taint`).
+- `dcc_req` — `{taint_strict, alg_tag, calibration}`.
+- `deps` — upstream lemma/proof-card IDs.
+- `u_budget` / `space_bytes` / `duration` — declared budgets and bounds.
+- `t_phys_proj` — `L1`-only physical projection; **excluded from `H_pub`** (uncalibrated, never metered).
+- The `proof_card` embedded in `M8-L5` is a tentative `mode="check"` example only.
 
 ### L₆ — Frame Bounds & Zero-Uninit Safety
 
