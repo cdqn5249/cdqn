@@ -107,6 +107,23 @@ H_pub = sha-256:3b76235da13b39cf025ee468f6c6b3e2d088703ebd7d8df7a1266067559bfdde
 
 `BOC_Card` (tentative, **`TENTATIVE / UNFIXED`**): proposed shape only — `mode ∈ {build, check, find}`, `family`, `dcc_req`, `deps`, `u_budget`/`space_bytes`/`duration`, and `L1`-only `t_phys_proj` excluded from `H_pub`. The `proof_card` inside M8-L5 and the `boc_card` inside M9-L6 are tentative `mode="check"` examples; builder/checker implementation is not chosen. `Qnv2/LEMMAS_DES0_1.md` now carries a tentative `BOC_Card` summary index across `L₁–L₆` grounded to `m4`–`m9` (the `m4`–`m7` rows summarize those immutable pre-`BOC_Card` receipts without altering their JSON files).
 
+## Qrecord v4 active canon (V2-T18; direct positional, Axiom 13)
+
+`Qnv2/Qrecord_v4_SPEC.md` locks direct positional Qrecord v4 (`*.qrec4`, l1-v1..theta1-v1) for `L1-L6,Theta1`. Zero JSON chars (`{ } " %`), no dotted-path flattening, no type prefixes; fixed-column domain rows + `P|sha3-384` digest. Sealed JSON `m0..m10` remains immutable archive.
+
+Verification: 7/7 H=0 semantic equivalence vs sealed JSON (counts/bounds/totals/card metrics/error codes/ops/pcs/expected/observed/replay hashes/all_pass), 7/7 deterministic replay, 42/42 fail-closed rejections (6/6 per receipt), zero forbidden chars/BOM/CR/trailing LF.
+
+| Receipt | JSON B | v3 B | v4 B | dB vs JSON | JSON lex | v4 lex | dTok vs JSON |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| L1 m4 | 3456 | 3610 | 1118 | -67.65% | 1327 | 406 | -69.40% |
+| L2 m5 | 5990 | 6149 | 1596 | -73.36% | 2085 | 651 | -68.78% |
+| L3 m6 | 4335 | 4385 | 1630 | -62.40% | 1427 | 609 | -57.32% |
+| L4 m7 | 5373 | 5342 | 1354 | -74.80% | 1874 | 544 | -70.97% |
+| L5 m8 | 4370 | 4394 | 1316 | -69.89% | 1203 | 376 | -68.74% |
+| L6 m9 | 5545 | 5601 | 1936 | -65.09% | 1757 | 674 | -61.64% |
+| Theta1 m10 | 13158 | 13668 | 6926 | -47.36% | 3682 | 1679 | -54.40% |
+| **TOTAL** | **42227** | **43149** | **15876** | **-62.40%** | **13355** | **4939** | **-63.02%** |
+
 ## Qrecord v3 check ? `REJECTED_EXPERIMENT` (V2-T16; V2-T17 audit cleanup)
 
 `Qnv2/Qrecord_v3_SPEC.md` defines a self-describing, JSON-isomorphic Qrecord v3 candidate (no external codebook/contract mapping, no compression, no JSON-body wrapper). `L1-L6,Theta1` (`m4..m10`) `.qrecord` files were converted to v3 and verified isomorphic (7/7 equal to sealed JSON object/canonical bytes, 79 checks, 0 failures).

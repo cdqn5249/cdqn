@@ -3,11 +3,12 @@
 Truth-source-first. Verify `git rev-parse HEAD`, `git status -s`, read source/logs/receipts before claiming. F19.
 
 ## Current
-- Baseline: `031fcc6` (V2-T16 sealed, pre-V2-T17). `qnv1-archive` frozen at `8230484` (`src/qnir` 134/134, `src/qnlangc` 348/348).
+- Baseline: `8d352df` (V2-T17 sealed, pre-V2-T18). `qnv1-archive` frozen at `8230484` (`src/qnir` 134/134, `src/qnlangc` 348/348).
 - Phase: Qnv2 `des0.1` (`des0-math-1`) theory/receipt building (language-neutral). No Wasm/C/Rust runtime or QnLang frontend locked; direct native L1 `ELF64` WSL2 verified (M3); `PE32+`/`ARM64`/`Mach-O`/`RV64I` later.
-- Authoritative sealed JSON receipts (immutable): M0 (`1792 B`), M1 (`2470 B`), M2 (`23670 B`), M3 (`3630 B`), M4-L1 (`3456 B`), M5-L2 (`5990 B`), M6-L3 (`4335 B`), M7-L4 (`5373 B`), M8-L5 (`4370 B`), M9-L6 (`5545 B`), M10-THETA1 (`13158 B`, `sha3-384:dcb60806...`, 8977 cases/154189 checks, 0 failures). V2-T14 `M10-THETA1` sealed.
+- Authoritative sealed JSON receipts (immutable archive): M0-M3 + M4-L1 (`3456 B`), M5-L2 (`5990 B`), M6-L3 (`4335 B`), M7-L4 (`5373 B`), M8-L5 (`4370 B`), M9-L6 (`5545 B`), M10-THETA1 (`13158 B`, `sha3-384:dcb60806...`, 8977 cases/154189 checks, 0 failures). V2-T14 `M10-THETA1` sealed.
+- **Active canonical receipts (Qrecord v4, V2-T18):** `m4..m10` `*.qrec4` direct positional (l1-v1..theta1-v1). H=0 vs JSON, 0 forbidden chars, replay/digest/fail-closed verified. Bytes: 1118/1596/1630/1354/1316/1936/6926 (TOTAL 15876 B, -62.40% vs JSON, -63.02% lex tokens). JSON remains immutable archive.
 - Lemma ladder (`Qnv2/LEMMAS_DES0_1.md`): `L1-L6` `RECEIPT_VERIFIED`; `Theta1` `RECEIPT_VERIFIED (M10-THETA1; CONDITIONAL des0-ref-0; COVERED_DOMAIN finite composition)`; `Theta2` `0_COUNTEREXAMPLES (M2)`; `Theta3` sketched; `K1` hypothesis. `BOC_Card` = `TENTATIVE / UNFIXED`.
-- Qrecord status: v2b candidate history (L6 bespoke compact but contract-coded; generic envelope lossless but larger than JSON). v3 = `REJECTED_EXPERIMENT` (JSON-isomorphic, 79 checks/0 failures, token-proxy -31.74%..-42.12%, but bytes larger than minified JSON on 6/7 receipts; V2-T16 overwrote `.qrecord` filenames in place ? process defect). Do not treat qrecords as authoritative.
+- Qrecord history: v2b/v3 = historical/rejected experiments (immutable). v3 `REJECTED_EXPERIMENT` (bytes larger than JSON on 6/7, in-place overwrite defect). v4 = active compact canon for covered set.
 
 ## Rules
 - No global "completeness" (only `HOLE_FREE_CERT` / `COVERED_DOMAIN`); typed `UNRESOLVED/INCONCLUSIVE/BUDGET_EXHAUSTED/FALSIFIED` remain.
@@ -24,4 +25,4 @@ Truth-source-first. Verify `git rev-parse HEAD`, `git status -s`, read source/lo
 4. `docs/simemp.md`, `docs/boc.md`, `docs/qcc.md`
 
 ## Next (BOC)
-- Design mode: true compact schema-referenced Qrecord (must beat canonical-minified JSON bytes on target receipts; versioned filenames only) OR proceed to `Theta3` finite simulation / `K1` bounded hybrid DAG (`HYPOTHESIS`).
+- `Theta3` finite simulation (`SIMEMP` sufficiency only) or `K1` bounded hybrid DAG (`HYPOTHESIS`) on `des0-ref-0`; or QIR2-native `L1` bridge (profile-bound). Keep v4 receipts as active canon; JSON immutable.
