@@ -70,6 +70,7 @@ Replay rule: enabling/disabling observation-only diagnostics must not change can
 - **Preconditions:** `u_rem >= Δu`, `s_rem >= Δs`; declared cost model (`ΔS <= Δτ <= Δu` on runtime ops; zero on static/hold/terminal).
 - **Postcondition (OK):** runtime step decrements `(u_rem,s_rem)` strictly, updates `(U,τ,S)` monotonically, preserves `S<=τ<=U` and `seal_reserve`; static/hold/terminal step leaves budgets/accounting unchanged; replay is deterministic.
 - **Postcondition (fail-closed):** `u_rem < Δu` or `s_rem < Δs` on a runtime step => typed `E_BUDGET_EXHAUSTED` with `(U,τ,S)` and `seal_reserve` unchanged. Note: isolated probe table assigned sequential opcodes `0..22` (splitting `MOVE_HOLD=22`; `QIR2_SPEC.md` keeps `JOIN=17`/`ASSERT_CONTRACT=22`) and used `SEND`/`RECV=67000` (wire move) without `W_gate=20` added; neither affects the verified `ΔS<=Δτ<=Δu` invariant.
+- **V2-T22 reconciliation note (non-mutating):** see `Qnv2/QIR2_RECON_v1_1.md` + `Qnv2/receipts/m14-recon-des0-1.qrec4` for canonical opcode/cost/tier reconciliation (M7-L4 opcode drift superseded by alias note; M7/M9 ALLOC_FRAME models both preserved as valid historical costs; M6 symmetric read/write residual preserved). No existing status/hash changed.
 
 ### L₅ — `Qcc` §5 Constant-Time Taint Non-Leakage
 
@@ -120,6 +121,7 @@ Grounding: sealed receipts `m4`–`m9` only. `m4`–`m7` were sealed before `BOC
 - **Note:** the isolated `M9-L6` probe used `alloc_base=8, L1=4` whereas `M7-L4` / `des0-ref-0-m2-addendum.json` record `alloc=1, L1=3`; the verified bounds/cap/accounting invariants hold for all positive costs (recorded, not reconciled).
 
 ## Theorems / Corollaries
+- **V2-T22 reconciliation note (non-mutating):** see `Qnv2/QIR2_RECON_v1_1.md` + `Qnv2/receipts/m14-recon-des0-1.qrec4` for canonical opcode/cost/tier reconciliation (M7-L4 opcode drift superseded by alias note; M7/M9 ALLOC_FRAME models both preserved as valid historical costs; M6 symmetric read/write residual preserved). No existing status/hash changed.
 
 ### Θ₁ — Structural Halting, `S_crit <= tau <= U`, Frame & Taint Safety
 
@@ -130,6 +132,7 @@ Grounding: sealed receipts `m4`–`m9` only. `m4`–`m7` were sealed before `BOC
 - **COVERED_DOMAIN (declared finite composition):** 6/6 dependency receipts byte/hash exact; tentative `BOC_Card` `dcc_req` compatibility meet over `L₁–L₆` = `{alg_tag: sha3-384, calibration: uncalibrated, taint_strict: true, frame_cap_enforced: true, zero_uninit: true}` (15 card pairs, 0 conflicts; 64 finite binding vectors, 1 admissible / 63 rejected; 0 unsatisfied deps; `t_phys_proj` excluded from `H_pub`); serial trace sweep 2801 traces / 8401 runs (2801 exact-budget runs halt; 5600 one-unit deficit runs typed `E_BUDGET_EXHAUSTED`; 13539 exact executed steps incl. 2801 `HALT`); 400 fork-join pairs preserve `S_crit <= tau <= U`; 64 atomic boundary/zero-cost cases; 3 composed witness programs (all-lemma witness `U=tau=186, S_crit=13`; branchless non-interference pair identical trace/`Secret`; parallel join `(U,tau,S_crit)=(22,15,4)`); 22 fail-closed cases (state and `seal_reserve=800` unchanged); observation-only diagnostics `TRACE_OFF == TRACE_ON`; total 8977 cases / 154189 checks, 0 failures. Recorded discrepancy: `M9-L6` `alloc_base=8, L1=4` (ALLOC cost 12) vs `M7-L4` `ALLOC_FRAME=1` / `L1=3`; invariant holds for both positive costs (not reconciled).
 - **Scope:** conditional composition theorem under `des0-ref-0` over the declared finite domain only; no global completeness claim and no unconditional promotion. `BOC_Card` remains `TENTATIVE / UNFIXED`; `K₁` remains `HYPOTHESIS`.
 - **Claim (sketch):** for a validated program under finite budgets and fail-closed rules, execution halts by strict budget decrement and satisfies `S_crit <= tau <= U`, with frame/taint safety preserved.
+- **V2-T22 reconciliation note (non-mutating):** see `Qnv2/QIR2_RECON_v1_1.md` + `Qnv2/receipts/m14-recon-des0-1.qrec4` for canonical opcode/cost/tier reconciliation (M7-L4 opcode drift superseded by alias note; M7/M9 ALLOC_FRAME models both preserved as valid historical costs; M6 symmetric read/write residual preserved). No existing status/hash changed.
 
 ### Θ₂ — Asymmetric Tier `Price_tier` & Crossover Laws
 

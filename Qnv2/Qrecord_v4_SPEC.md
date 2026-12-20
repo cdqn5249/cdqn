@@ -1,9 +1,9 @@
 # Qrecord v4 ? Direct Positional Canonical Receipt (Active)
 
-Status: `CANDIDATE_LOCKED_FOR_L1-L6,Theta1,Theta3,Theta2,K1` (Axiom 13). Supersedes v3 (`REJECTED_EXPERIMENT`, kept immutable) and v2b history for the covered receipt set. Authoritative immutable archive remains the sealed `m0..m10` JSON receipts; `*.qrec4` is the active compact canonical form for `L1-L6,Theta1,Theta3,Theta2,K1` receipts (`m4..m13`).
+Status: `CANDIDATE_LOCKED_FOR_L1-L6,Theta1,Theta3,Theta2,K1,RECON` (Axiom 13). Supersedes v3 (`REJECTED_EXPERIMENT`, kept immutable) and v2b history for the covered receipt set. Authoritative immutable archive remains the sealed `m0..m10` JSON receipts; `*.qrec4` is the active compact canonical form for covered receipts (`m4..m14`).
 
 ## Scope
-- Covered by this spec/lock: `m4..m10` (`L1-L6,Theta1`), `m11` (`Theta3`, SIMEMP sufficiency only), `m12` (`Theta2`, COVERED_DOMAIN), and `m13` (`K1`, COVERED_DOMAIN) direct positional receipts (`*.qrec4`).
+- Covered by this spec/lock: `m4..m10` (`L1-L6,Theta1`), `m11` (`Theta3`, SIMEMP sufficiency only), `m12` (`Theta2`, COVERED_DOMAIN), `m13` (`K1`, COVERED_DOMAIN), and `m14` (`RECON`, des0.1 reconciliation) direct positional receipts (`*.qrec4`).
 - No global completeness claim. No compression algorithm/tool. No runtime/Wasm/C/Rust change.
 
 ## Grammar (locked)
@@ -166,6 +166,23 @@ Reject on: unknown tag, wrong column count, out-of-order row, trailing LF, CR, p
 - `R|determinism|<qir2_double_run_eq>|<case_double_run_eq>|<receipt_double_run_eq>|<trace_off_eq_trace_on>`
 - `R|scope|SIMEMP_sufficiency_only|COVERED_DOMAIN|no_general_proof|no_global_completeness`
 - `T|<accept>|<reject>|<total>|<pass>|<fail>|<all_ok>`
+
+### recon-v1 (`m14-recon-des0-1.qrec4`, target `RECON`, COVERED_DOMAIN)
+- `C|recon|RECON|qir2_recon_v1_1|<dcc_req_kv>|<seal_reserve>|<w_gate>|<R_profile>|COVERED_DOMAIN`
+- `R|dep|<lid>|<file>|<bytes>|<sha3_384>|<present>|<digest_ok>|<schema_ok>` (one per m4..m13 dependency; no redundant hash lines)
+- `G|dep_check|<total>|<ok>|<fail>|<all_ok>`
+- `O|<op>|<name>|<kind>|<du>|<dtau>|<ds>` (canonical opcode table 0..=22)
+- `G|opcode_bijection|<count>|<bijection>|<prefix_0_12_ok>|<join17>|<assert22>`
+- `B|ALLOC_HIST|<model>|<du>|<dtau>|<ds>|<ok>`
+- `B|TIER|<name>|<ok>`
+- `R|m6_residual|<note>|<recorded_not_mutated>|<future_schema>|<ok>`
+- `B|INV|<op>|<name>|<kind>|<du>|<dtau>|<ds>|<ok>`
+- `G|invariants|<total>|<pass>|<fail>|<all_ok>`
+- `X|<name>|<rejected>|<ok>`
+- `G|fail_closed_rules|<total>|<pass>|<fail>|<all_ok>`
+- `R|determinism|<qir2_double_run_eq>|<case_double_run_eq>|<receipt_double_run_eq>|<trace_off_eq_trace_on>`
+- `R|scope|COVERED_DOMAIN|no_general_proof|no_global_completeness|axiom13_no_mutation`
+- `T|<inv>|<hist>|<tier>|<fc_rules>|<total>|<pass>|<fail>|<all_ok>`
 ## Axiom 13 / immutability
 - Never overwrite committed receipt/candidate filenames in place. New format = new versioned filenames (`*.qrec4`).
 - Sealed `m0..m10` JSON receipts remain immutable authoritative archives.
@@ -174,6 +191,14 @@ Reject on: unknown tag, wrong column count, out-of-order row, trailing LF, CR, p
 
 
 
+
+## Verification evidence (V2-T22, RECON / des0.1)
+- Baseline: `4a51c996d0e26e9d7b4882fb3cc84b99ef2eb420`. Inputs: `m4..m13` `*.qrec4` only (10/10 validated). QIR2_SPEC.md and m2 addendum read-only.
+- Created `Qnv2/QIR2_RECON_v1_1.md` (new versioned spec, Axiom 13; no mutation of QIR2_SPEC.md). Canonical opcode table 0..=22: 23/23 unique, zero collision, `0..=12` identical to QIR2_SPEC.md, `JOIN=17`, `ASSERT_CONTRACT=22`; M7-L4 drift recorded as superseded alias note.
+- Cost reconciliation: ALLOC_FRAME/L1 historical M7(1,1,1)/M9(12,12,1) both satisfy Theta1 invariant; canonical future frame-aware binding = `alloc_base+tier_lat[tier]` (M9 model) when frame-allocation modeled. Tier schema: hold=0, cross-tier d>=1, sync-to-NVM_SYNC=2400000 dominates DRAM; M6-L3 symmetric read/write residual recorded (not mutated).
+- Fail-closed rules recorded: unknown opcode >22, duplicate opcode, negative/zero runtime cost where prohibited, non-durable SYNC target -> reject.
+- Determinism: receipt double-run byte-identical; TRACE_OFF==TRACE_ON (logical epoch 0). Qrec4 fail-closed 6/6.
+- Total: 38/38 pass, 0 fail.
 ## Verification evidence (V2-T21, K1 / COVERED_DOMAIN)
 - Baseline: `7f74dd24834e4f5a82ac7d0267374eeb7c8bff82`. Inputs: `m4..m12` `*.qrec4` only (9/9 validated). No redundant dep-hash lines.
 - Runtime: pure Python 3 stdlib bounded DAG evaluator in temp dir (deleted). No Wasm/C/Rust, no live LLM/network calls (proposals modeled as deterministic bounded unverified candidates behind SIMEMP gateway).
