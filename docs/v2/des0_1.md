@@ -100,6 +100,16 @@ H_pub = sha-256:fd30e00f1a0206761538af4cd897689cca21a4b30350f5429e876332951c7e93
 
 `BOC_Card` (tentative, **`TENTATIVE / UNFIXED`**): proposed shape only — `mode ∈ {build, check, find}`, `family`, `dcc_req`, `deps`, `u_budget`/`space_bytes`/`duration`, and `L1`-only `t_phys_proj` excluded from `H_pub`. The `proof_card` inside M8-L5 and the `boc_card` inside M9-L6 are tentative `mode="check"` examples; builder/checker implementation is not chosen. `Qnv2/LEMMAS_DES0_1.md` now carries a tentative `BOC_Card` summary index across `L₁–L₆` grounded to `m4`–`m9` (the `m4`–`m7` rows summarize those immutable pre-`BOC_Card` receipts without altering their JSON files).
 
+## Candidate Qrecord v2b check (`L₆`, V2-T13)
+
+`Qnv2/Qrecord_v2b_SPEC.md` defines a `CANDIDATE` text grammar plus scoped contract for `des0.1/m9-l6` (no compression algorithm or tool). The alternative `L₆` text receipt [`Qnv2/receipts/m9-l6-frame-bounds.qrecord`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/receipts/m9-l6-frame-bounds.qrecord) is 1767 B vs the sealed 5545 B JSON (-68.13%), decodes byte-exact with 147/147 leaves, and passes the same frame round-trip (223 chunks, `H=0`). Scoped contract is 2432 B (receipt+contract 4199 B, -24.27%); candidate spec+receipt is 7570 B (+36.52%), so per-record savings require shared grammar/contract reuse. `L₆` remains `RECEIPT_VERIFIED (M9-L6)` from the sealed JSON receipt; Qrecord is an alternative candidate receipt, not a replacement.
+
+```text
+#h_pub payload = sha3-384:9c110d6df67f7fba0c6b86856b666a3fe7cfa95487e7f4b337aee5d8c02ca9f42c364defb1a529272b9ec35a8ea8b01c
+full-file = sha3-384:09e681c1075a654c0982e29d5a08d60f74c581f051f0d8f12ad7bacae9c09b149e7fb29ce3b2844c468d79466fc8a75d
+full-file = sha-256:56a8e7c67b927d408965a366654f99f4ea7f408ca54a7b5d6ec9c311934ea830
+```
+
 ## `M2` receipt — `m2-des0-1`
 
 Artifact: [`Qnv2/receipts/m2-des0-1.json`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/receipts/m2-des0-1.json), canonical 23670-byte UTF-8 payload with no trailing newline. All 15 core cases pass (10 PASS + 5 typed fail-closed/gateway/budget cases, including replay); two from-scratch runs are byte-identical.

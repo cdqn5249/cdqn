@@ -1,0 +1,24 @@
+#schema: des0.1/m9-l6 | alg: sha3-384 | cases: 228 | pass: 228 | fail: 0
+#boc_card: check | L6 | frame_mem | u: 2996 | tau: 2996 | s: 598 | space: 64
+M r0 u s3 L6 1 t
+C Frame accesses are bounds-checked in exact integers (off>=0 and off+ceil(w/8)<=len, including u64 wraparound offsets rejected as E_FRAME_OOB with memory unchanged); ALLOC_FRAME zero-initializes all bytes, enforces 0<bytes<=cap and live_bytes+cap<=frame_cap, assigns unique fids and charges alloc_base+tier_lat; LOAD/STORE require live fids, Public offsets and in-bounds ranges, write/read exact little-endian Rep(s,w) bytes, and untouched/unread bytes remain 0; DROP frees live_bytes and marks the fid dead so use-after-free/double-free are fail-closed; budget shortfalls fail closed with memory unchanged; replay is deterministic and observation-only diagnostics do not affect canonical result.
+S L6
+K 8 1 1 1 158 4 (dU,dtau,dS)=(cost,cost,1); requires u_rem>=cost and s_rem>=1
+X 204 33 143 28 342 33 1 1 0 len in {1,2,4,8} x off in [-1..9] x w in {8,16,32,64} + u64 wraparound offsets
+A 4 3 1 1 0
+O 8 8 1 0 {DF:1,IF:3,TS:2,UF:2}
+Q 12 8 4 1 1 0 {BE:8}
+T 228 1 0
+B 111 - CD U1
+D DR0
+V OD0
+R 1 1 319f045ac6fd0a235f0dcf97a719232a30f7eb3f76d5fd08a4d326878ffddc7cf2ca045c2b273a42b8a248a48ada8b13 = 8c6d464633337b719cc13a63c47b2d4cf46f0f4507270b59377bc650ba50f0a3 =
+E AB AF 0 {P02:cap,P09:8} {P08:0,P09:8} R01
+E BE AF 0 {P27:1,P32:12} {P26:100,P31:11} R08
+E DF DR 4 {P13:T} {P11:1,P16:F} R04
+E FC AF 2 {P18:64} {P09:1,P14:64,P17:64} R05
+E FO LD 2 {P20:1,P21:0} {P08:1,P15:1,P19:-1,P33:8} R02
+E IF LD 0 {P12:T} {P11:999} R18
+E TS LD 2 {P30:P} {P30:S} R16
+E UF LD 2 {P13:T} {P11:1,P16:F} R03
+#h_pub: sha3-384:9c110d6df67f7fba0c6b86856b666a3fe7cfa95487e7f4b337aee5d8c02ca9f42c364defb1a529272b9ec35a8ea8b01c
