@@ -107,17 +107,17 @@ H_pub = sha-256:3b76235da13b39cf025ee468f6c6b3e2d088703ebd7d8df7a1266067559bfdde
 
 `BOC_Card` (tentative, **`TENTATIVE / UNFIXED`**): proposed shape only — `mode ∈ {build, check, find}`, `family`, `dcc_req`, `deps`, `u_budget`/`space_bytes`/`duration`, and `L1`-only `t_phys_proj` excluded from `H_pub`. The `proof_card` inside M8-L5 and the `boc_card` inside M9-L6 are tentative `mode="check"` examples; builder/checker implementation is not chosen. `Qnv2/LEMMAS_DES0_1.md` now carries a tentative `BOC_Card` summary index across `L₁–L₆` grounded to `m4`–`m9` (the `m4`–`m7` rows summarize those immutable pre-`BOC_Card` receipts without altering their JSON files).
 
-## Candidate Qrecord v2b check (V2-T13/V2-T15)
+## Candidate Qrecord v3 replacement check (V2-T16; v2b history retained)
 
-`Qnv2/Qrecord_v2b_SPEC.md` defines a `CANDIDATE` text grammar (no compression algorithm/tool). Bespoke L6 mode (`des0.1/m9-l6`) encodes `Qnv2/receipts/m9-l6-frame-bounds.qrecord` losslessly (1767 B vs 5545 B JSON, -68.13%; 147/147 leaves exact; frame probe `CHUNKS=223`, `ZERO_READS=223`, `ZERO_BAD=0`, `UNINIT=0`, `H=0`, `LIVE=0`, both OOB probes `E_FRAME_OOB`, `FRAME_OK=True`).
+`Qnv2/Qrecord_v3_SPEC.md` defines a **self-describing, JSON-isomorphic, token-efficient** Qrecord v3 candidate (no external codebook/contract mapping, no compression, no JSON-body wrapper). `L1-L6,Theta1` (`m4..m10`) `.qrecord` files were converted to v3 and verified by isomorphism + receipt-invariant tests (7/7 equal to sealed JSON object/canonical bytes, 79 checks, 0 failures).
 
-V2-T15 added generic v2b lossless canonical-JSON envelope receipts for `L1-L5` and `Theta1` (`m4-l1-rep-closure.qrecord`, `m5-l2-div-euc.qrecord`, `m6-l3-move-hold.qrecord`, `m7-l4-work-span.qrecord`, `m8-l5-qcc-taint.qrecord`, `m10-theta1-composition.qrecord`) and redid verification tests from Qrecord against sealed JSON: 7/7 decoded byte-exact (including L6 bespoke), 100 checks, 0 failures. Generic mode is larger than JSON (integrity envelope, not compression); sealed JSON receipts remain canonical.
+Token-proxy reduction vs canonical-minified JSON (regex lexical proxy): L1 36.17% (1327->847), L2 32.95% (2085->1398), L3 31.74% (1427->974), L4 35.49% (1874->1209), L5 35.58% (1203->775), L6 35.00% (1757->1142), Theta1 42.12% (3682->2131). Bytes are slightly larger due to indentation (not compression).
+
+V2-T13/V2-T15 v2b history: bespoke L6 was smaller (1767 B, -68.13%) but required a schema contract codebook; v2b-generic wrapped JSON verbatim. Both remain in git history/spec context; v3 is the candidate agent-facing replacement format. Sealed JSON receipts remain immutable hash artifacts.
 
 ```text
-L6 bespoke #h_pub payload = sha3-384:9c110d6df67f7fba0c6b86856b666a3fe7cfa95487e7f4b337aee5d8c02ca9f42c364defb1a529272b9ec35a8ea8b01c
-L6 bespoke full-file      = sha3-384:09e681c1075a654c0982e29d5a08d60f74c581f051f0d8f12ad7bacae9c09b149e7fb29ce3b2844c468d79466fc8a75d
-L6 bespoke full-file      = sha-256:56a8e7c67b927d408965a366654f99f4ea7f408ca54a7b5d6ec9c311934ea830
-Theta1 generic full-file  = sha3-384:4139f7669e6030ee157d355fb62d6c1d52f9e412f91b005fc7692ffe11842c48efcca55eea854b5959a8a5f1617efc45
+L6 v3 full-file      = sha3-384:cdf1ec7e2140bc7e599729cbbeaf6bc9704fe56487c3484cd16a34adc5b4d440766968e8199b3c3deb7e2333aa3124ee
+Theta1 v3 full-file  = sha3-384:1eea5a89450cdbb351a77075a103a1b8d353c5a6da7f1d9533b3c2686f24d013a400e018d1138b435ed084995ca22ea8
 ```
 
 ## `M2` receipt — `m2-des0-1`
