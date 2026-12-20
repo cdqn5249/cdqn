@@ -117,8 +117,11 @@ Grounding: sealed receipts `m4`–`m9` only. `m4`–`m7` were sealed before `BOC
 
 ### Θ₁ — Structural Halting, `S_crit <= tau <= U`, Frame & Taint Safety
 
-- **Status:** `SKETCHED (L₁–L₆ RECEIPT_VERIFIED; ready for M10-THETA1)`.
+- **Status:** `RECEIPT_VERIFIED (M10-THETA1; CONDITIONAL des0-ref-0; COVERED_DOMAIN finite composition)`.
 - **Depends on:** `L1, L2, L3, L4, L5, L6`.
+- **Receipt:** `Qnv2/receipts/m10-theta1-composition.json` (13158 bytes; `sha3-384:dcb60806e259136aab920583f322088e2cde28418a942a5274ac5ef5f4cd18798bfea848fcb1507f03d16d9d915aad04`; `sha-256:3b76235da13b39cf025ee468f6c6b3e2d088703ebd7d8df7a1266067559bfdde`).
+- **COVERED_DOMAIN (declared finite composition):** 6/6 dependency receipts byte/hash exact; tentative `BOC_Card` `dcc_req` compatibility meet over `L₁–L₆` = `{alg_tag: sha3-384, calibration: uncalibrated, taint_strict: true, frame_cap_enforced: true, zero_uninit: true}` (15 card pairs, 0 conflicts; 64 finite binding vectors, 1 admissible / 63 rejected; 0 unsatisfied deps; `t_phys_proj` excluded from `H_pub`); serial trace sweep 2801 traces / 8401 runs (2801 exact-budget runs halt; 5600 one-unit deficit runs typed `E_BUDGET_EXHAUSTED`; 13539 exact executed steps incl. 2801 `HALT`); 400 fork-join pairs preserve `S_crit <= tau <= U`; 64 atomic boundary/zero-cost cases; 3 composed witness programs (all-lemma witness `U=tau=186, S_crit=13`; branchless non-interference pair identical trace/`Secret`; parallel join `(U,tau,S_crit)=(22,15,4)`); 22 fail-closed cases (state and `seal_reserve=800` unchanged); observation-only diagnostics `TRACE_OFF == TRACE_ON`; total 8977 cases / 154189 checks, 0 failures. Recorded discrepancy: `M9-L6` `alloc_base=8, L1=4` (ALLOC cost 12) vs `M7-L4` `ALLOC_FRAME=1` / `L1=3`; invariant holds for both positive costs (not reconciled).
+- **Scope:** conditional composition theorem under `des0-ref-0` over the declared finite domain only; no global completeness claim and no unconditional promotion. `BOC_Card` remains `TENTATIVE / UNFIXED`; `K₁` remains `HYPOTHESIS`.
 - **Claim (sketch):** for a validated program under finite budgets and fail-closed rules, execution halts by strict budget decrement and satisfies `S_crit <= tau <= U`, with frame/taint safety preserved.
 
 ### Θ₂ — Asymmetric Tier `Price_tier` & Crossover Laws

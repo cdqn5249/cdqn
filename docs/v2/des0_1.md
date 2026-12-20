@@ -54,7 +54,7 @@ Canonical source: [`Qnv2/LEMMAS_DES0_1.md`](https://github.com/cdqdn5249/cdqn/bl
 - `L₄` step-level work–span & strict budget decrement — **`RECEIPT_VERIFIED (M7-L4)`**.
 - `L₅` `Qcc §5` constant-time taint non-leakage — **`RECEIPT_VERIFIED (M8-L5)`**.
 - `L₆` frame bounds & zero-uninit safety — **`RECEIPT_VERIFIED (M9-L6)`**.
-- `Θ₁` structural halting / `S_crit <= tau <= U` / frame+taint safety — `SKETCHED (L₁–L₆ verified; ready for M10-THETA1)`. `Θ₂` — `0_COUNTEREXAMPLES (M2, 482 checks)`. `Θ₃` — `SKETCHED`. `K₁` — `HYPOTHESIS`.
+- `Θ₁` structural halting / `S_crit <= tau <= U` / frame+taint safety — **`RECEIPT_VERIFIED (M10-THETA1; CONDITIONAL des0-ref-0; COVERED_DOMAIN finite composition)`**. `Θ₂` — `0_COUNTEREXAMPLES (M2, 482 checks)`. `Θ₃` — `SKETCHED`. `K₁` — `HYPOTHESIS`.
 
 M4-L1 receipt: [`Qnv2/receipts/m4-l1-rep-closure.json`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/receipts/m4-l1-rep-closure.json) (3456 B; exhaustive `w∈{1,2,4}` 1656 + boundary `w∈{8,16,32,64}` 824 + invalid-input 28 = 2508 checks, 0 failures; `TRACE_OFF == TRACE_ON`).
 
@@ -96,6 +96,13 @@ M9-L6 receipt: [`Qnv2/receipts/m9-l6-frame-bounds.json`](https://github.com/cdqd
 ```text
 H_pub = sha3-384:7b98dbbd5d383dfbf47e6bef583102b9289e20f5e2cf582262093555d893b5efdf5ef0e535648b7231fa568c12344fb2
 H_pub = sha-256:fd30e00f1a0206761538af4cd897689cca21a4b30350f5429e876332951c7e93
+```
+
+M10-THETA1 receipt: [`Qnv2/receipts/m10-theta1-composition.json`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/receipts/m10-theta1-composition.json) (13158 B, schema `des0.1/m10-theta1-receipt-v1`; conditional composition of `Θ₁` from `L₁–L₆` + tentative `BOC_Card` compatibility meet over the declared finite domain under `des0-ref-0`). 6/6 dependency receipts byte/hash exact; meet `{alg_tag: sha3-384, calibration: uncalibrated, taint_strict: true, frame_cap_enforced: true, zero_uninit: true}` (15 card pairs 0 conflicts; 64 finite binding vectors, 1 admissible / 63 rejected; 0 unsatisfied deps; `t_phys_proj` excluded from `H_pub`); 2801 serial traces / 8401 runs (2801 exact-budget halts; 5600 one-unit deficit runs typed `E_BUDGET_EXHAUSTED`; 13539 exact executed steps incl. 2801 `HALT`); 400 fork-join pairs preserve `S_crit <= tau <= U`; 64 atomic boundary/zero-cost cases; 3 composed witness programs (all-lemma witness `U=tau=186, S_crit=13`; branchless non-interference pair trace-identical/`Secret`; parallel join `(U,tau,S_crit)=(22,15,4)`); 22 fail-closed cases (state and `seal_reserve=800` unchanged); `TRACE_OFF == TRACE_ON`; total 8977 cases / 154189 checks, 0 failures. Recorded discrepancy: `M9-L6` `alloc_base=8, L1=4` (ALLOC cost 12) vs `M7-L4` `ALLOC_FRAME=1` / `L1=3`; invariant holds for both positive costs (not reconciled). Conditional finite-domain `COVERED_DOMAIN` only; no unconditional/global promotion.
+
+```text
+H_pub = sha3-384:dcb60806e259136aab920583f322088e2cde28418a942a5274ac5ef5f4cd18798bfea848fcb1507f03d16d9d915aad04
+H_pub = sha-256:3b76235da13b39cf025ee468f6c6b3e2d088703ebd7d8df7a1266067559bfdde
 ```
 
 `BOC_Card` (tentative, **`TENTATIVE / UNFIXED`**): proposed shape only — `mode ∈ {build, check, find}`, `family`, `dcc_req`, `deps`, `u_budget`/`space_bytes`/`duration`, and `L1`-only `t_phys_proj` excluded from `H_pub`. The `proof_card` inside M8-L5 and the `boc_card` inside M9-L6 are tentative `mode="check"` examples; builder/checker implementation is not chosen. `Qnv2/LEMMAS_DES0_1.md` now carries a tentative `BOC_Card` summary index across `L₁–L₆` grounded to `m4`–`m9` (the `m4`–`m7` rows summarize those immutable pre-`BOC_Card` receipts without altering their JSON files).
@@ -172,7 +179,7 @@ Small `Qn_atom`s use exact canonical bytes; no unvetted cryptographic hash enter
 
 ## Next theoretical queue
 
-`M10-THETA1`: compose and verify `Theta_1` structural halting and `S_crit <= tau <= U` from verified `L₁–L₆` plus the tentative `BOC_Card` compatibility meet (`L₁–L₆` are `RECEIPT_VERIFIED`; M9-L6 adds frame bounds / zero-uninit safety); `Theta_2` asymmetric tier `Price_tier` and `Q(reuse)`/`BLAKE3` phase transitions (M2 gives a bounded 0-counterexample sweep, not a general proof); `Theta_3` finite simulation lemma (M3 gives bounded QIR2->ELF64 evidence, not a general proof); small-`n` automated conjecture/counterexample loop.
+`M10-THETA1` composed and verified `Theta_1` conditionally over the declared finite domain from verified `L₁–L₆` plus the tentative `BOC_Card` compatibility meet (`COVERED_DOMAIN` only; no unconditional/global promotion; `L₁–L₆` `RECEIPT_VERIFIED`; `Θ₁` `RECEIPT_VERIFIED (M10-THETA1; CONDITIONAL des0-ref-0)`). Next: `Theta_2` asymmetric tier `Price_tier` and `Q(reuse)`/`BLAKE3` phase transitions (M2 gives a bounded 0-counterexample sweep, not a general proof); `Theta_3` finite simulation lemma (M3 gives bounded QIR2->ELF64 evidence, not a general proof); `K₁` bounded hybrid DAG hypothesis remains `HYPOTHESIS`; small-`n` automated conjecture/counterexample loop. Candidate Qrecord v2b contract extension/amortization is a follow-up, not a locked format.
 
 Full charter: [`Qnv2/CHARTER_DES0_1.md`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/CHARTER_DES0_1.md).
 
