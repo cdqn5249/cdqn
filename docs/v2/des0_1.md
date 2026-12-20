@@ -107,17 +107,17 @@ H_pub = sha-256:3b76235da13b39cf025ee468f6c6b3e2d088703ebd7d8df7a1266067559bfdde
 
 `BOC_Card` (tentative, **`TENTATIVE / UNFIXED`**): proposed shape only — `mode ∈ {build, check, find}`, `family`, `dcc_req`, `deps`, `u_budget`/`space_bytes`/`duration`, and `L1`-only `t_phys_proj` excluded from `H_pub`. The `proof_card` inside M8-L5 and the `boc_card` inside M9-L6 are tentative `mode="check"` examples; builder/checker implementation is not chosen. `Qnv2/LEMMAS_DES0_1.md` now carries a tentative `BOC_Card` summary index across `L₁–L₆` grounded to `m4`–`m9` (the `m4`–`m7` rows summarize those immutable pre-`BOC_Card` receipts without altering their JSON files).
 
-## Candidate Qrecord v3 replacement check (V2-T16; v2b history retained)
+## Qrecord v3 check ? `REJECTED_EXPERIMENT` (V2-T16; V2-T17 audit cleanup)
 
-`Qnv2/Qrecord_v3_SPEC.md` defines a **self-describing, JSON-isomorphic, token-efficient** Qrecord v3 candidate (no external codebook/contract mapping, no compression, no JSON-body wrapper). `L1-L6,Theta1` (`m4..m10`) `.qrecord` files were converted to v3 and verified by isomorphism + receipt-invariant tests (7/7 equal to sealed JSON object/canonical bytes, 79 checks, 0 failures).
+`Qnv2/Qrecord_v3_SPEC.md` defines a self-describing, JSON-isomorphic Qrecord v3 candidate (no external codebook/contract mapping, no compression, no JSON-body wrapper). `L1-L6,Theta1` (`m4..m10`) `.qrecord` files were converted to v3 and verified isomorphic (7/7 equal to sealed JSON object/canonical bytes, 79 checks, 0 failures).
 
-Token-proxy reduction vs canonical-minified JSON (regex lexical proxy): L1 36.17% (1327->847), L2 32.95% (2085->1398), L3 31.74% (1427->974), L4 35.49% (1874->1209), L5 35.58% (1203->775), L6 35.00% (1757->1142), Theta1 42.12% (3682->2131). Bytes are slightly larger due to indentation (not compression).
+Token-proxy reduction vs canonical-minified JSON (regex lexical proxy): L1 36.17% (1327->847), L2 32.95% (2085->1398), L3 31.74% (1427->974), L4 35.49% (1874->1209), L5 35.58% (1203->775), L6 35.00% (1757->1142), Theta1 42.12% (3682->2131). **Rejected as replacement:** bytes were larger than canonical-minified JSON on 6/7 receipts (m4 +4.5%, m5 +2.7%, m6 +1.2%, m7 -0.6%, m8 +0.5%, m9 +1.0%, m10 +3.9%) and V2-T16 overwrote `.qrecord` filenames in place (Axiom-13/process defect; corrected by V2-T17 docs/index/boot normalization; bytes preserved).
 
-V2-T13/V2-T15 v2b history: bespoke L6 was smaller (1767 B, -68.13%) but required a schema contract codebook; v2b-generic wrapped JSON verbatim. Both remain in git history/spec context; v3 is the candidate agent-facing replacement format. Sealed JSON receipts remain immutable hash artifacts.
+V2-T13/V2-T15 v2b history: bespoke L6 was smaller (1767 B, -68.13%) but required a schema contract codebook; v2b-generic wrapped JSON verbatim. v2b bytes were overwritten in place by V2-T16 (historical hashes recorded in V2-T13/V2-T15 logs/index). Sealed JSON receipts remain authoritative/immutable. M10-THETA1 remains sealed/verified (`m10-theta1-composition.json`, 13158 B).
 
 ```text
-L6 v3 full-file      = sha3-384:cdf1ec7e2140bc7e599729cbbeaf6bc9704fe56487c3484cd16a34adc5b4d440766968e8199b3c3deb7e2333aa3124ee
-Theta1 v3 full-file  = sha3-384:1eea5a89450cdbb351a77075a103a1b8d353c5a6da7f1d9533b3c2686f24d013a400e018d1138b435ed084995ca22ea8
+L6 v3 full-file (current on-disk, rejected)      = sha3-384:cdf1ec7e2140bc7e599729cbbeaf6bc9704fe56487c3484cd16a34adc5b4d440766968e8199b3c3deb7e2333aa3124ee
+Theta1 v3 full-file (current on-disk, rejected)  = sha3-384:1eea5a89450cdbb351a77075a103a1b8d353c5a6da7f1d9533b3c2686f24d013a400e018d1138b435ed084995ca22ea8
 ```
 
 ## `M2` receipt — `m2-des0-1`

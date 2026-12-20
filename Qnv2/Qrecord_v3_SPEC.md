@@ -1,6 +1,10 @@
-# Qrecord v3 ? Canonical Self-Describing Record (CANDIDATE)
+# Qrecord v3 ? Canonical Self-Describing Record (REJECTED_EXPERIMENT)
 
-Status `CANDIDATE` (Axiom 13). Scope of this task: `L1-L6, Theta1` (`m4`-`m10` receipts). No locked serialization, no global completeness claim, no compression algorithm/tool. Goal: a real, token-efficient replacement format for JSON receipts for AI-agent read/write (agent<->agent, agent<->user via exposer/contract), while remaining JSON-isomorphic.
+Status `REJECTED_EXPERIMENT` (Axiom 13; kept immutable for audit only; do not use as canonical replacement).
+
+> **V2-T17 audit notice (forward-corrective, no rewrite of v3 bytes):** Qrecord v3 was JSON-isomorphic and token-proxy lower (31.74%-42.12%) but was **larger in bytes than canonical-minified JSON on 6/7 receipts** (m4 +4.5%, m5 +2.7%, m6 +1.2%, m7 -0.6%, m8 +0.5%, m9 +1.0%, m10 +3.9%). V2-T16 also overwrote `.qrecord` filenames in place, creating stale-hash references (Axiom-13/process defect). Authoritative receipts remain `m0..m10` sealed JSON. Future Qrecord work must use versioned filenames and beat minified JSON on bytes for the target receipts, or be schema-referenced/compact by a different proven design.
+
+Original status/context: `CANDIDATE` (Axiom 13). Scope of this task: `L1-L6, Theta1` (`m4`-`m10` receipts). No locked serialization, no global completeness claim, no compression algorithm/tool. Goal: a real, token-efficient replacement format for JSON receipts for AI-agent read/write (agent<->agent, agent<->user via exposer/contract), while remaining JSON-isomorphic.
 
 ## Goals
 - JSON-isomorphic: represents the same JSON value model (object, array, string, number, bool, null). Round-trip must be exact: `decode(encode(obj)) == obj` and `canon_json(decode(file)) == canon_json(source_json)`.
