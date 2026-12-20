@@ -1,9 +1,9 @@
 # Qrecord v4 ? Direct Positional Canonical Receipt (Active)
 
-Status: `CANDIDATE_LOCKED_FOR_L1-L6,Theta1` (Axiom 13). Supersedes v3 (`REJECTED_EXPERIMENT`, kept immutable) and v2b history for the covered receipt set. Authoritative immutable archive remains the sealed `m0..m10` JSON receipts; `*.qrec4` is the active compact canonical form for `L1-L6,Theta1` going forward.
+Status: `CANDIDATE_LOCKED_FOR_L1-L6,Theta1,Theta3` (Axiom 13). Supersedes v3 (`REJECTED_EXPERIMENT`, kept immutable) and v2b history for the covered receipt set. Authoritative immutable archive remains the sealed `m0..m10` JSON receipts; `*.qrec4` is the active compact canonical form for `L1-L6,Theta1` and the V2-T19 Theta3 finite-simulation receipt (`m11`).
 
 ## Scope
-- Covered by this spec/lock: `m4..m10` (`L1-L6,Theta1`) direct positional receipts (`*.qrec4`).
+- Covered by this spec/lock: `m4..m10` (`L1-L6,Theta1`) and `m11` (`Theta3`, SIMEMP sufficiency only) direct positional receipts (`*.qrec4`).
 - No global completeness claim. No compression algorithm/tool. No runtime/Wasm/C/Rust change.
 
 ## Grammar (locked)
@@ -108,11 +108,38 @@ Reject on: unknown tag, wrong column count, out-of-order row, trailing LF, CR, p
 - `T|<cases>|<checks>|<failures>|<cov>`
 - `R|case_breakdown|<key>|<value>`
 
+
+
+### theta3-v1 (`m11-theta3-sim.qrec4`, target `Theta3`, SIMEMP sufficiency only)
+- `C|simemp|Theta3|simemp_sufficiency|<dcc_req_kv>|<seal_reserve>|<w_gate>|<R_profile>|COVERED_DOMAIN`
+- `R|dep|<lid>|<file>|<bytes>|<sha3_384>|<present>|<digest_ok>|<schema_ok>` (one per m4..m10 dependency)
+- `G|dep_check|<total>|<ok>|<fail>|<all_ok>`
+- `R|m10_sha3_384|<sha3_384>`
+- `R|m3_crosscheck|<file>|<bytes>|<sha3_384>|<cases>|<pass>|<fail>|<all_pass>|<historical_read_only>`
+- `V|POS|<id>|<qir2_bytes>|<qir2_sha3>|<elf_bytes>|<elf_sha3>|<l2_status>|<l2_exit>|<native_exit>|<h0>|<u>|<tau>|<s_crit>|<seal_reserve>|<s_le_tau_le_u>|<ok>`
+- `G|positive|<total>|<pass>|<fail>|<all_ok>`
+- `V|TRAP|<id>|<qir2_bytes>|<qir2_sha3>|<elf_bytes>|<elf_sha3>|<l2_status>|<l2_error>|<native_exit>|<l2_trap>|<native_trap>|<seal_reserve>|<seal_unchanged>|<state_unchanged>|<ok>`
+- `G|runtime_trap|<total>|<pass>|<fail>|<all_ok>`
+- `V|BUDGET|<id>|<qir2_bytes>|<qir2_sha3>|<l2_status>|<l2_error>|<u>|<tau>|<s_crit>|<seal_reserve>|<no_binary_emitted>|<state_unchanged>|<seal_unchanged>|<ok>`
+- `G|budget|<total>|<pass>|<fail>|<all_ok>`
+- `X|<gate_id>|<rejected>|<observed>|<no_binary_emitted>|<ok>`
+- `G|validator_gate|<total>|<pass>|<fail>|<all_ok>`
+- `R|ops_covered|<csv 0..12>`
+- `R|determinism|<qir2_double_run_eq>|<elf_double_run_eq>|<receipt_double_run_eq>|<trace_off_eq_trace_on>`
+- `R|scope|SIMEMP_sufficiency_only|COVERED_DOMAIN|no_general_proof|no_global_completeness`
+- `T|<positive>|<runtime_trap>|<budget>|<validator_gate>|<total>|<pass>|<fail>|<all_ok>`
 ## Axiom 13 / immutability
 - Never overwrite committed receipt/candidate filenames in place. New format = new versioned filenames (`*.qrec4`).
 - Sealed `m0..m10` JSON receipts remain immutable authoritative archives.
 - `*.qrecord` (v3, REJECTED_EXPERIMENT) bytes remain immutable for audit.
 
+
+## Verification evidence (V2-T19, Theta3 / SIMEMP sufficiency only)
+- Baseline: `6b5542f8fb492c7c56cdbae8d8ed7183ee5a7b3d`. Inputs: `m4..m10` `*.qrec4` only (7/7 validated: digest/schema/zero forbidden chars/no trailing LF/column checks). M3 `m3-qir2-elf64.json` read-only historical cross-check only (8/8 pass).
+- Runtime: pure Python 3 stdlib probe + ELF64 x86-64 emitter/validator in temp dirs (deleted). WSL2 `/tmp/cdqn_des0_v2t19/` execution for native ELF64 (`sys_exit(60)`).
+- Matrix (COVERED_DOMAIN, SIMEMP sufficiency only, no global completeness): positive 4/4 PASS (covers QIR2 ops 0..12 including BR/JMP bounded loop and DIV_EUC witness; H=0 L2 exit == native exit, exact `S_crit <= tau <= U`, `seal_reserve=800` unchanged); runtime-trap 3/3 PASS (bad DIV_EUC witness/div0/width overflow -> L2 typed trap + native non-zero 127, state/seal unchanged); budget 2/2 PASS (u_rem/s_rem shortfall -> L2 typed trap, no binary emitted, state/seal unchanged); validator fail-closed 14/14 REJECT (bad magic/version/alg_tag/reserved header+flags/inst bit7/res:u16/op>22/reserved op 13..22/length mismatch/bad trailer alg/digest_len/SHA3-384/taint Secret on BR), no binary emitted.
+- Determinism: QIR2 double-run byte-identical, ELF64 double-run byte-identical, receipt deterministic; TRACE_OFF==TRACE_ON (logical epoch, zero wall clock in H_pub, 4 obs-only channels isolated).
+- Qrecord v4 theta3-v1: UTF-8 no BOM/LF/no trailing LF/zero `{ } " %`/valid P sha3-384; fail-closed validator 6/6 reject (unknown tag, wrong col count, out-of-order, trailing LF, padded whitespace, bad digest).
 ## Verification evidence (V2-T18)
 - Generator: pure Python 3 stdlib, direct positional emission (no JSON flattening, no dotted-path). Temp dir deleted after generation.
 - 7/7 `H=0` semantic equivalence vs sealed JSON oracles (counts/bounds/totals/card metrics/error codes/ops/pcs/expected/observed/replay hashes/all_pass).

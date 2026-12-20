@@ -138,9 +138,11 @@ Grounding: sealed receipts `m4`–`m9` only. `m4`–`m7` were sealed before `BOC
 
 ### Θ₃ — Finite Simulation Lemma (`SIMEMP` sufficiency only)
 
-- **Status:** `SKETCHED`.
+- **Status:** `RECEIPT_VERIFIED (M11-THETA3; SIMEMP sufficiency only; COVERED_DOMAIN)`.
 - **Claim (sketch):** bounded finite simulation evidence (M3 QIR2->ELF64) supports sufficiency for declared cases only; no general proof and no global completeness claim.
 
+- **Receipt (active canonical, Qrecord v4 / V2-T19):** `Qnv2/receipts/m11-theta3-sim.qrec4` (5097 bytes; `sha3-384:f87bc1bb743b788980235022901c43ccf9190012610e239a27ee22f23e403e59440c727ac4b5ad6b77a30eec12197862`; `sha-256:0c2b28740376cc90b9d6c49bd7effc1b432226400ea5976cda92578d15f6d728`; schema `theta3-v1`; H=0; 23/23 matrix pass).
+- **Scope note:** bounded finite simulation / SIMEMP sufficiency only on `des0-ref-0` covered domain; no general proof, no global completeness claim.
 ### K₁ — Corollary: bounded hybrid AI DAG obeys `Θ₁`
 
 - **Status:** `HYPOTHESIS`.
