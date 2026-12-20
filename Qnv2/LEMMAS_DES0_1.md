@@ -148,6 +148,7 @@ Grounding: sealed receipts `m4`–`m9` only. `m4`–`m7` were sealed before `BOC
 
 - **Receipt (active canonical, Qrecord v4 / V2-T19):** `Qnv2/receipts/m11-theta3-sim.qrec4` (5097 bytes; `sha3-384:f87bc1bb743b788980235022901c43ccf9190012610e239a27ee22f23e403e59440c727ac4b5ad6b77a30eec12197862`; `sha-256:0c2b28740376cc90b9d6c49bd7effc1b432226400ea5976cda92578d15f6d728`; schema `theta3-v1`; H=0; 23/23 matrix pass).
 - **Scope note:** bounded finite simulation / SIMEMP sufficiency only on `des0-ref-0` covered domain; no general proof, no global completeness claim.
+- **V2-T23 M15-QIR2-EXT note (non-mutating):** reconciled ops `13..=22` simulation evidence recorded in `Qnv2/receipts/m15-qir2-ext-sim.qrec4` (schema `qir2ext-v1`, 7014 B, sha3-384:f59b9e80e334fc9cf167bd42600cde90f21d36da64c1097986be7ec244f4a008a4acf3679f6f537995b1a1d26774cb8a; 27/27 pass; COVERED_DOMAIN / SIMEMP sufficiency only). No existing status/hash changed.
 ### K₁ - Corollary: bounded hybrid AI DAG obeys `Θ₁`
 
 - **Status:** `RECEIPT_VERIFIED (M13-K1; CONDITIONAL des0-ref-0; COVERED_DOMAIN)`.

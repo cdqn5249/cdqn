@@ -1,9 +1,9 @@
 # Qrecord v4 ? Direct Positional Canonical Receipt (Active)
 
-Status: `CANDIDATE_LOCKED_FOR_L1-L6,Theta1,Theta3,Theta2,K1,RECON` (Axiom 13). Supersedes v3 (`REJECTED_EXPERIMENT`, kept immutable) and v2b history for the covered receipt set. Authoritative immutable archive remains the sealed `m0..m10` JSON receipts; `*.qrec4` is the active compact canonical form for covered receipts (`m4..m14`).
+Status: `CANDIDATE_LOCKED_FOR_L1-L6,Theta1,Theta3,Theta2,K1,RECON,QIR2EXT` (Axiom 13). Supersedes v3 (`REJECTED_EXPERIMENT`, kept immutable) and v2b history for the covered receipt set. Authoritative immutable archive remains the sealed `m0..m10` JSON receipts; `*.qrec4` is the active compact canonical form for covered receipts (`m4..m15`).
 
 ## Scope
-- Covered by this spec/lock: `m4..m10` (`L1-L6,Theta1`), `m11` (`Theta3`, SIMEMP sufficiency only), `m12` (`Theta2`, COVERED_DOMAIN), `m13` (`K1`, COVERED_DOMAIN), and `m14` (`RECON`, des0.1 reconciliation) direct positional receipts (`*.qrec4`).
+- Covered by this spec/lock: `m4..m10` (`L1-L6,Theta1`), `m11` (`Theta3`, SIMEMP sufficiency only), `m12` (`Theta2`, COVERED_DOMAIN), `m13` (`K1`, COVERED_DOMAIN), `m14` (`RECON`, des0.1 reconciliation), and `m15` (`QIR2EXT`, reconciled ops 13..=22 simulation) direct positional receipts (`*.qrec4`).
 - No global completeness claim. No compression algorithm/tool. No runtime/Wasm/C/Rust change.
 
 ## Grammar (locked)
@@ -183,6 +183,23 @@ Reject on: unknown tag, wrong column count, out-of-order row, trailing LF, CR, p
 - `R|determinism|<qir2_double_run_eq>|<case_double_run_eq>|<receipt_double_run_eq>|<trace_off_eq_trace_on>`
 - `R|scope|COVERED_DOMAIN|no_general_proof|no_global_completeness|axiom13_no_mutation`
 - `T|<inv>|<hist>|<tier>|<fc_rules>|<total>|<pass>|<fail>|<all_ok>`
+
+### qir2ext-v1 (`m15-qir2-ext-sim.qrec4`, target `QIR2EXT`, COVERED_DOMAIN)
+- `C|qir2ext|QIR2EXT|qir2_ext_13_22|<dcc_req_kv>|<seal_reserve>|<w_gate>|<R_profile>|COVERED_DOMAIN`
+- `R|dep|<lid>|<file>|<bytes>|<sha3_384>|<present>|<digest_ok>|<schema_ok>` (one per m4..m14 dependency; no redundant hash lines)
+- `G|dep_check|<total>|<ok>|<fail>|<all_ok>`
+- `V|POS|<id>|<qir2_bytes>|<qir2_sha3>|<elf_bytes>|<elf_sha3>|<l2_status>|<l2_exit>|<native_exit>|<h0>|<u>|<tau>|<s_crit>|<seal_reserve>|<s_le_tau_le_u>|<ok>`
+- `G|positive|<total>|<pass>|<fail>|<all_ok>`
+- `V|TRAP|<id>|<qir2_bytes>|<qir2_sha3>|<elf_bytes>|<elf_sha3>|<l2_status>|<l2_error>|<native_exit>|<l2_trap_or_ok>|<seal_reserve>|<seal_unchanged>|<state_unchanged>|<ok>`
+- `G|runtime_trap|<total>|<pass>|<fail>|<all_ok>`
+- `V|BUDGET|<id>|<qir2_bytes>|<qir2_sha3>|<l2_status>|<l2_error>|<u>|<tau>|<s_crit>|<seal_reserve>|<no_binary_emitted>|<state_unchanged>|<seal_unchanged>|<ok>`
+- `G|budget|<total>|<pass>|<fail>|<all_ok>`
+- `X|<gate_id>|<rejected>|<observed>|<no_binary_emitted>|<ok>`
+- `G|validator_gate|<total>|<pass>|<fail>|<all_ok>`
+- `R|ops_covered|<csv 13..22>`
+- `R|determinism|<qir2_double_run_eq>|<elf_double_run_eq>|<receipt_double_run_eq>|<trace_off_eq_trace_on>`
+- `R|scope|SIMEMP_sufficiency_only|COVERED_DOMAIN|no_general_proof|no_global_completeness`
+- `T|<positive>|<runtime_trap>|<budget>|<validator_gate>|<total>|<pass>|<fail>|<all_ok>`
 ## Axiom 13 / immutability
 - Never overwrite committed receipt/candidate filenames in place. New format = new versioned filenames (`*.qrec4`).
 - Sealed `m0..m10` JSON receipts remain immutable authoritative archives.
@@ -192,6 +209,14 @@ Reject on: unknown tag, wrong column count, out-of-order row, trailing LF, CR, p
 
 
 
+
+## Verification evidence (V2-T23, QIR2EXT / reconciled ops 13..=22, COVERED_DOMAIN)
+- Baseline: `a695328e05e8a0022eb17b968d57494f6a3de5a7`. Inputs: `m4..m14` `*.qrec4` only (11/11 validated). `QIR2_RECON_v1_1.md` read-only.
+- Runtime: pure Python 3 stdlib L2 reference interpreter + direct ELF64 x86-64 emitter/validator in temp dirs (deleted). WSL2 `/tmp/cdqn_des0_v2t23/` execution for native ELF64 (`sys_exit(60)`). No Wasm/C/Rust. No network calls (SEND/RECV modeled via bounded deterministic in-memory channel, explicit frame/epoch, no wall clock).
+- Matrix (COVERED_DOMAIN, SIMEMP sufficiency only, no general proof/no global completeness): positive 9/9 PASS (ELF64 subset H=0 for ALLOC_FRAME/LOAD/STORE/MOVE/ASSERT_CONTRACT/BR/JMP/arith chain; typed-model positives for JOIN, ZOOM, HASH sha3-384, HASH blake3 non-secret, SEND/RECV; ops 13..22 covered; `S_crit<=tau<=U`, `seal_reserve=800` unchanged). Runtime traps 10/10 PASS (ASSERT_CONTRACT fail native 127, frame OOB native 127, invalid fid, cap exceeded, tainted LOAD/STORE offset -> E_TAINT_SECRET_ADDR, tainted blake3 HASH -> E_TAINT_QREUSE_FORBIDDEN, cross-tier HOLD / same-tier READ/WRITE / non-durable SYNC -> typed error; seal_reserve unchanged). Budget 2/2 PASS (u_rem/s_rem shortfall -> E_BUDGET_EXHAUSTED, no binary emitted, seal unchanged). Validator fail-closed 6/6 REJECT (opcode>22, nonzero inst flags/reserved, nonzero header flags, bad trailer alg/len/digest; no binary emitted).
+- Determinism: QIR2 double-run byte-identical, ELF64 double-run byte-identical, receipt double-run byte-identical; TRACE_OFF==TRACE_ON (logical epoch 0, zero wall clock in H_pub, 4 obs-only channels isolated).
+- Qrecord v4 qir2ext-v1: UTF-8 no BOM/LF/no trailing LF/zero `{ } " %`/valid P sha3-384; fail-closed validator 6/6 reject.
+- Total: 27/27 pass, 0 fail.
 ## Verification evidence (V2-T22, RECON / des0.1)
 - Baseline: `4a51c996d0e26e9d7b4882fb3cc84b99ef2eb420`. Inputs: `m4..m13` `*.qrec4` only (10/10 validated). QIR2_SPEC.md and m2 addendum read-only.
 - Created `Qnv2/QIR2_RECON_v1_1.md` (new versioned spec, Axiom 13; no mutation of QIR2_SPEC.md). Canonical opcode table 0..=22: 23/23 unique, zero collision, `0..=12` identical to QIR2_SPEC.md, `JOIN=17`, `ASSERT_CONTRACT=22`; M7-L4 drift recorded as superseded alias note.
