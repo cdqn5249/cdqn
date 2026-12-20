@@ -1,9 +1,9 @@
 # Qrecord v4 ? Direct Positional Canonical Receipt (Active)
 
-Status: `CANDIDATE_LOCKED_FOR_L1-L6,Theta1,Theta3,Theta2,K1,RECON,QIR2EXT` (Axiom 13). Supersedes v3 (`REJECTED_EXPERIMENT`, kept immutable) and v2b history for the covered receipt set. Authoritative immutable archive remains the sealed `m0..m10` JSON receipts; `*.qrec4` is the active compact canonical form for covered receipts (`m4..m15`).
+Status: `CANDIDATE_LOCKED_FOR_L1-L6,Theta1,Theta3,Theta2,K1,RECON,QIR2EXT,BOCBENCH` (Axiom 13). Supersedes v3 (`REJECTED_EXPERIMENT`, kept immutable) and v2b history for the covered receipt set. Authoritative immutable archive remains the sealed `m0..m10` JSON receipts; `*.qrec4` is the active compact canonical form for covered receipts (`m4..m16`).
 
 ## Scope
-- Covered by this spec/lock: `m4..m10` (`L1-L6,Theta1`), `m11` (`Theta3`, SIMEMP sufficiency only), `m12` (`Theta2`, COVERED_DOMAIN), `m13` (`K1`, COVERED_DOMAIN), `m14` (`RECON`, des0.1 reconciliation), and `m15` (`QIR2EXT`, reconciled ops 13..=22 simulation) direct positional receipts (`*.qrec4`).
+- Covered by this spec/lock: `m4..m10` (`L1-L6,Theta1`), `m11` (`Theta3`, SIMEMP sufficiency only), `m12` (`Theta2`, COVERED_DOMAIN), `m13` (`K1`, COVERED_DOMAIN), `m14` (`RECON`, des0.1 reconciliation), `m15` (`QIR2EXT`, reconciled ops 13..=22 simulation), and `m16` (`BOCBENCH`, unified BOC_Card audit + exact footprint benchmark) direct positional receipts (`*.qrec4`).
 - No global completeness claim. No compression algorithm/tool. No runtime/Wasm/C/Rust change.
 
 ## Grammar (locked)
@@ -200,6 +200,23 @@ Reject on: unknown tag, wrong column count, out-of-order row, trailing LF, CR, p
 - `R|determinism|<qir2_double_run_eq>|<elf_double_run_eq>|<receipt_double_run_eq>|<trace_off_eq_trace_on>`
 - `R|scope|SIMEMP_sufficiency_only|COVERED_DOMAIN|no_general_proof|no_global_completeness`
 - `T|<positive>|<runtime_trap>|<budget>|<validator_gate>|<total>|<pass>|<fail>|<all_ok>`
+
+### bocbench-v1 (`m16-boc-bench.qrec4`, target `BOCBENCH`, COVERED_DOMAIN)
+- `C|bocbench|BOCBENCH|boc_card_unified_bench|<dcc_req_kv>|<seal_reserve>|<w_gate>|<R_profile>|COVERED_DOMAIN`
+- `R|dep|<lid>|<file>|<bytes>|<sha3_384>|<present>|<digest_ok>|<schema_ok>` (one per m4..m15 dependency; no redundant hash lines)
+- `G|dep_check|<total>|<ok>|<fail>|<all_ok>`
+- `A|<mid>|<card_origin>|<mode>|<family>|<u_budget>|<tau_span>|<steps>|<space_bytes>|<qrec_bits>|<qrec_bytes>|<json_bytes_or_dash>|<outcome>` (honest presence; no fabricated fields)
+- `G|card_audit|<total>|<pass>|<fail>|<all_ok>`
+- `R|boc_card_status|TENTATIVE_UNFIXED|no_fabrication|exact_honest_presence`
+- `F|<source>|<name>|<qir2_bytes>|<qir2_bits>|<elf_bytes>|<elf_bits>|<code_insts>|<u>|<tau>|<s_crit>|<frame_bytes>|<seal_reserve>|<u_crit_le_budget>|<ok>`
+- `G|footprint|<total>|<pass>|<fail>|<all_ok>`
+- `R|qrec4_total|<bytes>|<bits>|<count>`
+- `R|qrec4_m4_m10_total|<bytes>|<bits>|<count>`
+- `R|json_m4_m10_total|<bytes>|<bits>|<count>`
+- `R|delta_m4_m10_qrec4_minus_json_bytes|<delta_bytes>|<delta_basis_points_x100>|<unit_note>`
+- `R|determinism|<qir2_double_run_eq>|<elf_double_run_eq>|<receipt_double_run_eq>|<trace_off_eq_trace_on>`
+- `R|scope|OBS_WALLCLOCK_EXCLUDED_FROM_HPUB|COVERED_DOMAIN|no_general_proof|no_global_completeness`
+- `T|<audit_count>|<footprint_count>|<dep_count>|<qrec4_total_bytes>|<delta_bytes>|<all_ok>`
 ## Axiom 13 / immutability
 - Never overwrite committed receipt/candidate filenames in place. New format = new versioned filenames (`*.qrec4`).
 - Sealed `m0..m10` JSON receipts remain immutable authoritative archives.
@@ -210,6 +227,14 @@ Reject on: unknown tag, wrong column count, out-of-order row, trailing LF, CR, p
 
 
 
+
+## Verification evidence (V2-T24, BOCBENCH / unified BOC_Card & footprint, COVERED_DOMAIN)
+- Baseline: `d1103a3d014b8b5930c7fbb4435d7c131c22cc53`. Inputs: `m4..m15` `*.qrec4` only (12/12 validated). Archived m4..m10 JSON sizes read-only for delta comparison only.
+- Unified BOC_Card audit: 12/12 receipts audited with exact honest `card_origin` (m4-m7 absent/pre-BOC; m8 embedded_proof_card; m9 embedded_boc_card; m10-m15 policy_header_only). No fields fabricated. `BOC_Card` remains `TENTATIVE / UNFIXED`.
+- Exact footprint (integers only): 4 M11 ELF64 positive programs + 4 M15 ELF64 positive programs recorded (qir2/elf bytes+bits, code_insts, U/tau/S_crit, frame_bytes, seal_reserve=800, S_crit<=tau<=U sanity). Totals: qrec4 m4..m15 = 42707 B (341656 bits); m4..m10 qrec4 15876 B vs JSON 42227 B (delta -26351 B).
+- Obs-only host perf benchmark (UNCALIBRATED, EXCLUDED FROM H_pub) recorded in `logs/v2-t24-m16-boc-bench.md` only (200 warmup-excluded iterations; median/min/max ns): qrec4 validate, qir2+ELF emit, WSL2 native exec, sha3-384/sha256 64B/1KB/4KB.
+- Determinism: receipt double-run byte-identical; TRACE_OFF==TRACE_ON. Qrec4 fail-closed 6/6.
+- Total: dep 12/12 + audit 12/12 + footprint 8/8 pass.
 ## Verification evidence (V2-T23, QIR2EXT / reconciled ops 13..=22, COVERED_DOMAIN)
 - Baseline: `a695328e05e8a0022eb17b968d57494f6a3de5a7`. Inputs: `m4..m14` `*.qrec4` only (11/11 validated). `QIR2_RECON_v1_1.md` read-only.
 - Runtime: pure Python 3 stdlib L2 reference interpreter + direct ELF64 x86-64 emitter/validator in temp dirs (deleted). WSL2 `/tmp/cdqn_des0_v2t23/` execution for native ELF64 (`sys_exit(60)`). No Wasm/C/Rust. No network calls (SEND/RECV modeled via bounded deterministic in-memory channel, explicit frame/epoch, no wall clock).
