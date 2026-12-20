@@ -1,9 +1,9 @@
 # Qrecord v4 ? Direct Positional Canonical Receipt (Active)
 
-Status: `CANDIDATE_LOCKED_FOR_L1-L6,Theta1,Theta3` (Axiom 13). Supersedes v3 (`REJECTED_EXPERIMENT`, kept immutable) and v2b history for the covered receipt set. Authoritative immutable archive remains the sealed `m0..m10` JSON receipts; `*.qrec4` is the active compact canonical form for `L1-L6,Theta1` and the V2-T19 Theta3 finite-simulation receipt (`m11`).
+Status: `CANDIDATE_LOCKED_FOR_L1-L6,Theta1,Theta3,Theta2` (Axiom 13). Supersedes v3 (`REJECTED_EXPERIMENT`, kept immutable) and v2b history for the covered receipt set. Authoritative immutable archive remains the sealed `m0..m10` JSON receipts; `*.qrec4` is the active compact canonical form for `L1-L6,Theta1` and V2-T19/V2-T20 finite-simulation/price-tier receipts (`m11`,`m12`).
 
 ## Scope
-- Covered by this spec/lock: `m4..m10` (`L1-L6,Theta1`) and `m11` (`Theta3`, SIMEMP sufficiency only) direct positional receipts (`*.qrec4`).
+- Covered by this spec/lock: `m4..m10` (`L1-L6,Theta1`), `m11` (`Theta3`, SIMEMP sufficiency only), and `m12` (`Theta2`, COVERED_DOMAIN) direct positional receipts (`*.qrec4`).
 - No global completeness claim. No compression algorithm/tool. No runtime/Wasm/C/Rust change.
 
 ## Grammar (locked)
@@ -128,12 +128,46 @@ Reject on: unknown tag, wrong column count, out-of-order row, trailing LF, CR, p
 - `R|determinism|<qir2_double_run_eq>|<elf_double_run_eq>|<receipt_double_run_eq>|<trace_off_eq_trace_on>`
 - `R|scope|SIMEMP_sufficiency_only|COVERED_DOMAIN|no_general_proof|no_global_completeness`
 - `T|<positive>|<runtime_trap>|<budget>|<validator_gate>|<total>|<pass>|<fail>|<all_ok>`
+
+### theta2-v1 (`m12-theta2-price-tier.qrec4`, target `Theta2`, COVERED_DOMAIN)
+- `C|theta2|Theta2|price_tier_crossover|<dcc_req_kv>|<seal_reserve>|<w_gate>|<R_profile>|COVERED_DOMAIN`
+- `R|dep|<lid>|<file>|<bytes>|<sha3_384>|<present>|<digest_ok>|<schema_ok>` (one per m4..m11 dependency)
+- `G|dep_check|<total>|<ok>|<fail>|<all_ok>`
+- `R|m11_sha3_384|<sha3_384>`
+- `R|m2_crosscheck|<file>|<bytes>|<sha3_384>|<checks>|<counterexamples>|<status>|<read_only>`
+- `B|COLD|<name>|<u>|<tau>|<s_crit>|<mem_bus>|<decoupled_tau_u_tau_t>|<holds_uncal>|<ok>`
+- `G|cold_bypass|<total>|<pass>|<fail>|<all_ok>`
+- `B|CROSS|<tier>|<kd>|<kt>|<thr_w>|<thr_t>|<admit_at>|<admit_above>|<uncal_reject>|<uncal_code>|<ok>`
+- `G|crossover_sweep|<total>|<pass>|<fail>|<rows_recorded>|<all_ok>`
+- `X|TAINT|<alg>|<taint>|<admit>|<code>|<ok>`
+- `G|taint_gate|<total>|<pass>|<fail>|<all_ok>`
+- `B|BATCH|<k>|<flat_total>|<batched_total>|<saving>|<amortized_saving>|<exact_accounting>|<monotone_per_item>|<ok>`
+- `G|batching|<total>|<pass>|<fail>|<all_ok>`
+- `B|CODEC|<desc>|<delta_h>|<u_codec>|<delta_u_move>|<total>|<baseline>|<admitted>|<ok>`
+- `G|codec|<total>|<pass>|<fail>|<all_ok>`
+- `B|TIER|hold_zero|<src>|<dst>|<mode>|<d>|-|-|<ok>`
+- `B|TIER|cross_tier_ge1|<src>|<dst>|<mode>|<d>|-|-|<ok>`
+- `B|TIER|nvm_dominates_dram|<src>|<dst_dram>|<d_dram>|<dst_nvm>|<d_nvm>|-|<ok>`
+- `B|TIER|s_le_tau_le_u|<src>|<dst>|<u>|<tau>|<s_crit>|-|<ok>`
+- `G|tier_price|<total>|<pass>|<fail>|<all_ok>`
+- `R|m6_residual|<note>|<cross_tier_read_write_ok>|<same_tier_read_write_rejected>|<recorded_not_mutated>`
+- `R|determinism|<qir2_double_run_eq>|<elf_double_run_eq>|<receipt_double_run_eq>|<trace_off_eq_trace_on>`
+- `R|scope|SIMEMP_sufficiency_only|COVERED_DOMAIN|no_general_proof|no_global_completeness`
+- `T|<cold>|<crossover>|<taint>|<batch>|<codec>|<tier>|<total>|<pass>|<fail>|<all_ok>`
 ## Axiom 13 / immutability
 - Never overwrite committed receipt/candidate filenames in place. New format = new versioned filenames (`*.qrec4`).
 - Sealed `m0..m10` JSON receipts remain immutable authoritative archives.
 - `*.qrecord` (v3, REJECTED_EXPERIMENT) bytes remain immutable for audit.
 
 
+
+## Verification evidence (V2-T20, Theta2 / COVERED_DOMAIN)
+- Baseline: `4d997b1f3b180b60f32b9731d0ca5c09498f5b77`. Inputs: `m4..m11` `*.qrec4` only (8/8 validated). M2 `m2-des0-1.json` read-only historical cross-check only (23670 B, sha3-384:50c791292a1aef8bc24afa817c4a5a58b653be78897f1b4f3819a0b4f7e7510e6e0f4646dfd567788cc145b96fd94812, 482 checks, 0 counterexamples).
+- Runtime: pure Python 3 stdlib finite sweep in temp dir (deleted). No Wasm/C/Rust.
+- Matrix (COVERED_DOMAIN, no general proof/no global completeness): cold Q(bypass) 8/8 (O(1) contractions, zero mem-bus, decoupled from tau_U/tau_t calibration, holds under uncalibrated); Q(reuse)/Theta2(2) crossover sweep 147/147 (exact integer, kappa_dcc/kappa_t in [1,64] incl preset 2,4; boundary at threshold reject / threshold+1 admit under qualified profile; uncalibrated des0-ref-0 rejects Q(reuse) lookup-advantage = REJECTION_BY_GATEWAY); Qcc taint gate 4/4 (blake3+Secret => E_TAINT_QREUSE_FORBIDDEN, fail-closed); batching gain 7/7 (k in {1,2,4,8,16,32,64} vs NVM_SYNC=2400000, monotone per-item amortized saving when k>1, exact U_op+U_move accounting); codec 3-term 8/8 (admit iff total < baseline, break-even rejects); tier Price_tier monotonicity 47/47 (hold=0, cross-tier d>=1, sync-to-NVM dominates DRAM, S_crit<=tau<=U preserved); M6-L3 symmetric read/write residual recorded (not mutated).
+- Determinism: receipt double-run byte-identical; TRACE_OFF==TRACE_ON (logical epoch, zero wall clock in H_pub, 4 obs-only channels isolated).
+- Qrecord v4 theta2-v1: UTF-8 no BOM/LF/no trailing LF/zero `{ } " %`/valid P sha3-384; fail-closed validator 6/6 reject.
+- Total: 221/221 pass, 0 fail.
 ## Verification evidence (V2-T19, Theta3 / SIMEMP sufficiency only)
 - Baseline: `6b5542f8fb492c7c56cdbae8d8ed7183ee5a7b3d`. Inputs: `m4..m10` `*.qrec4` only (7/7 validated: digest/schema/zero forbidden chars/no trailing LF/column checks). M3 `m3-qir2-elf64.json` read-only historical cross-check only (8/8 pass).
 - Runtime: pure Python 3 stdlib probe + ELF64 x86-64 emitter/validator in temp dirs (deleted). WSL2 `/tmp/cdqn_des0_v2t19/` execution for native ELF64 (`sys_exit(60)`).

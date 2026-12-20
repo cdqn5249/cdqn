@@ -133,8 +133,10 @@ Grounding: sealed receipts `m4`–`m9` only. `m4`–`m7` were sealed before `BOC
 
 ### Θ₂ — Asymmetric Tier `Price_tier` & Crossover Laws
 
-- **Status:** `0_COUNTEREXAMPLES (M2, 482 checks)`.
-- **Evidence:** M2 bounded sweep (`0` counterexamples) for cold bypass, reuse/`Θ₂(2)` crossover, batching gain, codec win condition. Not a general proof.
+- **Status:** `RECEIPT_VERIFIED (M12-THETA2; CONDITIONAL des0-ref-0; COVERED_DOMAIN)`.
+- **Evidence:** M2 bounded sweep (`0` counterexamples, 482 checks) for cold bypass, reuse/`Θ₂(2)` crossover, batching gain, codec win condition. Not a general proof.
+- **Receipt (active canonical, Qrecord v4 / V2-T20):** `Qnv2/receipts/m12-theta2-price-tier.qrec4` (6212 bytes; `sha3-384:84b8150c2ce0601a8e1cc7832a4e4bcce7d1d7211274fd00abde5339707d5e5bf76bcb2714a37d42c5127b16f4626197`; `sha-256:7019d92297cd2731a83ba14a5bdc4d0bf038396062740836b8535524cb4342df`; schema `theta2-v1`; H=0; 221/221 matrix pass).
+- **Scope note:** bounded finite sweep / COVERED_DOMAIN only on `des0-ref-0`; M2 historical cross-check (23670 B, sha3-384:50c791292a1aef8bc24afa817c4a5a58b653be78897f1b4f3819a0b4f7e7510e6e0f4646dfd567788cc145b96fd94812, 482 checks, 0 counterexamples) read-only; no general proof, no global completeness.
 
 ### Θ₃ — Finite Simulation Lemma (`SIMEMP` sufficiency only)
 
