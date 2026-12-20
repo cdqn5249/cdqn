@@ -13,6 +13,7 @@ Qnv2 begins after the frozen Qnv1 baseline. Qnv1 is sealed at annotated tag **`q
 | [`CHARTER_DES0_1.md`](CHARTER_DES0_1.md) | `cdqn des0.1` (`des0-math-1`) charter: direct native L1 workflow, M0/M1 corrections, three-level `Qn` hierarchy, halting/timing law, proof rules, and `Qcc` + `alg_tag` split |
 | [`LEMMAS_DES0_1.md`](LEMMAS_DES0_1.md) | Canonical `L1..L6` / `Θ₁..Θ₃` / `K₁` lemma source (exact IDs/statements/statuses); every future lemma-verification task MUST read it in Step 0 and assert the exact lemma ID & statement |
 | [`QIR2_SPEC.md`](QIR2_SPEC.md) | QIR2 v1 minimal binary spec (64B header, 16B instruction with `res:u16=0`, closed ops `0..=22`, SHA3-384 trailer, fail-closed rules) |
+| [`receipts/m7-l4-work-span.json`](receipts/m7-l4-work-span.json) | Canonical M7-L4 receipt (5373 bytes UTF-8, no trailing newline); `L₄` step-level work–span & strict budget decrement verified (23 op checks + 7056 JOIN pairs + 250 DAG/loop traces + 57 budget boundary = 7386/7386 checks, 0 failures; TRACE_OFF==TRACE_ON) |
 | [`receipts/m6-l3-move-hold.json`](receipts/m6-l3-move-hold.json) | Canonical M6-L3 receipt (4335 bytes UTF-8, no trailing newline); `L₃` monotone `MOVE`/hold-zero verified (144 matrix + 4 invalid + 216 chains/1296 checks + 7 asymmetry/budget = 1451 checks, 0 failures; TRACE_OFF==TRACE_ON) |
 | [`receipts/m5-l2-div-euc.json`](receipts/m5-l2-div-euc.json) | Canonical M5-L2 receipt (5990 bytes UTF-8, no trailing newline); `L₂` witnessed `DIV_EUC` isolation verified (3874 exercised: 2660 exhaustive + 1188 boundary + 21 INT_MIN/-1 + 3 budget + 2 trunc; 3018/3018 adversarial rejected; 0 failures; TRACE_OFF==TRACE_ON) |
 | [`receipts/m4-l1-rep-closure.json`](receipts/m4-l1-rep-closure.json) | Canonical M4-L1 receipt (3456 bytes UTF-8, no trailing newline); `L₁` `Rep(s,w)` closure verified (1656 exhaustive + 824 boundary + 28 invalid-input, 0 failures, TRACE_OFF==TRACE_ON) |
@@ -27,6 +28,13 @@ Qnv2 begins after the frozen Qnv1 baseline. Qnv1 is sealed at annotated tag **`q
 | [`receipts/community/README.md`](receipts/community/README.md) | Language-neutral community receipt schema and falsification rule |
 
 ## Recorded public hashes
+
+The canonical M7-L4 receipt `receipts/m7-l4-work-span.json` is 5373 bytes and has:
+
+```text
+H_pub = sha3-384:2baa41a0877c5eb101b33faf0a1d0ed5e955afdeec998091631b4d8b8759f22088280d4ec061ccb9740abe05f201f311
+H_pub = sha-256:75649cdf147772835fcbf7fd91dd49dbc2f1b5377d82abcd1e79e445cec97b92
+```
 
 The canonical M6-L3 receipt `receipts/m6-l3-move-hold.json` is 4335 bytes and has:
 
@@ -82,6 +90,7 @@ H_pub = sha-256:efc34e6ec67424daa24a4821dba3cf27154fc3c1b45a9ad929ce6c9a0d479b43
 - **Candidate, not frozen:** `des0.1` supersedes `des0` v0.1 under Axiom 13; both are CANDIDATE working hypotheses referencing `docs/simemp.md` v1.5.1 and `docs/boc.md` v0.4.8.
 - **Qnv1 untouched:** `qnv1-archive` remains the final green Qnv1 baseline before Qnv2 work at `8230484d1660f67b7ce52e2b840a0a47cf294325`.
 - **No code:** this directory intentionally contains no build files, source code, or runtime binaries.
+- **M7-L4 results:** `L₄` (step-level work–span & strict budget decrement) verified on covered domain (23 single-op checks + 7056 exhaustive JOIN pairs + 250 DAG/loop traces + 57 budget-boundary cases = 7386/7386 checks, 0 failures); `ΔS<=Δτ<=Δu`, strict `(u_rem,s_rem)` decrement, `S<=τ<=U` at every transition, JOIN preserves `S<=τ<=U`, budget exhaustion fail-closed with `seal_reserve` unchanged; TRACE_OFF==TRACE_ON.
 - **M6-L3 results:** `L₃` (monotone `MOVE` / hold-zero) verified on covered domain (144 tier/mode matrix + 4 invalid/mismatch + 216 3-hop chains/1296 checks + 7 asymmetry/budget = 1451 checks, 0 failures); `U/tau` monotone/accumulating, hold zero-cost, invalid moves/budgets fail closed; `read_d==write_d==158` vs `sync_d==2400000` (NVM_SYNC barrier; full T5 split tracked in M1/M2 addenda); TRACE_OFF==TRACE_ON.
 - **M5-L2 results:** `L₂` (witnessed `DIV_EUC` isolation) verified on covered domain (2660 exhaustive `w∈{1,2,4}` + 1188 boundary `w∈{8,16,32,64}` + 21 INT_MIN/-1 + 3 budget + 2 trunc = 3874 exercised; 3018/3018 adversarial witnesses rejected; `r_z` preserved on 725/725 OK; 0 failures); `b==0`/bad witness/quotient overflow/budget fail closed; TRACE_OFF==TRACE_ON.
 - **M4-L1 results:** `L₁` (`Rep(s,w)` closure) verified on covered domain (1656 exhaustive `w∈{1,2,4}` + 824 boundary `w∈{8,16,32,64}` + 28 invalid-input = 2508 checks, 0 failures); overflow/invalid-input fail closed with typed errors; observation-only diagnostics do not affect canonical `H_pub` (TRACE_OFF==TRACE_ON).

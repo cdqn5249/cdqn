@@ -44,17 +44,17 @@ Summary (8/8, native ELF64 `312-453 B`):
 - `FAIL1` bad DIV_EUC witness -> native trap exit `127` (not 0/34). `FAIL2` reserved field non-zero, `FAIL3` secret `BR`, `FAIL4` bad trailer digest -> `REJECTION_BY_GATEWAY`, no binary emitted.
 - Spec: [`Qnv2/QIR2_SPEC.md`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/QIR2_SPEC.md) (`res:u16=0` instruction-size fix recorded; 64B header offsets normative).
 
-## Lemma ladder (canonical) — `M4-L1`, `M5-L2`, `M6-L3`
+## Lemma ladder (canonical) — `M4-L1`, `M5-L2`, `M6-L3`, `M7-L4`
 
 Canonical source: [`Qnv2/LEMMAS_DES0_1.md`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/LEMMAS_DES0_1.md). Future lemma-verification tasks MUST read it in Step 0 and assert the exact lemma ID/statement.
 
 - `L₁ Rep(s,w)` exactness/zero-overflow closure — **`RECEIPT_VERIFIED (M4-L1)`**.
 - `L₂` witnessed `DIV_EUC` isolation — **`RECEIPT_VERIFIED (M5-L2)`**.
 - `L₃` monotone `MOVE` / hold-zero — **`RECEIPT_VERIFIED (M6-L3)`**.
-- `L₄` step-level work–span & strict budget decrement — `PENDING_LEMMA_RECEIPT`.
+- `L₄` step-level work–span & strict budget decrement — **`RECEIPT_VERIFIED (M7-L4)`**.
 - `L₅` `Qcc §5` constant-time taint non-leakage — `PENDING_LEMMA_RECEIPT`.
 - `L₆` frame bounds & zero-uninit safety — `PENDING_LEMMA_RECEIPT`.
-- `Θ₁` structural halting / `S_crit <= tau <= U` / frame+taint safety — `SKETCHED (awaits L₄–L₆)`. `Θ₂` — `0_COUNTEREXAMPLES (M2, 482 checks)`. `Θ₃` — `SKETCHED`. `K₁` — `HYPOTHESIS`.
+- `Θ₁` structural halting / `S_crit <= tau <= U` / frame+taint safety — `SKETCHED (awaits L₅–L₆)`. `Θ₂` — `0_COUNTEREXAMPLES (M2, 482 checks)`. `Θ₃` — `SKETCHED`. `K₁` — `HYPOTHESIS`.
 
 M4-L1 receipt: [`Qnv2/receipts/m4-l1-rep-closure.json`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/receipts/m4-l1-rep-closure.json) (3456 B; exhaustive `w∈{1,2,4}` 1656 + boundary `w∈{8,16,32,64}` 824 + invalid-input 28 = 2508 checks, 0 failures; `TRACE_OFF == TRACE_ON`).
 
@@ -75,6 +75,13 @@ M6-L3 receipt: [`Qnv2/receipts/m6-l3-move-hold.json`](https://github.com/cdqdn52
 ```text
 H_pub = sha3-384:0c84412b3fb2527ff82189fd79b4032c137adda19eb4895ca3f74a4e423bac9f187984ffa137e49fed6ad7c187ef8d5d
 H_pub = sha-256:44ea5d62ada630db067b0efc10fffaea1cfd2073a556e4e9de0bd7ed3776f5bc
+```
+
+M7-L4 receipt: [`Qnv2/receipts/m7-l4-work-span.json`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/receipts/m7-l4-work-span.json) (5373 B; 23 single-op checks + 7056 exhaustive JOIN pairs + 250 DAG/loop traces + 57 budget-boundary cases = 7386/7386 checks, 0 failures; `ΔS<=Δτ<=Δu`, strict decrement, `S<=τ<=U` preserved; `TRACE_OFF == TRACE_ON`).
+
+```text
+H_pub = sha3-384:2baa41a0877c5eb101b33faf0a1d0ed5e955afdeec998091631b4d8b8759f22088280d4ec061ccb9740abe05f201f311
+H_pub = sha-256:75649cdf147772835fcbf7fd91dd49dbc2f1b5377d82abcd1e79e445cec97b92
 ```
 
 ## `M2` receipt — `m2-des0-1`

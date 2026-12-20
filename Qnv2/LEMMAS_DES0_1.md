@@ -59,8 +59,13 @@ Replay rule: enabling/disabling observation-only diagnostics must not change can
 
 ### L₄ — Step-Level Work–Span & Strict Budget Decrement
 
-- **Status:** `PENDING_LEMMA_RECEIPT`.
-- **Statement (to verify):** every admitted step strictly decreases remaining budgets (`u_rem`, `s_rem`) by declared positive cost; replay with identical canonical inputs yields identical bytes/`H_pub`; observation-only diagnostics do not affect canonical result.
+- **Status:** `RECEIPT_VERIFIED (M7-L4)`
+- **Receipt:** `Qnv2/receipts/m7-l4-work-span.json` (5373 bytes; `sha3-384:2baa41a0877c5eb101b33faf0a1d0ed5e955afdeec998091631b4d8b8759f22088280d4ec061ccb9740abe05f201f311`; `sha-256:75649cdf147772835fcbf7fd91dd49dbc2f1b5377d82abcd1e79e445cec97b92`).
+- **COVERED_DOMAIN:** single-op across all 23 modeled QIR2 ops = 23/23 (19 runtime with `ΔS==1 <= Δτ==Δu`, strict `(u_rem,s_rem)` decrement, `S'<=τ'<=U'`; 4 static/hold/terminal zero-cost, 0 failures); exhaustive `JOIN(q₁ ∥ q₂)` domain `0 <= S <= τ <= U <= 6` = 84 triples -> 7056/7056 pairs with 0 counterexamples; multi-step DAGs & bounded `BR/JMP` loops = 250 traces / 25 diamond fork-join cases, 0 failures; exact boundary exhaustion = 57/57 cases (fail-closed `E_BUDGET_EXHAUSTED`, state/seal_reserve unchanged; exact-boundary OK). Total 7386/7386 checks, 0 failures. Replay `TRACE_OFF == TRACE_ON` canonical bytes/hash identical.
+- **Statement:** every admitted step strictly decreases remaining budgets (`u_rem`, `s_rem`) by declared positive cost; replay with identical canonical inputs yields identical bytes/`H_pub`; observation-only diagnostics do not affect canonical result.
+- **Preconditions:** `u_rem >= Δu`, `s_rem >= Δs`; declared cost model (`ΔS <= Δτ <= Δu` on runtime ops; zero on static/hold/terminal).
+- **Postcondition (OK):** runtime step decrements `(u_rem,s_rem)` strictly, updates `(U,τ,S)` monotonically, preserves `S<=τ<=U` and `seal_reserve`; static/hold/terminal step leaves budgets/accounting unchanged; replay is deterministic.
+- **Postcondition (fail-closed):** `u_rem < Δu` or `s_rem < Δs` on a runtime step => typed `E_BUDGET_EXHAUSTED` with `(U,τ,S)` and `seal_reserve` unchanged. Note: isolated probe table assigned sequential opcodes `0..22` (splitting `MOVE_HOLD=22`; `QIR2_SPEC.md` keeps `JOIN=17`/`ASSERT_CONTRACT=22`) and used `SEND`/`RECV=67000` (wire move) without `W_gate=20` added; neither affects the verified `ΔS<=Δτ<=Δu` invariant.
 
 ### L₅ — `Qcc` §5 Constant-Time Taint Non-Leakage
 
