@@ -1,9 +1,9 @@
 # Qrecord v4 ? Direct Positional Canonical Receipt (Active)
 
-Status: `CANDIDATE_LOCKED_FOR_L1-L6,Theta1,Theta3,Theta2` (Axiom 13). Supersedes v3 (`REJECTED_EXPERIMENT`, kept immutable) and v2b history for the covered receipt set. Authoritative immutable archive remains the sealed `m0..m10` JSON receipts; `*.qrec4` is the active compact canonical form for `L1-L6,Theta1` and V2-T19/V2-T20 finite-simulation/price-tier receipts (`m11`,`m12`).
+Status: `CANDIDATE_LOCKED_FOR_L1-L6,Theta1,Theta3,Theta2,K1` (Axiom 13). Supersedes v3 (`REJECTED_EXPERIMENT`, kept immutable) and v2b history for the covered receipt set. Authoritative immutable archive remains the sealed `m0..m10` JSON receipts; `*.qrec4` is the active compact canonical form for `L1-L6,Theta1,Theta3,Theta2,K1` receipts (`m4..m13`).
 
 ## Scope
-- Covered by this spec/lock: `m4..m10` (`L1-L6,Theta1`), `m11` (`Theta3`, SIMEMP sufficiency only), and `m12` (`Theta2`, COVERED_DOMAIN) direct positional receipts (`*.qrec4`).
+- Covered by this spec/lock: `m4..m10` (`L1-L6,Theta1`), `m11` (`Theta3`, SIMEMP sufficiency only), `m12` (`Theta2`, COVERED_DOMAIN), and `m13` (`K1`, COVERED_DOMAIN) direct positional receipts (`*.qrec4`).
 - No global completeness claim. No compression algorithm/tool. No runtime/Wasm/C/Rust change.
 
 ## Grammar (locked)
@@ -154,6 +154,18 @@ Reject on: unknown tag, wrong column count, out-of-order row, trailing LF, CR, p
 - `R|determinism|<qir2_double_run_eq>|<elf_double_run_eq>|<receipt_double_run_eq>|<trace_off_eq_trace_on>`
 - `R|scope|SIMEMP_sufficiency_only|COVERED_DOMAIN|no_general_proof|no_global_completeness`
 - `T|<cold>|<crossover>|<taint>|<batch>|<codec>|<tier>|<total>|<pass>|<fail>|<all_ok>`
+
+### k1-v1 (`m13-k1-hybrid-dag.qrec4`, target `K1`, COVERED_DOMAIN)
+- `C|k1|K1|bounded_hybrid_dag|<dcc_req_kv>|<seal_reserve>|<w_gate>|<R_profile>|COVERED_DOMAIN`
+- `R|dep|<lid>|<file>|<bytes>|<sha3_384>|<present>|<digest_ok>|<schema_ok>` (one per m4..m12 dependency; no redundant hash lines)
+- `G|dep_check|<total>|<ok>|<fail>|<all_ok>`
+- `V|<kind>|<name>|<expect>|<reason>|<match>|<u_used>|<tau>|<s_crit>|<u_rem>|<s_rem>|<w_gate_billed>|<work>|<b_principal>|<seal_unchanged>|<state_no_partial_commit>|<s_le_tau_le_u>|<no_double_charge>|<ok>`
+- `G|accept|<total>|<pass>|<fail>|<all_ok>`
+- `G|reject|<total>|<pass>|<fail>|<all_ok>`
+- `G|invariants|<s_le_tau_le_u>|<seal_unchanged>|<state_no_partial_commit>|<no_double_charge>|<wgate_once>|<budget_nonneg>|<all_ok>`
+- `R|determinism|<qir2_double_run_eq>|<case_double_run_eq>|<receipt_double_run_eq>|<trace_off_eq_trace_on>`
+- `R|scope|SIMEMP_sufficiency_only|COVERED_DOMAIN|no_general_proof|no_global_completeness`
+- `T|<accept>|<reject>|<total>|<pass>|<fail>|<all_ok>`
 ## Axiom 13 / immutability
 - Never overwrite committed receipt/candidate filenames in place. New format = new versioned filenames (`*.qrec4`).
 - Sealed `m0..m10` JSON receipts remain immutable authoritative archives.
@@ -161,6 +173,14 @@ Reject on: unknown tag, wrong column count, out-of-order row, trailing LF, CR, p
 
 
 
+
+## Verification evidence (V2-T21, K1 / COVERED_DOMAIN)
+- Baseline: `7f74dd24834e4f5a82ac7d0267374eeb7c8bff82`. Inputs: `m4..m12` `*.qrec4` only (9/9 validated). No redundant dep-hash lines.
+- Runtime: pure Python 3 stdlib bounded DAG evaluator in temp dir (deleted). No Wasm/C/Rust, no live LLM/network calls (proposals modeled as deterministic bounded unverified candidates behind SIMEMP gateway).
+- Matrix (COVERED_DOMAIN, no general proof/no global completeness): accepted topologies 5/5 (serial, diamond/join, fan-out/fan-in, mixed accepted proposals, replay-idempotent op_id) with strict `(u_rem,s_rem)` decrement, halting, `S_crit<=tau<=U` at every transition, `ΔB_principal=W_gate+Work(E)`. Fail-closed 19/19: implicit deps, cycle, taint BR/LOAD offset/blake3 Q(reuse), uncalibrated Q(reuse) admission, frame OOB/double-free/cap exceeded, DIV_EUC bad witness/div-zero/width overflow, u_rem/s_rem deficit (gateway + mid-run), stale epoch, open breaker -> typed reject; seal_reserve=800 unchanged; no partial state commit by failing op; W_gate billed once per op_id (replay idempotent, no double charge).
+- Determinism: case double-run identical, receipt double-run byte-identical; TRACE_OFF==TRACE_ON (logical epoch, zero wall clock in H_pub, 4 obs-only channels isolated).
+- Qrecord v4 k1-v1: UTF-8 no BOM/LF/no trailing LF/zero `{ } " %`/valid P sha3-384; fail-closed validator 6/6 reject.
+- Total: 24/24 pass, 0 fail.
 ## Verification evidence (V2-T20, Theta2 / COVERED_DOMAIN)
 - Baseline: `4d997b1f3b180b60f32b9731d0ca5c09498f5b77`. Inputs: `m4..m11` `*.qrec4` only (8/8 validated). M2 `m2-des0-1.json` read-only historical cross-check only (23670 B, sha3-384:50c791292a1aef8bc24afa817c4a5a58b653be78897f1b4f3819a0b4f7e7510e6e0f4646dfd567788cc145b96fd94812, 482 checks, 0 counterexamples).
 - Runtime: pure Python 3 stdlib finite sweep in temp dir (deleted). No Wasm/C/Rust.

@@ -145,8 +145,10 @@ Grounding: sealed receipts `m4`–`m9` only. `m4`–`m7` were sealed before `BOC
 
 - **Receipt (active canonical, Qrecord v4 / V2-T19):** `Qnv2/receipts/m11-theta3-sim.qrec4` (5097 bytes; `sha3-384:f87bc1bb743b788980235022901c43ccf9190012610e239a27ee22f23e403e59440c727ac4b5ad6b77a30eec12197862`; `sha-256:0c2b28740376cc90b9d6c49bd7effc1b432226400ea5976cda92578d15f6d728`; schema `theta3-v1`; H=0; 23/23 matrix pass).
 - **Scope note:** bounded finite simulation / SIMEMP sufficiency only on `des0-ref-0` covered domain; no general proof, no global completeness claim.
-### K₁ — Corollary: bounded hybrid AI DAG obeys `Θ₁`
+### K₁ - Corollary: bounded hybrid AI DAG obeys `Θ₁`
 
-- **Status:** `HYPOTHESIS`.
+- **Status:** `RECEIPT_VERIFIED (M13-K1; CONDITIONAL des0-ref-0; COVERED_DOMAIN)`.
 - **Depends on:** `Θ₁` (and its lemma closure).
 - **Claim (hypothesis):** a bounded hybrid AI DAG whose nodes obey the des0.1 checked-step contracts inherits bounded-halt/work/span/frame/taint safety obligations of `Θ₁` within its declared domain.
+- **Receipt (active canonical, Qrecord v4 / V2-T21):** `Qnv2/receipts/m13-k1-hybrid-dag.qrec4` (4384 bytes; `sha3-384:6449f4bbf38fcde989d87e39fd9d3ccb5754b118e266f84af8423d22ba6bfa2b1ee0a7edf1c42de62e1d2e84afad49cb`; `sha-256:d2661358689968de6ae6efa35a4d86fe64d930a35164ab950e5fcec713698f9e`; schema `k1-v1`; H=0; 24/24 matrix pass).
+- **Scope note:** bounded finite DAG sweep / COVERED_DOMAIN only on `des0-ref-0`; deterministic unverified proposal model (no live LLM/network); no general proof, no global completeness.

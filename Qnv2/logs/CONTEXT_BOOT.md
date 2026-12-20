@@ -3,11 +3,11 @@
 Truth-source-first. Verify `git rev-parse HEAD`, `git status -s`, read source/logs/receipts before claiming. F19.
 
 ## Current
-- Baseline: `4d997b1` (V2-T19 sealed, pre-V2-T20). `qnv1-archive` frozen at `8230484` (`src/qnir` 134/134, `src/qnlangc` 348/348).
+- Baseline: `7f74dd2` (V2-T20 sealed, pre-V2-T21). `qnv1-archive` frozen at `8230484` (`src/qnir` 134/134, `src/qnlangc` 348/348).
 - Phase: Qnv2 `des0.1` (`des0-math-1`) theory/receipt building (language-neutral). No Wasm/C/Rust runtime or QnLang frontend locked; direct native L1 `ELF64` WSL2 verified (M3/M11). `PE32+`/`ARM64`/`Mach-O`/`RV64I` later.
-- Authoritative sealed JSON receipts (immutable archive): M0-M3 + M4-L1 (`3456 B`), M5-L2 (`5990 B`), M6-L3 (`4335 B`), M7-L4 (`5373 B`), M8-L5 (`4370 B`), M9-L6 (`5545 B`), M10-THETA1 (`13158 B`, `sha3-384:dcb60806...`). M2/M3 JSON read-only historical cross-checks only.
-- **Active canonical receipts (Qrecord v4):** `m4..m10` `*.qrec4` (V2-T18, H=0). `m11-theta3-sim.qrec4` (theta3-v1, V2-T19, 5097 B, Theta3 SIMEMP sufficiency/COVERED_DOMAIN). `m12-theta2-price-tier.qrec4` (theta2-v1, V2-T20, 6212 B, Theta2 Price_tier/crossover, CONDITIONAL des0-ref-0, COVERED_DOMAIN). JSON remains immutable archive. **No new JSON receipts.**
-- Lemma ladder (`Qnv2/LEMMAS_DES0_1.md`): `L1-L6` `RECEIPT_VERIFIED`; `Theta1` `RECEIPT_VERIFIED (M10-THETA1; CONDITIONAL des0-ref-0; COVERED_DOMAIN)`; `Theta2` `RECEIPT_VERIFIED (M12-THETA2; CONDITIONAL des0-ref-0; COVERED_DOMAIN)`; `Theta3` `RECEIPT_VERIFIED (M11-THETA3; SIMEMP sufficiency only; COVERED_DOMAIN)`; `K1` hypothesis. `BOC_Card` = `TENTATIVE / UNFIXED`.
+- Authoritative sealed JSON receipts (immutable archive): M0-M3 + M4-L1..M10-THETA1 (`m0..m10` JSON). M2/M3 JSON read-only historical cross-checks only.
+- **Active canonical receipts (Qrecord v4, v4-only new):** `m4..m10` `*.qrec4` (V2-T18); `m11-theta3-sim.qrec4` (Theta3 SIMEMP/COVERED_DOMAIN); `m12-theta2-price-tier.qrec4` (Theta2, CONDITIONAL/COVERED_DOMAIN); `m13-k1-hybrid-dag.qrec4` (K1, CONDITIONAL/COVERED_DOMAIN, 4384 B, sha3-384:6449f4bbf38fcde989d87e39fd9d3ccb5754b118e266f84af8423d22ba6bfa2b1ee0a7edf1c42de62e1d2e84afad49cb). JSON immutable. **No new JSON receipts.**
+- Lemma ladder (`Qnv2/LEMMAS_DES0_1.md`): `L1-L6` `RECEIPT_VERIFIED`; `Theta1/Theta2/K1` `RECEIPT_VERIFIED (CONDITIONAL des0-ref-0; COVERED_DOMAIN)`; `Theta3` `RECEIPT_VERIFIED (SIMEMP sufficiency only; COVERED_DOMAIN)`. `BOC_Card` = `TENTATIVE / UNFIXED`.
 
 ## Rules
 - No global "completeness" (only `HOLE_FREE_CERT` / `COVERED_DOMAIN` / SIMEMP sufficiency only); typed `UNRESOLVED/INCONCLUSIVE/BUDGET_EXHAUSTED/FALSIFIED` remain.
@@ -24,4 +24,4 @@ Truth-source-first. Verify `git rev-parse HEAD`, `git status -s`, read source/lo
 4. `docs/simemp.md`, `docs/boc.md`, `docs/qcc.md`
 
 ## Next (BOC)
-- `K1` bounded hybrid DAG (`HYPOTHESIS`) on `des0-ref-0` (SIMEMP/COVERED_DOMAIN only), or QIR2-native `L1` bridge (profile-bound). Keep v4 receipts as active canon; JSON immutable.
+- QIR2-native `L1` bridge (profile-bound) or broader BOC coverage under des0-ref-0; keep all claims bounded (`COVERED_DOMAIN`/SIMEMP only). Keep v4 receipts as active canon; JSON immutable.
