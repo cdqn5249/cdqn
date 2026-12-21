@@ -1,9 +1,9 @@
 # Qrecord v4 ? Direct Positional Canonical Receipt (Active)
 
-Status: `CANDIDATE_LOCKED_FOR_L1-L6,Theta1,Theta3,Theta2,K1,RECON,QIR2EXT,BOCBENCH` (Axiom 13). Supersedes v3 (`REJECTED_EXPERIMENT`, kept immutable) and v2b history for the covered receipt set. Authoritative immutable archive remains the sealed `m0..m10` JSON receipts; `*.qrec4` is the active compact canonical form for covered receipts (`m4..m16`).
+Status: `CANDIDATE_LOCKED_FOR_L1-L6,Theta1,Theta3,Theta2,K1,RECON,QIR2EXT,BOCBENCH,PE32PLUS` (Axiom 13). Supersedes v3 (`REJECTED_EXPERIMENT`, kept immutable) and v2b history for the covered receipt set. Authoritative immutable archive remains the sealed `m0..m10` JSON receipts; `*.qrec4` is the active compact canonical form for covered receipts (`m4..m17`).
 
 ## Scope
-- Covered by this spec/lock: `m4..m10` (`L1-L6,Theta1`), `m11` (`Theta3`, SIMEMP sufficiency only), `m12` (`Theta2`, COVERED_DOMAIN), `m13` (`K1`, COVERED_DOMAIN), `m14` (`RECON`, des0.1 reconciliation), `m15` (`QIR2EXT`, reconciled ops 13..=22 simulation), and `m16` (`BOCBENCH`, unified BOC_Card audit + exact footprint benchmark) direct positional receipts (`*.qrec4`).
+- Covered by this spec/lock: `m4..m10` (`L1-L6,Theta1`), `m11` (`Theta3`, SIMEMP sufficiency only), `m12` (`Theta2`, COVERED_DOMAIN), `m13` (`K1`, COVERED_DOMAIN), `m14` (`RECON`, des0.1 reconciliation), `m15` (`QIR2EXT`, reconciled ops 13..=22 simulation), `m16` (`BOCBENCH`, unified BOC_Card audit + exact footprint benchmark), and `m17` (`PE32PLUS`, PE32+ x86-64 native L1 target) direct positional receipts (`*.qrec4`).
 - No global completeness claim. No compression algorithm/tool. No runtime/Wasm/C/Rust change.
 
 ## Grammar (locked)
@@ -217,6 +217,21 @@ Reject on: unknown tag, wrong column count, out-of-order row, trailing LF, CR, p
 - `R|determinism|<qir2_double_run_eq>|<elf_double_run_eq>|<receipt_double_run_eq>|<trace_off_eq_trace_on>`
 - `R|scope|OBS_WALLCLOCK_EXCLUDED_FROM_HPUB|COVERED_DOMAIN|no_general_proof|no_global_completeness`
 - `T|<audit_count>|<footprint_count>|<dep_count>|<qrec4_total_bytes>|<delta_bytes>|<all_ok>`
+
+### pe32sim-v1 (`m17-pe32plus-sim.qrec4`, target `PE32PLUS`, COVERED_DOMAIN)
+- `C|pe32plus|PE32PLUS|pe32plus_x86_64_sim|<dcc_req_kv>|<seal_reserve>|<w_gate>|<R_profile>|COVERED_DOMAIN`
+- `R|dep|<lid>|<file>|<bytes>|<sha3_384>|<present>|<digest_ok>|<schema_ok>` (one per m4..m16 dependency; no redundant hash lines)
+- `G|dep_check|<total>|<ok>|<fail>|<all_ok>`
+- `V|POS|<id>|<src>|<qir2_bytes>|<qir2_sha3>|<pe_bytes>|<pe_sha3>|<l2_status>|<l2_exit>|<native_exit>|<h0>|<u>|<tau>|<s_crit>|<seal_reserve>|<s_le_tau_le_u>|<ok>`
+- `G|positive|<total>|<pass>|<fail>|<all_ok>`
+- `V|TRAP|<id>|<qir2_bytes>|<qir2_sha3>|<pe_bytes>|<pe_sha3>|<l2_status>|<l2_error>|<native_exit>|<trap_ok>|<seal_reserve>|<seal_unchanged>|<state_unchanged>|<ok>`
+- `G|runtime_trap|<total>|<pass>|<fail>|<all_ok>`
+- `X|<gate_id>|<rejected>|<observed>|<no_binary_emitted>|<ok>`
+- `G|validator_gate|<total>|<pass>|<fail>|<all_ok>`
+- `R|cross_target_parity|<ref>|<elf_ref>|<pe_ref>|<covered>|<match>|<all_ok>`
+- `R|determinism|<qir2_double_run_eq>|<pe_double_run_eq>|<receipt_double_run_eq>|<trace_off_eq_trace_on>`
+- `R|scope|SIMEMP_sufficiency_only|COVERED_DOMAIN|no_general_proof|no_global_completeness`
+- `T|<positive>|<runtime_trap>|<validator_gate>|<total>|<pass>|<fail>|<all_ok>`
 ## Axiom 13 / immutability
 - Never overwrite committed receipt/candidate filenames in place. New format = new versioned filenames (`*.qrec4`).
 - Sealed `m0..m10` JSON receipts remain immutable authoritative archives.
@@ -228,6 +243,17 @@ Reject on: unknown tag, wrong column count, out-of-order row, trailing LF, CR, p
 
 
 
+
+## Verification evidence (V2-T26, PE32PLUS / second native L1 target, COVERED_DOMAIN)
+- Baseline: `44cf189311152ee86aff91b2ac44c1bfcac8dedc`. Inputs: `m4..m16` `*.qrec4` only (13/13 validated). QIR2_RECON_v1_1 read-only.
+- Runtime: pure Python 3 stdlib QIR2 validator + direct raw-bytes PE32+ x86-64 emitter (minimal MZ/PE32+ headers, single import `KERNEL32.dll!ExitProcess`, `TimeDateStamp=0`, no linker/C/Rust/Wasm/toolchain) in temp dir (deleted). Native Windows execution.
+- Matrix (COVERED_DOMAIN, SIMEMP sufficiency only, no global completeness): positive 8/8 PASS (L2==PE32+ exit H=0; cross-target parity L2 == ELF64(M11/M15) == PE32+(M17) on covered subset; S_crit<=tau<=U, seal_reserve=800). Mirrored M11: PASS_ARITH_DIV_EUC exit 34, PASS_BRANCH_LOOP exit 15, PASS_LOGIC_SHIFT exit 202, PASS_CMP_MUL exit 42. Mirrored M15: P_EXT_FRAME_LOAD_STORE exit 47, P_EXT_MOVE_ASSERT exit 9, P_EXT_BRANCH_ASSERT exit 7, P_EXT_ARITH_CHAIN exit 16.
+- Runtime traps 5/5 PASS (native PE32+ exit 127, seal_reserve=800 unchanged): T_DIV_BAD_WITNESS, T_DIV_ZERO, T_WIDTH_OVERFLOW, T_ASSERT_FAIL, T_FRAME_OOB.
+- Fail-closed gates 6/6 PASS (no binary emitted): G_OPCODE_GT_22, G_NONZERO_RES_U16, G_BAD_TRAILER_DIGEST, G_TAINT_SECRET_BR, G_TAINT_SECRET_ADDR, G_BUDGET_UREM_SHORTFALL.
+- Determinism: QIR2 double-run byte-identical, PE32+ double-run byte-identical (TimeDateStamp=0), receipt double-run byte-identical; TRACE_OFF==TRACE_ON (logical epoch 0). Qrec4 fail-closed 6/6.
+- P_gap (covered subset): reduced from 1 (ELF64-only) to 0 for the 8-case covered subset (ELF64+PE32+ both verified). Not a global completeness claim.
+- Obs-only Windows native exec benchmark (EXCLUDED FROM H_pub): recorded in v2-t26 log only.
+- Total: 19/19 matrix pass, 0 fail.
 ## Verification evidence (V2-T24, BOCBENCH / unified BOC_Card & footprint, COVERED_DOMAIN)
 - Baseline: `d1103a3d014b8b5930c7fbb4435d7c131c22cc53`. Inputs: `m4..m15` `*.qrec4` only (12/12 validated). Archived m4..m10 JSON sizes read-only for delta comparison only.
 - Unified BOC_Card audit: 12/12 receipts audited with exact honest `card_origin` (m4-m7 absent/pre-BOC; m8 embedded_proof_card; m9 embedded_boc_card; m10-m15 policy_header_only). No fields fabricated. `BOC_Card` remains `TENTATIVE / UNFIXED`.

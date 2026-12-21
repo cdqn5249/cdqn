@@ -3,10 +3,10 @@
 Truth-source-first. Verify `git rev-parse HEAD`, `git status -s`, read source/logs/receipts before claiming. F19.
 
 ## Current
-- Baseline: `0be9570` (V2-T24 sealed, pre-V2-T25). `qnv1-archive` frozen at `8230484` (`src/qnir` 134/134, `src/qnlangc` 348/348).
-- Phase: Qnv2 `des0.1` (`des0-math-1`) theory/receipt building (language-neutral). No Wasm/C/Rust runtime or QnLang frontend locked; direct native L1 `ELF64` WSL2 verified (M3/M11/M15 subset). `PE32+`/`ARM64`/`Mach-O`/`RV64I` later.
+- Baseline: `44cf189` (V2-T25 sealed, pre-V2-T26). `qnv1-archive` frozen at `8230484` (`src/qnir` 134/134, `src/qnlangc` 348/348).
+- Phase: Qnv2 `des0.1` (`des0-math-1`) theory/receipt building (language-neutral). No Wasm/C/Rust runtime or QnLang frontend locked; direct native L1 verified: ELF64 x86-64 (M3/M11/M15 subset) + PE32+ x86-64 (M17 covered subset). `ARM64`/`Mach-O`/`RV64I` later.
 - Authoritative sealed JSON receipts (immutable archive): M0-M3 + M4-L1..M10-THETA1 (`m0..m10` JSON). M2/M3 JSON read-only historical cross-checks only.
-- **Active canonical receipts (Qrecord v4, v4-only new):** `m4..m10`; `m11` Theta3; `m12` Theta2; `m13` K1; `m14` RECON; `m15` QIR2EXT; `m16-boc-bench.qrec4` (bocbench-v1, 4244 B, sha3-384:72260cbe3bcd0850fba1fddd5b88ef23397470379123a3c91d884633659dd8f96bb5ff53c9489f9e20ccf57d7b3c190a). JSON immutable. **No new JSON receipts.**
+- **Active canonical receipts (Qrecord v4, v4-only new):** `m4..m10`; `m11` Theta3; `m12` Theta2; `m13` K1; `m14` RECON; `m15` QIR2EXT; `m16` BOCBENCH; `m17-pe32plus-sim.qrec4` (pe32sim-v1, 6667 B, sha3-384:4ca4499f4485fe342cc6f5ff6594ceee62bca68e0537a7820749600d75cddd8bff4f1fd397df87fe230a33983c4faa5f). JSON immutable. **No new JSON receipts.**
 - Lemma ladder (`Qnv2/LEMMAS_DES0_1.md`): `L1-L6` `RECEIPT_VERIFIED`; `Theta1/Theta2/K1` `RECEIPT_VERIFIED (CONDITIONAL des0-ref-0; COVERED_DOMAIN)`; `Theta3` `RECEIPT_VERIFIED (SIMEMP sufficiency only; COVERED_DOMAIN)`. `BOC_Card` = `TENTATIVE / UNFIXED`.
 - Reconciliation: `Qnv2/QIR2_RECON_v1_1.md` (V2-T22, Axiom 13) canonicalizes 0..=22 opcode/cost/tier bindings; does not mutate QIR2_SPEC.md or old receipts.
 
@@ -25,4 +25,4 @@ Truth-source-first. Verify `git rev-parse HEAD`, `git status -s`, read source/lo
 4. `docs/v2/index.md`, `docs/v2/des0_1.md`, `docs/simemp.md`, `docs/boc.md`, `docs/qcc.md`
 
 ## Next (BOC)
-- QIR2-native `L1` bridge (profile-bound) or broader BOC coverage under des0-ref-0 using `QIR2_RECON_v1_1.md`; keep all claims bounded (`COVERED_DOMAIN`/SIMEMP only). Keep v4 receipts as active canon; JSON immutable.
+- Broaden PE32+ coverage / QIR2-native `L1` bridge (profile-bound) under des0-ref-0 using `QIR2_RECON_v1_1.md`; keep claims bounded (`COVERED_DOMAIN`/SIMEMP only). Keep v4 receipts as active canon; JSON immutable.
