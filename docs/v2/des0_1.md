@@ -44,17 +44,26 @@ Summary (8/8, native ELF64 `312-453 B`):
 - `FAIL1` bad DIV_EUC witness -> native trap exit `127` (not 0/34). `FAIL2` reserved field non-zero, `FAIL3` secret `BR`, `FAIL4` bad trailer digest -> `REJECTION_BY_GATEWAY`, no binary emitted.
 - Spec: [`Qnv2/QIR2_SPEC.md`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/QIR2_SPEC.md) (`res:u16=0` instruction-size fix recorded; 64B header offsets normative).
 
-## Lemma ladder (canonical) — `M4-L1`, `M5-L2`, `M6-L3`, `M7-L4`, `M8-L5`, `M9-L6`
+## Lemma ladder (canonical) - `L1-L6`, `Theta1-Theta3`, `K1`
 
 Canonical source: [`Qnv2/LEMMAS_DES0_1.md`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/LEMMAS_DES0_1.md). Future lemma-verification tasks MUST read it in Step 0 and assert the exact lemma ID/statement.
 
-- `L₁ Rep(s,w)` exactness/zero-overflow closure — **`RECEIPT_VERIFIED (M4-L1)`**.
-- `L₂` witnessed `DIV_EUC` isolation — **`RECEIPT_VERIFIED (M5-L2)`**.
-- `L₃` monotone `MOVE` / hold-zero — **`RECEIPT_VERIFIED (M6-L3)`**.
-- `L₄` step-level work–span & strict budget decrement — **`RECEIPT_VERIFIED (M7-L4)`**.
-- `L₅` `Qcc §5` constant-time taint non-leakage — **`RECEIPT_VERIFIED (M8-L5)`**.
-- `L₆` frame bounds & zero-uninit safety — **`RECEIPT_VERIFIED (M9-L6)`**.
-- `Θ₁` structural halting / `S_crit <= tau <= U` / frame+taint safety — **`RECEIPT_VERIFIED (M10-THETA1; CONDITIONAL des0-ref-0; COVERED_DOMAIN finite composition)`**. `Θ₂` — `0_COUNTEREXAMPLES (M2, 482 checks)`. `Θ₃` — `SKETCHED`. `K₁` — `HYPOTHESIS`.
+| ID | Status | Scope / qualifier | Active qrec4 receipt |
+|---|---|---|---|
+| `L1 Rep(s,w)` exactness/zero-overflow closure | `RECEIPT_VERIFIED (M4-L1)` | `COVERED_DOMAIN` | `m4-l1-rep-closure.qrec4` |
+| `L2` witnessed `DIV_EUC` isolation | `RECEIPT_VERIFIED (M5-L2)` | `COVERED_DOMAIN` | `m5-l2-div-euc.qrec4` |
+| `L3` monotone `MOVE` / hold-zero | `RECEIPT_VERIFIED (M6-L3)` | `COVERED_DOMAIN` (symmetric read/write residual recorded) | `m6-l3-move-hold.qrec4` |
+| `L4` step-level work-span & strict budget decrement | `RECEIPT_VERIFIED (M7-L4)` | `COVERED_DOMAIN` | `m7-l4-work-span.qrec4` |
+| `L5` `Qcc §5` constant-time taint non-leakage | `RECEIPT_VERIFIED (M8-L5)` | `COVERED_DOMAIN` | `m8-l5-qcc-taint.qrec4` |
+| `L6` frame bounds & zero-uninit safety | `RECEIPT_VERIFIED (M9-L6)` | `COVERED_DOMAIN` | `m9-l6-frame-bounds.qrec4` |
+| `Theta1` structural halting / `S_crit <= tau <= U` / frame+taint safety | `RECEIPT_VERIFIED (M10-THETA1; CONDITIONAL des0-ref-0; COVERED_DOMAIN)` | finite composition only; no global completeness | `m10-theta1-composition.qrec4` |
+| `Theta2` asymmetric tier `Price_tier` & crossover laws | `RECEIPT_VERIFIED (M12-THETA2; CONDITIONAL des0-ref-0; COVERED_DOMAIN)` | bounded finite sweep only; no general proof | `m12-theta2-price-tier.qrec4` |
+| `Theta3` finite simulation lemma (`SIMEMP` sufficiency only) | `RECEIPT_VERIFIED (M11-THETA3; SIMEMP sufficiency only; COVERED_DOMAIN)` | bounded finite simulation only; no general proof | `m11-theta3-sim.qrec4` |
+| `K1` bounded hybrid AI DAG obeys `Theta1` | `RECEIPT_VERIFIED (M13-K1; CONDITIONAL des0-ref-0; COVERED_DOMAIN)` | bounded finite DAG sweep only; no general proof | `m13-k1-hybrid-dag.qrec4` |
+
+`BOC_Card` remains **`TENTATIVE / UNFIXED`** (no fields fabricated). M16 audit records honest presence tags across `m4..m15`.
+
+### M4-M10 receipt summaries (immutable JSON archive + active qrec4 canon)
 
 M4-L1 receipt: [`Qnv2/receipts/m4-l1-rep-closure.json`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/receipts/m4-l1-rep-closure.json) (3456 B; exhaustive `w∈{1,2,4}` 1656 + boundary `w∈{8,16,32,64}` 824 + invalid-input 28 = 2508 checks, 0 failures; `TRACE_OFF == TRACE_ON`).
 
@@ -98,108 +107,65 @@ H_pub = sha3-384:7b98dbbd5d383dfbf47e6bef583102b9289e20f5e2cf582262093555d893b5e
 H_pub = sha-256:fd30e00f1a0206761538af4cd897689cca21a4b30350f5429e876332951c7e93
 ```
 
-M10-THETA1 receipt: [`Qnv2/receipts/m10-theta1-composition.json`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/receipts/m10-theta1-composition.json) (13158 B, schema `des0.1/m10-theta1-receipt-v1`; conditional composition of `Θ₁` from `L₁–L₆` + tentative `BOC_Card` compatibility meet over the declared finite domain under `des0-ref-0`). 6/6 dependency receipts byte/hash exact; meet `{alg_tag: sha3-384, calibration: uncalibrated, taint_strict: true, frame_cap_enforced: true, zero_uninit: true}` (15 card pairs 0 conflicts; 64 finite binding vectors, 1 admissible / 63 rejected; 0 unsatisfied deps; `t_phys_proj` excluded from `H_pub`); 2801 serial traces / 8401 runs (2801 exact-budget halts; 5600 one-unit deficit runs typed `E_BUDGET_EXHAUSTED`; 13539 exact executed steps incl. 2801 `HALT`); 400 fork-join pairs preserve `S_crit <= tau <= U`; 64 atomic boundary/zero-cost cases; 3 composed witness programs (all-lemma witness `U=tau=186, S_crit=13`; branchless non-interference pair trace-identical/`Secret`; parallel join `(U,tau,S_crit)=(22,15,4)`); 22 fail-closed cases (state and `seal_reserve=800` unchanged); `TRACE_OFF == TRACE_ON`; total 8977 cases / 154189 checks, 0 failures. Recorded discrepancy: `M9-L6` `alloc_base=8, L1=4` (ALLOC cost 12) vs `M7-L4` `ALLOC_FRAME=1` / `L1=3`; invariant holds for both positive costs (not reconciled). Conditional finite-domain `COVERED_DOMAIN` only; no unconditional/global promotion.
+M10-THETA1 receipt: [`Qnv2/receipts/m10-theta1-composition.json`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/receipts/m10-theta1-composition.json) (13158 B, schema `des0.1/m10-theta1-receipt-v1`; conditional composition of `Theta1` from `L1-L6` + tentative `BOC_Card` compatibility meet over the declared finite domain under `des0-ref-0`). 6/6 dependency receipts byte/hash exact; 8977 cases / 154189 checks, 0 failures; `TRACE_OFF == TRACE_ON`. Conditional finite-domain `COVERED_DOMAIN` only; no unconditional/global promotion.
 
 ```text
 H_pub = sha3-384:dcb60806e259136aab920583f322088e2cde28418a942a5274ac5ef5f4cd18798bfea848fcb1507f03d16d9d915aad04
 H_pub = sha-256:3b76235da13b39cf025ee468f6c6b3e2d088703ebd7d8df7a1266067559bfdde
 ```
 
-`BOC_Card` (tentative, **`TENTATIVE / UNFIXED`**): proposed shape only — `mode ∈ {build, check, find}`, `family`, `dcc_req`, `deps`, `u_budget`/`space_bytes`/`duration`, and `L1`-only `t_phys_proj` excluded from `H_pub`. The `proof_card` inside M8-L5 and the `boc_card` inside M9-L6 are tentative `mode="check"` examples; builder/checker implementation is not chosen. `Qnv2/LEMMAS_DES0_1.md` now carries a tentative `BOC_Card` summary index across `L₁–L₆` grounded to `m4`–`m9` (the `m4`–`m7` rows summarize those immutable pre-`BOC_Card` receipts without altering their JSON files).
+## QIR2_RECON_v1_1 (V2-T22, Axiom 13; no mutation of QIR2_SPEC.md)
 
-## Qrecord v4 active canon (V2-T18; direct positional, Axiom 13)
+[`Qnv2/QIR2_RECON_v1_1.md`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/QIR2_RECON_v1_1.md) is a versioned reconciliation spec (not a mutation of `QIR2_SPEC.md`).
 
-`Qnv2/Qrecord_v4_SPEC.md` locks direct positional Qrecord v4 (`*.qrec4`, l1-v1..theta1-v1) for `L1-L6,Theta1`. Zero JSON chars (`{ } " %`), no dotted-path flattening, no type prefixes; fixed-column domain rows + `P|sha3-384` digest. Sealed JSON `m0..m10` remains immutable archive.
+- Canonical closed opcode table `0..=22` (23/23 unique, zero collision): `0..=12` identical to `QIR2_SPEC.md`; `13 ALLOC_FRAME`, `14 LOAD`, `15 STORE`, `16 MOVE` (HOLD/READ/WRITE/SYNC modes), `17 JOIN`, `18 ZOOM`, `19 HASH`, `20 SEND`, `21 RECV`, `22 ASSERT_CONTRACT`. M7-L4 historical sequential drift is recorded as superseded alias note only.
+- `ALLOC_FRAME`/`L1` cost binding: historical M7-L4 (`alloc=1,L1=3`, total 1/1/1) and M9-L6 (`alloc_base=8,L1=4`, total 12/12/1) both preserved as valid historical positive costs (Axiom 13). Canonical future frame-aware binding when frame allocation is modeled: `ALLOC_FRAME = alloc_base + tier_lat[tier]` (`alloc_base=8, L1=4, DRAM=158`).
+- `M6-L3` symmetric `read/write=158` residual preserved (not hidden/mutated). Canonical asymmetric tier schema for future probes (profile-relative): `HOLD d(t,t)=0`, cross-tier HOLD rejected, `READ d>=1`, `WRITE d_write>=1` (may differ), `SYNC` only to `NVM_SYNC` (`d_sync=2400000` dominates DRAM). T5 split remains profile-relative residual until hardware onboarding receipt lands.
 
-Verification: 7/7 H=0 semantic equivalence vs sealed JSON (counts/bounds/totals/card metrics/error codes/ops/pcs/expected/observed/replay hashes/all_pass), 7/7 deterministic replay, 42/42 fail-closed rejections (6/6 per receipt), zero forbidden chars/BOM/CR/trailing LF.
+## M11-M16 receipts (Qrecord v4 only)
 
-| Receipt | JSON B | v3 B | v4 B | dB vs JSON | JSON lex | v4 lex | dTok vs JSON |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| L1 m4 | 3456 | 3610 | 1118 | -67.65% | 1327 | 406 | -69.40% |
-| L2 m5 | 5990 | 6149 | 1596 | -73.36% | 2085 | 651 | -68.78% |
-| L3 m6 | 4335 | 4385 | 1630 | -62.40% | 1427 | 609 | -57.32% |
-| L4 m7 | 5373 | 5342 | 1354 | -74.80% | 1874 | 544 | -70.97% |
-| L5 m8 | 4370 | 4394 | 1316 | -69.89% | 1203 | 376 | -68.74% |
-| L6 m9 | 5545 | 5601 | 1936 | -65.09% | 1757 | 674 | -61.64% |
-| Theta1 m10 | 13158 | 13668 | 6926 | -47.36% | 3682 | 1679 | -54.40% |
-| **TOTAL** | **42227** | **43149** | **15876** | **-62.40%** | **13355** | **4939** | **-63.02%** |
+- **M11-THETA3** ([`m11-theta3-sim.qrec4`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/receipts/m11-theta3-sim.qrec4), 5097 B, schema `des0.1/theta3-v1`, `sha3-384:f87bc1bb743b788980235022901c43ccf9190012610e239a27ee22f23e403e59440c727ac4b5ad6b77a30eec12197862`): `Theta3` finite simulation (SIMEMP sufficiency only, `COVERED_DOMAIN`). 23/23 pass (dep 7/7, positive 4/4 ops 0..12 L2==ELF64 H=0, runtime traps 3/3, budget fail-closed 2/2, validator fail-closed 14/14), qrec4 fail-closed 6/6.
+- **M12-THETA2** ([`m12-theta2-price-tier.qrec4`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/receipts/m12-theta2-price-tier.qrec4), 6212 B, schema `des0.1/theta2-v1`, `sha3-384:84b8150c2ce0601a8e1cc7832a4e4bcce7d1d7211274fd00abde5339707d5e5bf76bcb2714a37d42c5127b16f4626197`): `Theta2` Price_tier/crossover (CONDITIONAL des0-ref-0, `COVERED_DOMAIN`). 221/221 pass (dep 8/8, cold 8/8, crossover 147/147, taint gate 4/4, batching 7/7, codec 8/8, tier 47/47), qrec4 fail-closed 6/6.
+- **M13-K1** ([`m13-k1-hybrid-dag.qrec4`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/receipts/m13-k1-hybrid-dag.qrec4), 4384 B, schema `des0.1/k1-v1`, `sha3-384:6449f4bbf38fcde989d87e39fd9d3ccb5754b118e266f84af8423d22ba6bfa2b1ee0a7edf1c42de62e1d2e84afad49cb`): `K1` bounded hybrid AI DAG obeys `Theta1` (CONDITIONAL des0-ref-0, `COVERED_DOMAIN`). 24/24 pass (dep 9/9, accept 5/5, reject 19/19, invariants PASS), qrec4 fail-closed 6/6. No live LLM/network.
+- **M14-RECON** ([`m14-recon-des0-1.qrec4`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/receipts/m14-recon-des0-1.qrec4), 4124 B, schema `des0.1/recon-v1`, `sha3-384:0d83be978dccc04dcfe3a7a453c8235fea5e8977e1e2e554f65d74f64037240193ac94d6fdd7c82ea23896d2e5e4e29e`): versioned reconciliation receipt (COVERED_DOMAIN). 38/38 pass (dep 10/10, bijection 23/23, invariants 23/23, hist 2/2, tier 8/8, fail-closed rules 5/5), qrec4 fail-closed 6/6.
+- **M15-QIR2-EXT** ([`m15-qir2-ext-sim.qrec4`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/receipts/m15-qir2-ext-sim.qrec4), 7014 B, schema `des0.1/qir2ext-v1`, `sha3-384:f59b9e80e334fc9cf167bd42600cde90f21d36da64c1097986be7ec244f4a008a4acf3679f6f537995b1a1d26774cb8a`): reconciled ops `13..=22` simulation (COVERED_DOMAIN, SIMEMP sufficiency only). 27/27 pass (dep 11/11, positive 9/9, traps 10/10, budget 2/2, gates 6/6), qrec4 fail-closed 6/6. ELF64 positives 129-160 B (guest code); L2==native H=0 for ELF subset.
+- **M16-BOC-BENCH** ([`m16-boc-bench.qrec4`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/receipts/m16-boc-bench.qrec4), 4244 B, schema `des0.1/bocbench-v1`, `sha3-384:72260cbe3bcd0850fba1fddd5b88ef23397470379123a3c91d884633659dd8f96bb5ff53c9489f9e20ccf57d7b3c190a`): unified BOC_Card audit + exact footprint benchmark (COVERED_DOMAIN). Dep 12/12, audit 12/12, footprint 8/8, qrec4 fail-closed 6/6.
 
-## Qrecord v3 check ? `REJECTED_EXPERIMENT` (V2-T16; V2-T17 audit cleanup)
+## Active Qrecord v4 receipt index (`m4..m16`, active canon)
 
-`Qnv2/Qrecord_v3_SPEC.md` defines a self-describing, JSON-isomorphic Qrecord v3 candidate (no external codebook/contract mapping, no compression, no JSON-body wrapper). `L1-L6,Theta1` (`m4..m10`) `.qrecord` files were converted to v3 and verified isomorphic (7/7 equal to sealed JSON object/canonical bytes, 79 checks, 0 failures).
+`Qnv2/Qrecord_v4_SPEC.md` locks direct positional Qrecord v4 (`*.qrec4`). Zero JSON chars (`{ } " %`), no dotted-path flattening; fixed-column domain rows + `P|sha3-384` digest. `m0..m10 *.json` remain immutable archive; v3 `*.qrecord` is `REJECTED_EXPERIMENT` (kept immutable). `m11+` emit `*.qrec4` ONLY (zero new `.json` files).
 
-Token-proxy reduction vs canonical-minified JSON (regex lexical proxy): L1 36.17% (1327->847), L2 32.95% (2085->1398), L3 31.74% (1427->974), L4 35.49% (1874->1209), L5 35.58% (1203->775), L6 35.00% (1757->1142), Theta1 42.12% (3682->2131). **Rejected as replacement:** bytes were larger than canonical-minified JSON on 6/7 receipts (m4 +4.5%, m5 +2.7%, m6 +1.2%, m7 -0.6%, m8 +0.5%, m9 +1.0%, m10 +3.9%) and V2-T16 overwrote `.qrecord` filenames in place (Axiom-13/process defect; corrected by V2-T17 docs/index/boot normalization; bytes preserved).
+| Receipt | Bytes | `sha3-384` | Schema | Status |
+|---|---:|---|---|---|
+| m4-l1-rep-closure.qrec4 | 1118 | `sha3-384:386ba87df3e8a8f096924d7190ce3e3fd4d25b35e4eb1bb944b97544e386ed95cde7c96b4c62a43f1256d2374c8965f3` | `des0.1/l1-v1` | L1 RECEIPT_VERIFIED |
+| m5-l2-div-euc.qrec4 | 1596 | `sha3-384:9cda51a32dab57c187e821f6794ed300ac29d2ffacb8885f6c07581aabc51cf6a43c54c5737f20f8961ad4ef45932d4b` | `des0.1/l2-v1` | L2 RECEIPT_VERIFIED |
+| m6-l3-move-hold.qrec4 | 1630 | `sha3-384:9fd2fbca6ae1e19add72bf0b9f2437162ffe38e1e7abef1a087cd936a963a2ea78444e173de902e2d08dc0cb20275813` | `des0.1/l3-v1` | L3 RECEIPT_VERIFIED |
+| m7-l4-work-span.qrec4 | 1354 | `sha3-384:767a63f672015ae361174fe7e1e4e097821a427cd808cf6fabfea46b11013fe49f65c5235edc3614c0ddbd0bb330111c` | `des0.1/l4-v1` | L4 RECEIPT_VERIFIED |
+| m8-l5-qcc-taint.qrec4 | 1316 | `sha3-384:12c4a6bc450eda717405ee040b80437fd82a35cc3d0d2585eb7728022d47201503703a6a569d0c9ff191e52ff6c37b70` | `des0.1/l5-v1` | L5 RECEIPT_VERIFIED |
+| m9-l6-frame-bounds.qrec4 | 1936 | `sha3-384:9b29791658111133252d4f6010c2dae81e6318d5deba1746bf20f0be288f04deb487eb29239291fadc46d587127007b0` | `des0.1/l6-v1` | L6 RECEIPT_VERIFIED |
+| m10-theta1-composition.qrec4 | 6926 | `sha3-384:8542fda9f4f763c260961b1f8e977c72e7efb53ed64a138fbe344b3da66fb8218d0012cbc78afcdb7d84a5e98c927904` | `des0.1/theta1-v1` | Theta1 RECEIPT_VERIFIED (CONDITIONAL/COVERED_DOMAIN) |
+| m11-theta3-sim.qrec4 | 5097 | `sha3-384:f87bc1bb743b788980235022901c43ccf9190012610e239a27ee22f23e403e59440c727ac4b5ad6b77a30eec12197862` | `des0.1/theta3-v1` | Theta3 RECEIPT_VERIFIED (SIMEMP sufficiency only/COVERED_DOMAIN) |
+| m12-theta2-price-tier.qrec4 | 6212 | `sha3-384:84b8150c2ce0601a8e1cc7832a4e4bcce7d1d7211274fd00abde5339707d5e5bf76bcb2714a37d42c5127b16f4626197` | `des0.1/theta2-v1` | Theta2 RECEIPT_VERIFIED (CONDITIONAL/COVERED_DOMAIN) |
+| m13-k1-hybrid-dag.qrec4 | 4384 | `sha3-384:6449f4bbf38fcde989d87e39fd9d3ccb5754b118e266f84af8423d22ba6bfa2b1ee0a7edf1c42de62e1d2e84afad49cb` | `des0.1/k1-v1` | K1 RECEIPT_VERIFIED (CONDITIONAL/COVERED_DOMAIN) |
+| m14-recon-des0-1.qrec4 | 4124 | `sha3-384:0d83be978dccc04dcfe3a7a453c8235fea5e8977e1e2e554f65d74f64037240193ac94d6fdd7c82ea23896d2e5e4e29e` | `des0.1/recon-v1` | RECON RECEIPT_VERIFIED (COVERED_DOMAIN) |
+| m15-qir2-ext-sim.qrec4 | 7014 | `sha3-384:f59b9e80e334fc9cf167bd42600cde90f21d36da64c1097986be7ec244f4a008a4acf3679f6f537995b1a1d26774cb8a` | `des0.1/qir2ext-v1` | QIR2EXT RECEIPT_VERIFIED (COVERED_DOMAIN) |
+| m16-boc-bench.qrec4 | 4244 | `sha3-384:72260cbe3bcd0850fba1fddd5b88ef23397470379123a3c91d884633659dd8f96bb5ff53c9489f9e20ccf57d7b3c190a` | `des0.1/bocbench-v1` | BOCBENCH RECEIPT_VERIFIED (COVERED_DOMAIN) |
 
-V2-T13/V2-T15 v2b history: bespoke L6 was smaller (1767 B, -68.13%) but required a schema contract codebook; v2b-generic wrapped JSON verbatim. v2b bytes were overwritten in place by V2-T16 (historical hashes recorded in V2-T13/V2-T15 logs/index). Sealed JSON receipts remain authoritative/immutable. M10-THETA1 remains sealed/verified (`m10-theta1-composition.json`, 13158 B).
+## M16-BOC-BENCH summary (V2-T24)
 
-```text
-L6 v3 full-file (current on-disk, rejected)      = sha3-384:cdf1ec7e2140bc7e599729cbbeaf6bc9704fe56487c3484cd16a34adc5b4d440766968e8199b3c3deb7e2333aa3124ee
-Theta1 v3 full-file (current on-disk, rejected)  = sha3-384:1eea5a89450cdbb351a77075a103a1b8d353c5a6da7f1d9533b3c2686f24d013a400e018d1138b435ed084995ca22ea8
-```
+- Unified BOC_Card audit (`m4..m15`, honest presence tags; no fabricated fields): m4-m7 `absent` (pre-BOC_Card), m8 `embedded_proof_card`, m9 `embedded_boc_card`, m10-m15 `policy_header_only`. `BOC_Card` remains **`TENTATIVE / UNFIXED`**.
+- Exact deterministic footprint totals (integers only): qrec4 `m4..m15` = **42,707 B** (341,656 bits); qrec4 `m4..m10` = 15,876 B vs JSON `m4..m10` = 42,227 B (delta **-26,351 B**, -62.40%).
+- M15 ELF64 positives (guest code): 129-160 B (P_EXT_FRAME_LOAD_STORE 150 B, P_EXT_MOVE_ASSERT 129 B, P_EXT_BRANCH_ASSERT 160 B, P_EXT_ARITH_CHAIN 147 B). M11 ELF64 positives: 2688-4992 B.
+- Obs-only host benchmark medians (`uncalibrated / OBS-ONLY / excluded from H_pub`; 200 iters, 40 warmup excluded; log only): qrec4 validate m4 24,600 ns / m10 108,600 ns / m15 112,100 ns; qir2+ELF emit 14,000-18,000 ns; WSL2 native exec ~170 ms median (spawn overhead dominates 129-160 B guest code); sha3-384 64B/1KB/4KB 1,200/4,400/16,300 ns (sha-256 1,300/3,500/10,600 ns).
 
-## `M2` receipt — `m2-des0-1`
+## Open / unresolved (explicit)
 
-Artifact: [`Qnv2/receipts/m2-des0-1.json`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/receipts/m2-des0-1.json), canonical 23670-byte UTF-8 payload with no trailing newline. All 15 core cases pass (10 PASS + 5 typed fail-closed/gateway/budget cases, including replay); two from-scratch runs are byte-identical.
-
-```text
-H_pub = sha3-384:50c791292a1aef8bc24afa817c4a5a58b653be78897f1b4f3819a0b4f7e7510e6e0f4646dfd567788cc145b96fd94812
-H_pub = sha-256:a03ea95e3d737c8ccf157533fb4badadadecc682b6f04e523aa00a197b7b7c5a
-```
-
-Summary (15/15, `Θ₂` 482/482, 0 counterexamples):
-
-- M1 residual closed: `PASS1_ACCUM_MOVE_S3` gives `U=160, tau=160, S=3` (M1 `S=158 -> S=3`).
-- `Θ₁`: `S_crit <= tau <= U` holds on passing states; budget exhaustion is fail-closed and preserves `seal_reserve=800`.
-- `Qcc §5` / law checks: branchless secret-tainted select passes; secret-conditioned `BR` and secret-offset `LOAD` reject at gateway; `op_id` replay is idempotent (no double-charge); breaker/lease rejects are visible; `d(t,t,hold)=0`.
-- `Θ₂` sweep (`0_COUNTEREXAMPLES`, 482 checks): cold bypass `Uf < Uf+H+L` for all `U_f>=0` (H,L>0); reuse/`Θ₂(2)` exact crossover `Uf=2*L` (handle) / `Uf=H+2*L` (hash), admission `Uf>2*L`; batching gain exact `(N-1)*F/N`; codec wins iff `U_enc+U_dec < DeltaU_move` (tie at equality).
-- Residuals (recorded): hash-cost discrepancy (repo `hash_64b=989`, M1 medians `sha3-384=584/blake3=105/sha-256=857` ns, M2 static `779/140/1143`); asymmetric `read/write/sync` move matrix pending M3; cold NVMe read `UNRESOLVED`; `T_vram UNDECIDABLE`; `PASS7 RECV ack=0` vs standalone `RECV`.
-
-## `M1` receipt — `m1-des0-1`
-
-Artifact: [`Qnv2/receipts/m1-des0-1.json`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/receipts/m1-des0-1.json), canonical 2470-byte UTF-8 payload with no trailing newline. All 11 cases pass (5 positive, 5 fail-closed, 1 replay); both from-scratch runs are byte-identical.
-
-```text
-H_pub = sha-256:4389a98cc95016759dd97872e66f6f822d77b830887321c8ac049af9b78b5224
-```
-
-Key verified states:
-
-- `PASS1_ACCUM_MOVE`: add `1 U`, mul `1 U`, move `T3 -> T0` `158 U` accumulates to `U = 160`, `tau = 160`.
-- `PASS2_SAME_TIER_HOLD`: `move(T3 -> T3)` charges `0 U`.
-- `PASS3_DIV_EUC_AND_SIGNED`: unsigned `q=14, r_euc=2, r_z=0`; signed `q=-15, r_euc=5, r_z=0`.
-- `PASS4_PARALLEL_AND_HALT`: fork-join verifies `S_crit = 1 <= tau = 1 < U = 2`; budgets strictly decrease to typed exhaustion.
-- `PASS5_ZOOM_REUSE`: `z 0 -> 1 -> 2`, clean `(v, r_z)`, `r_euc` preserved, `U` monotone.
-- `FAIL1_U8_256`: unsigned `u8` `250 + 10 = 260` rejected and signed `i8` `127 + 1 = 128` rejected; `FAIL2_BAD_WITNESS`, `FAIL3_DIV_ZERO`, `FAIL4_FREE_ZOOM`, `FAIL5_BUDGET_HALT` all fail closed.
-
-## Empirical `M1` bounds (`des0-ref-0`)
-
-Addendum: [`Qnv2/profiles/des0-ref-0-m1-addendum.json`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/profiles/des0-ref-0-m1-addendum.json). Values are empirical `pi_env` observations on the uncalibrated reference host (`SHA-NI=N`, `AVX2=Y`, 5 trials), not formal worst-case guarantees.
-
-| Measurement | Median | Min–max |
-|---|---:|---:|
-| 4 KB warm cached read | 3254 ns | 3199–3455 ns |
-| 4 KB buffered write | 3419 ns | 3348–3586 ns |
-| 4 KB write + `sync_all()` | 1,442,320 ns | 1,407,260–1,518,245 ns |
-| SHA-256, 64 B / 4096 B | 857 / 18,517 ns | 718–967 / 18,142–18,757 ns |
-| SHA3-384, 64 B / 4096 B | 584 / 17,637 ns | 577–660 / 17,095–18,839 ns |
-| BLAKE3, 64 B / 4096 B | 105 / 5,661 ns | 86–134 / 5,653–6,694 ns |
-
-Same-run ADD baseline: 1 ns (integer-ns resolution). Cold NVMe read remains `UNRESOLVED`.
-
-## `Qcc` + `alg_tag` split (December 2026 PQC, `M1`-backed)
-
-| `alg_tag` | Role | Status |
-|---|---|---|
-| **`sha3-384:`** | Primary Outer Ring / `Qcc` custody and Inner-Ring root KDF | `FIPS 202`, 192-bit PQC collision margin, length-extension immune, 104 B/perm sponge rate; 1.47× faster than SHA-256 at 64 B on `des0-ref-0` |
-| **`blake3:`** | Fast node-local non-secret `T_nvm` / local `CAE-DAG` integrity | Non-FIPS, 128-bit security target; strictly forbidden on secret-tainted `Q(reuse)` per `Qcc` §5; 8.2× faster at 64 B and 3.3× faster at 4 KB than SHA-256 |
-| **`sha-256:`** | Legacy `M0`/`M1` interoperability floor | Used for M0 and M1 `H_pub`; not the future custody default |
-| **`sha3-512:` / `sha-512:`** | Optional reserved tags | Speed `UNRESOLVED` on `des0-ref-0`; not selected by default |
-
-Small `Qn_atom`s use exact canonical bytes; no unvetted cryptographic hash enters the `Qn` law. Hardware entropy (`RDRAND`/`RDSEED`) is strictly for `Qcc` ephemeral keys/nonces and non-secret local dynamic `Q(reuse)` tables (`arXiv:2612.15100`), never for `H_pub`. `T_vram` is `UNDECIDABLE (NO_CUDA_SDK)` and remains `UNRESOLVED`; nothing was installed.
-
-## Next theoretical queue
-
-`M10-THETA1` composed and verified `Theta_1` conditionally over the declared finite domain from verified `L₁–L₆` plus the tentative `BOC_Card` compatibility meet (`COVERED_DOMAIN` only; no unconditional/global promotion; `L₁–L₆` `RECEIPT_VERIFIED`; `Θ₁` `RECEIPT_VERIFIED (M10-THETA1; CONDITIONAL des0-ref-0)`). Next: `Theta_2` asymmetric tier `Price_tier` and `Q(reuse)`/`BLAKE3` phase transitions (M2 gives a bounded 0-counterexample sweep, not a general proof); `Theta_3` finite simulation lemma (M3 gives bounded QIR2->ELF64 evidence, not a general proof); `K₁` bounded hybrid DAG hypothesis remains `HYPOTHESIS`; small-`n` automated conjecture/counterexample loop. Candidate Qrecord v2b contract extension/amortization is a follow-up, not a locked format.
+- Native targets not yet covered: `PE32+`, `ARM64`/`Mach-O`, `RV64I` (ELF64 x86-64 WSL2 covered by M3/M11/M15 subset only).
+- Physical calibration remains `uncalibrated` on `des0-ref-0` (`t_phys_proj` excluded from `H_pub`).
+- `T_vram` (`UNDECIDABLE (NO_CUDA_SDK)`), cold NVMe read, and `wifi_rtt_loss` remain `UNRESOLVED`.
+- M6-L3 symmetric `read/write=158` residual remains recorded (not mutated); asymmetric T5 split remains profile-relative until hardware onboarding receipt lands.
+- `BOC_Card` schema remains `TENTATIVE / UNFIXED`.
+- No general proof / no global completeness claim. Typed `UNRESOLVED/INCONCLUSIVE/BUDGET_EXHAUSTED/FALSIFIED` remain.
 
 Full charter: [`Qnv2/CHARTER_DES0_1.md`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/CHARTER_DES0_1.md).
 
