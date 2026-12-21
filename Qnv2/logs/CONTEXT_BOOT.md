@@ -3,11 +3,11 @@
 Truth-source-first. Verify `git rev-parse HEAD`, `git status -s`, read source/logs/receipts before claiming. F19.
 
 ## Current
-- Baseline: `f4e0137` (V2-T26 sealed, pre-V2-T27). `qnv1-archive` frozen at `8230484` (`src/qnir` 134/134, `src/qnlangc` 348/348).
+- Baseline: `0daaf3d` (V2-T27 sealed, pre-V2-T28). `qnv1-archive` frozen at `8230484` (`src/qnir` 134/134, `src/qnlangc` 348/348).
 - Phase: Qnv2 `des0.1` (`des0-math-1`) theory/receipt building (language-neutral). No Wasm/C/Rust runtime or QnLang frontend locked; direct native L1 verified: ELF64 x86-64 (M3/M11/M15 subset) + PE32+ x86-64 (M17 covered subset). `ARM64`/`Mach-O`/`RV64I` later.
 - Authoritative sealed JSON receipts (immutable archive): M0-M3 + M4-L1..M10-THETA1 (`m0..m10` JSON). M2/M3 JSON read-only historical cross-checks only.
-- **Active canonical receipts (Qrecord v4, v4-only new):** `m4..m10`; `m11` Theta3; `m12` Theta2; `m13` K1; `m14` RECON; `m15` QIR2EXT; `m16` BOCBENCH; `m17` PE32PLUS; `m18-boc-card-v1.qrec4` (boccard-v1, 4741 B, sha3-384:71da4075595cc3cc819936ec3336b082071bc555a1e0d02daee2c9f3e4628300f589f48f1953dd81d43f57c7f9e019fa). JSON immutable. **No new JSON receipts.**
-- Lemma ladder (`Qnv2/LEMMAS_DES0_1.md`): `L1-L6` `RECEIPT_VERIFIED`; `Theta1/Theta2/K1` `RECEIPT_VERIFIED (CONDITIONAL des0-ref-0; COVERED_DOMAIN)`; `Theta3` `RECEIPT_VERIFIED (SIMEMP sufficiency only; COVERED_DOMAIN)`. Historical `BOC_Card` rows = `TENTATIVE / UNFIXED` archive; `BOC_Card` v1 contract locked at `Qnv2/BOC_Card_v1_SPEC.md` (M18, future `m18+`).
+- **Active canonical receipts (Qrecord v4, v4-only new):** `m4..m10`; `m11` Theta3; `m12` Theta2; `m13` K1; `m14` RECON; `m15` QIR2EXT; `m16` BOCBENCH; `m17` PE32PLUS (6667 B, sha3-384:4ca4499f4485fe342cc6f5ff6594ceee62bca68e0537a7820749600d75cddd8bff4f1fd397df87fe230a33983c4faa5f); `m18-boc-card-v1.qrec4` (boccard-v1, 4741 B, sha3-384:71da4075595cc3cc819936ec3336b082071bc555a1e0d02daee2c9f3e4628300f589f48f1953dd81d43f57c7f9e019fa). JSON immutable. **No new JSON receipts.**
+- Lemma ladder (`Qnv2/LEMMAS_DES0_1.md`): `L1-L6` `RECEIPT_VERIFIED`; `Theta1/Theta2/K1` `RECEIPT_VERIFIED (CONDITIONAL des0-ref-0; COVERED_DOMAIN)`; `Theta3` `RECEIPT_VERIFIED (SIMEMP sufficiency only; COVERED_DOMAIN)`. `BOC_Card` v1 locked for `m18+` (`Qnv2/BOC_Card_v1_SPEC.md`); pre-`m18` rows `TENTATIVE / UNFIXED` archive.
 - Reconciliation: `Qnv2/QIR2_RECON_v1_1.md` (V2-T22, Axiom 13) canonicalizes 0..=22 opcode/cost/tier bindings; does not mutate QIR2_SPEC.md or old receipts.
 
 ## Rules
@@ -25,4 +25,4 @@ Truth-source-first. Verify `git rev-parse HEAD`, `git status -s`, read source/lo
 4. `docs/v2/index.md`, `docs/v2/des0_1.md`, `docs/simemp.md`, `docs/boc.md`, `docs/qcc.md`
 
 ## Next (BOC)
-- Build future `m18+` cards/receipts against `BOC_Card_v1_SPEC.md` (`boccard-v1` fixed `C|` row); broaden PE32+ coverage / QIR2-native `L1` bridge under des0-ref-0. Keep claims bounded (`COVERED_DOMAIN`/SIMEMP only); `t_phys_proj` excluded from H_pub. Keep v4 receipts as active canon; JSON immutable.
+- Docs/v2 now reflects M17/M18; build future `m18+` cards/receipts against `BOC_Card_v1_SPEC.md` (`boccard-v1` fixed `C|` row); broaden PE32+ coverage / QIR2-native `L1` bridge under des0-ref-0. Keep claims bounded (`COVERED_DOMAIN`/SIMEMP only); `P_gap: 1 -> 0` only on the 8-case subset over `R={ELF64-x86_64, PE32+-x86_64}`. `t_phys_proj` excluded from H_pub.

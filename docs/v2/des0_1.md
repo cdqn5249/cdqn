@@ -61,7 +61,7 @@ Canonical source: [`Qnv2/LEMMAS_DES0_1.md`](https://github.com/cdqdn5249/cdqn/bl
 | `Theta3` finite simulation lemma (`SIMEMP` sufficiency only) | `RECEIPT_VERIFIED (M11-THETA3; SIMEMP sufficiency only; COVERED_DOMAIN)` | bounded finite simulation only; no general proof | `m11-theta3-sim.qrec4` |
 | `K1` bounded hybrid AI DAG obeys `Theta1` | `RECEIPT_VERIFIED (M13-K1; CONDITIONAL des0-ref-0; COVERED_DOMAIN)` | bounded finite DAG sweep only; no general proof | `m13-k1-hybrid-dag.qrec4` |
 
-`BOC_Card` remains **`TENTATIVE / UNFIXED`** (no fields fabricated). M16 audit records honest presence tags across `m4..m15`.
+`BOC_Card` is **`v1 LOCKED CONTRACT (M18-BOC-CARD-V1)`** for future receipts `m18+` — see [`Qnv2/BOC_Card_v1_SPEC.md`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/BOC_Card_v1_SPEC.md) (fixed-column `C|` row, monotone `dcc_req` meet, `t_phys_proj` excluded from `H_pub`). Pre-`m18` receipts and rows remain `TENTATIVE / UNFIXED` historical archive (not rewritten); M16 audit records honest presence tags across `m4..m15`.
 
 ### M4-M10 receipt summaries (immutable JSON archive + active qrec4 canon)
 
@@ -122,7 +122,7 @@ H_pub = sha-256:3b76235da13b39cf025ee468f6c6b3e2d088703ebd7d8df7a1266067559bfdde
 - `ALLOC_FRAME`/`L1` cost binding: historical M7-L4 (`alloc=1,L1=3`, total 1/1/1) and M9-L6 (`alloc_base=8,L1=4`, total 12/12/1) both preserved as valid historical positive costs (Axiom 13). Canonical future frame-aware binding when frame allocation is modeled: `ALLOC_FRAME = alloc_base + tier_lat[tier]` (`alloc_base=8, L1=4, DRAM=158`).
 - `M6-L3` symmetric `read/write=158` residual preserved (not hidden/mutated). Canonical asymmetric tier schema for future probes (profile-relative): `HOLD d(t,t)=0`, cross-tier HOLD rejected, `READ d>=1`, `WRITE d_write>=1` (may differ), `SYNC` only to `NVM_SYNC` (`d_sync=2400000` dominates DRAM). T5 split remains profile-relative residual until hardware onboarding receipt lands.
 
-## M11-M16 receipts (Qrecord v4 only)
+## M11-M18 receipts (Qrecord v4 only)
 
 - **M11-THETA3** ([`m11-theta3-sim.qrec4`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/receipts/m11-theta3-sim.qrec4), 5097 B, schema `des0.1/theta3-v1`, `sha3-384:f87bc1bb743b788980235022901c43ccf9190012610e239a27ee22f23e403e59440c727ac4b5ad6b77a30eec12197862`): `Theta3` finite simulation (SIMEMP sufficiency only, `COVERED_DOMAIN`). 23/23 pass (dep 7/7, positive 4/4 ops 0..12 L2==ELF64 H=0, runtime traps 3/3, budget fail-closed 2/2, validator fail-closed 14/14), qrec4 fail-closed 6/6.
 - **M12-THETA2** ([`m12-theta2-price-tier.qrec4`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/receipts/m12-theta2-price-tier.qrec4), 6212 B, schema `des0.1/theta2-v1`, `sha3-384:84b8150c2ce0601a8e1cc7832a4e4bcce7d1d7211274fd00abde5339707d5e5bf76bcb2714a37d42c5127b16f4626197`): `Theta2` Price_tier/crossover (CONDITIONAL des0-ref-0, `COVERED_DOMAIN`). 221/221 pass (dep 8/8, cold 8/8, crossover 147/147, taint gate 4/4, batching 7/7, codec 8/8, tier 47/47), qrec4 fail-closed 6/6.
@@ -130,8 +130,10 @@ H_pub = sha-256:3b76235da13b39cf025ee468f6c6b3e2d088703ebd7d8df7a1266067559bfdde
 - **M14-RECON** ([`m14-recon-des0-1.qrec4`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/receipts/m14-recon-des0-1.qrec4), 4124 B, schema `des0.1/recon-v1`, `sha3-384:0d83be978dccc04dcfe3a7a453c8235fea5e8977e1e2e554f65d74f64037240193ac94d6fdd7c82ea23896d2e5e4e29e`): versioned reconciliation receipt (COVERED_DOMAIN). 38/38 pass (dep 10/10, bijection 23/23, invariants 23/23, hist 2/2, tier 8/8, fail-closed rules 5/5), qrec4 fail-closed 6/6.
 - **M15-QIR2-EXT** ([`m15-qir2-ext-sim.qrec4`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/receipts/m15-qir2-ext-sim.qrec4), 7014 B, schema `des0.1/qir2ext-v1`, `sha3-384:f59b9e80e334fc9cf167bd42600cde90f21d36da64c1097986be7ec244f4a008a4acf3679f6f537995b1a1d26774cb8a`): reconciled ops `13..=22` simulation (COVERED_DOMAIN, SIMEMP sufficiency only). 27/27 pass (dep 11/11, positive 9/9, traps 10/10, budget 2/2, gates 6/6), qrec4 fail-closed 6/6. ELF64 positives 129-160 B (guest code); L2==native H=0 for ELF subset.
 - **M16-BOC-BENCH** ([`m16-boc-bench.qrec4`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/receipts/m16-boc-bench.qrec4), 4244 B, schema `des0.1/bocbench-v1`, `sha3-384:72260cbe3bcd0850fba1fddd5b88ef23397470379123a3c91d884633659dd8f96bb5ff53c9489f9e20ccf57d7b3c190a`): unified BOC_Card audit + exact footprint benchmark (COVERED_DOMAIN). Dep 12/12, audit 12/12, footprint 8/8, qrec4 fail-closed 6/6.
+- **M17-PE32PLUS** ([`m17-pe32plus-sim.qrec4`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/receipts/m17-pe32plus-sim.qrec4), 6667 B, schema `des0.1/pe32sim-v1`, `sha3-384:4ca4499f4485fe342cc6f5ff6594ceee62bca68e0537a7820749600d75cddd8bff4f1fd397df87fe230a33983c4faa5f`): second native L1 target, `PE32+` x86-64 on Windows (COVERED_DOMAIN; SIMEMP sufficiency only). 19/19 pass (dep 13/13, positive 8/8 `L2 == ELF64 == PE32+` exit parity, runtime traps 5/5 native `127`, validator gates 6/6, qrec4 fail-closed 6/6). Minimal 1024 B images, `TimeDateStamp=0`, `KERNEL32.dll!ExitProcess`.
+- **M18-BOC-CARD-V1** ([`m18-boc-card-v1.qrec4`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/receipts/m18-boc-card-v1.qrec4), 4741 B, schema `des0.1/boccard-v1`, `sha3-384:71da4075595cc3cc819936ec3336b082071bc555a1e0d02daee2c9f3e4628300f589f48f1953dd81d43f57c7f9e019fa`): `BOC_Card` v1 locked contract + compatibility meet (COVERED_DOMAIN). 25/25 pass (dep 14/14, historical mapping 2/2, modes 4/4, monotone meet 9/9, DAG 1/1, fail-closed gates 9/9), qrec4 fail-closed 6/6.
 
-## Active Qrecord v4 receipt index (`m4..m16`, active canon)
+## Active Qrecord v4 receipt index (`m4..m18`, active canon)
 
 `Qnv2/Qrecord_v4_SPEC.md` locks direct positional Qrecord v4 (`*.qrec4`). Zero JSON chars (`{ } " %`), no dotted-path flattening; fixed-column domain rows + `P|sha3-384` digest. `m0..m10 *.json` remain immutable archive; v3 `*.qrecord` is `REJECTED_EXPERIMENT` (kept immutable). `m11+` emit `*.qrec4` ONLY (zero new `.json` files).
 
@@ -150,6 +152,8 @@ H_pub = sha-256:3b76235da13b39cf025ee468f6c6b3e2d088703ebd7d8df7a1266067559bfdde
 | m14-recon-des0-1.qrec4 | 4124 | `sha3-384:0d83be978dccc04dcfe3a7a453c8235fea5e8977e1e2e554f65d74f64037240193ac94d6fdd7c82ea23896d2e5e4e29e` | `des0.1/recon-v1` | RECON RECEIPT_VERIFIED (COVERED_DOMAIN) |
 | m15-qir2-ext-sim.qrec4 | 7014 | `sha3-384:f59b9e80e334fc9cf167bd42600cde90f21d36da64c1097986be7ec244f4a008a4acf3679f6f537995b1a1d26774cb8a` | `des0.1/qir2ext-v1` | QIR2EXT RECEIPT_VERIFIED (COVERED_DOMAIN) |
 | m16-boc-bench.qrec4 | 4244 | `sha3-384:72260cbe3bcd0850fba1fddd5b88ef23397470379123a3c91d884633659dd8f96bb5ff53c9489f9e20ccf57d7b3c190a` | `des0.1/bocbench-v1` | BOCBENCH RECEIPT_VERIFIED (COVERED_DOMAIN) |
+| m17-pe32plus-sim.qrec4 | 6667 | `sha3-384:4ca4499f4485fe342cc6f5ff6594ceee62bca68e0537a7820749600d75cddd8bff4f1fd397df87fe230a33983c4faa5f` | `des0.1/pe32sim-v1` | PE32PLUS RECEIPT_VERIFIED (SIMEMP sufficiency only/COVERED_DOMAIN) |
+| m18-boc-card-v1.qrec4 | 4741 | `sha3-384:71da4075595cc3cc819936ec3336b082071bc555a1e0d02daee2c9f3e4628300f589f48f1953dd81d43f57c7f9e019fa` | `des0.1/boccard-v1` | BOCCARD v1 LOCKED CONTRACT (M18; COVERED_DOMAIN) |
 
 ## M16-BOC-BENCH summary (V2-T24)
 
@@ -158,13 +162,27 @@ H_pub = sha-256:3b76235da13b39cf025ee468f6c6b3e2d088703ebd7d8df7a1266067559bfdde
 - M15 ELF64 positives (guest code): 129-160 B (P_EXT_FRAME_LOAD_STORE 150 B, P_EXT_MOVE_ASSERT 129 B, P_EXT_BRANCH_ASSERT 160 B, P_EXT_ARITH_CHAIN 147 B). M11 ELF64 positives: 2688-4992 B.
 - Obs-only host benchmark medians (`uncalibrated / OBS-ONLY / excluded from H_pub`; 200 iters, 40 warmup excluded; log only): qrec4 validate m4 24,600 ns / m10 108,600 ns / m15 112,100 ns; qir2+ELF emit 14,000-18,000 ns; WSL2 native exec ~170 ms median (spawn overhead dominates 129-160 B guest code); sha3-384 64B/1KB/4KB 1,200/4,400/16,300 ns (sha-256 1,300/3,500/10,600 ns).
 
+## M17-PE32PLUS summary (V2-T26)
+
+- Second native L1 target: `PE32+` x86-64 on Windows. Direct raw-bytes emitter creates minimal **1024 B** images (DOS/PE32+ headers, single import `KERNEL32.dll!ExitProcess`, `TimeDateStamp=0`, Subsystem CUI); no C/Rust/Wasm/linker/toolchain.
+- **19/19 pass:** deps 13/13; positive **8/8** (`L2 == ELF64 (M11/M15) == PE32+ (M17)` exit parity on the covered subset; `S_crit <= tau <= U`, `seal_reserve=800`); runtime traps **5/5** native exit `127` (`T_DIV_BAD_WITNESS`, `T_DIV_ZERO`, `T_WIDTH_OVERFLOW`, `T_ASSERT_FAIL`, `T_FRAME_OOB`); validator gates **6/6** (no binary emitted); qrec4 fail-closed **6/6**. Deterministic (`TimeDateStamp=0`) and `TRACE_OFF == TRACE_ON`.
+- **`P_gap: 1 -> 0`** on the **8-case subset** over `R = {ELF64-x86_64, PE32+-x86_64}` only; `ARM64`/`Mach-O`/`RV64I` remain uncovered. Not a global completeness claim.
+- Obs-only Windows `PE32+` exec medians **~7.6-8.2 ms** vs WSL2 **~170 ms**; emit+validate **~18.2-18.7 us** (200 iters, 40 warmup excluded). Strictly `OBS-ONLY / UNCALIBRATED / EXCLUDED FROM H_pub`; log only.
+
+## M18-BOC-CARD-V1 summary (V2-T27)
+
+- `BOC_Card` promoted from `TENTATIVE / UNFIXED` to **`v1 LOCKED CONTRACT (M18-BOC-CARD-V1)`** for `m18+` receipts; pre-`m18` historical receipts remain `TENTATIVE / UNFIXED` archive (not rewritten). Canonical contract: [`Qnv2/BOC_Card_v1_SPEC.md`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/BOC_Card_v1_SPEC.md).
+- Fixed 12-column `C|` row: `C|<mode>|<target_id>|<family>|<dcc_req_kv>|<deps_csv>|<u_budget>|<tau_span>|<steps>|<space_bytes>|<t_phys_proj>|<outcome>`; closed `mode={build,check,find,compose}` and `outcome={COVERED_DOMAIN,HOLE_FREE_CERT,UNRESOLVED,INCONCLUSIVE,BUDGET_EXHAUSTED,FALSIFIED}`.
+- **25/25 pass:** deps **14/14**; historical `m8`/`m9` lossless mapping **2/2**; all 4 modes **4/4**; monotone `dcc_req` meet **9/9** (idempotent, commutative, associative, `unset` top, exact `des0-ref-0` binding, conflict cases fail closed); acyclic DAG `L1..L6 -> Theta1 -> K1` **1/1**; fail-closed `REJECTION_BY_GATEWAY` gates **9/9** (unknown mode/outcome, wrong column count, negative budgets, conflicting meet, wall-clock `t_phys_proj` leak, cyclic deps, missing dep); qrec4 fail-closed **6/6**.
+- `t_phys_proj` strictly `L1-only / uncalibrated / excluded from H_pub`; numeric/wall-clock values forbidden in `H_pub`.
+
 ## Open / unresolved (explicit)
 
-- Native targets not yet covered: `PE32+`, `ARM64`/`Mach-O`, `RV64I` (ELF64 x86-64 WSL2 covered by M3/M11/M15 subset only).
+- Native targets not yet covered: `ARM64`/`Mach-O`, `RV64I` (ELF64 x86-64 WSL2 covered by M3/M11/M15 subset; `PE32+` x86-64 Windows covered by M17 subset only).
 - Physical calibration remains `uncalibrated` on `des0-ref-0` (`t_phys_proj` excluded from `H_pub`).
 - `T_vram` (`UNDECIDABLE (NO_CUDA_SDK)`), cold NVMe read, and `wifi_rtt_loss` remain `UNRESOLVED`.
 - M6-L3 symmetric `read/write=158` residual remains recorded (not mutated); asymmetric T5 split remains profile-relative until hardware onboarding receipt lands.
-- `BOC_Card` schema remains `TENTATIVE / UNFIXED`.
+- `BOC_Card` v1 is locked for `m18+` (`BOC_Card_v1_SPEC.md`); pre-`m18` cards/rows remain `TENTATIVE / UNFIXED` historical archive. `M6-L3` T5 asymmetric split remains profile-relative.
 - No general proof / no global completeness claim. Typed `UNRESOLVED/INCONCLUSIVE/BUDGET_EXHAUSTED/FALSIFIED` remain.
 
 Full charter: [`Qnv2/CHARTER_DES0_1.md`](https://github.com/cdqdn5249/cdqn/blob/main/Qnv2/CHARTER_DES0_1.md).
