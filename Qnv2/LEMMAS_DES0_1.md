@@ -83,9 +83,9 @@ Replay rule: enabling/disabling observation-only diagnostics must not change can
 - **Postcondition (OK):** taint joins by `t' = t_a | t_b` (no `Secret`→`Public` downgrade); branchless select is value-correct, has a fixed `pc`/`(S,U,τ)`/memory-offset trace independent of secret inputs, and yields `Secret` output for secret inputs.
 - **Postcondition (fail-closed):** secret-tainted `BR` condition / `LOAD`|`STORE` address / `Q(reuse)` key / `Q(bypass)` selection => `REJECTION_BY_GATEWAY` with typed code (`E_TAINT_BR`, `E_TAINT_SECRET_ADDR`, `E_TAINT_QREUSE_FORBIDDEN`, `E_TAINT_BYPASS_FORBIDDEN`), accounting unchanged, no memory offset recorded.
 
-## `BOC_Card` — `TENTATIVE / UNFIXED`
+## `BOC_Card` — `TENTATIVE / UNFIXED` (pre-`m18` archive) / v1 contract locked (M18)
 
-Status: **`TENTATIVE / UNFIXED`**. Not a locked schema; builder/checker implementation is not chosen. Recorded here so the shape is auditable, not as a normative commitment.
+Status: **`v1 LOCKED CONTRACT (M18-BOC-CARD-V1)`** for future receipts `m18+` — see `Qnv2/BOC_Card_v1_SPEC.md` (fixed-column `C|` row, closed mode/outcome, monotone `dcc_req` meet, `t_phys_proj` excluded from `H_pub`, fail-closed rules). The pre-`m18` shape and rows below remain `TENTATIVE / UNFIXED` historical archive only (not rewritten). No lemma status or receipt hash above is changed.
 
 - `mode ∈ {build, check, find}` (three modes proposed, semantics unfixed).
 - `family` — proof family tag (e.g., `qcc_taint`).

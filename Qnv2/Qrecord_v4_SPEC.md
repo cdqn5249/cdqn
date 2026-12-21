@@ -1,9 +1,9 @@
 # Qrecord v4 ? Direct Positional Canonical Receipt (Active)
 
-Status: `CANDIDATE_LOCKED_FOR_L1-L6,Theta1,Theta3,Theta2,K1,RECON,QIR2EXT,BOCBENCH,PE32PLUS` (Axiom 13). Supersedes v3 (`REJECTED_EXPERIMENT`, kept immutable) and v2b history for the covered receipt set. Authoritative immutable archive remains the sealed `m0..m10` JSON receipts; `*.qrec4` is the active compact canonical form for covered receipts (`m4..m17`).
+Status: `CANDIDATE_LOCKED_FOR_L1-L6,Theta1,Theta3,Theta2,K1,RECON,QIR2EXT,BOCBENCH,PE32PLUS,BOCCARD` (Axiom 13). Supersedes v3 (`REJECTED_EXPERIMENT`, kept immutable) and v2b history for the covered receipt set. Authoritative immutable archive remains the sealed `m0..m10` JSON receipts; `*.qrec4` is the active compact canonical form for covered receipts (`m4..m17`).
 
 ## Scope
-- Covered by this spec/lock: `m4..m10` (`L1-L6,Theta1`), `m11` (`Theta3`, SIMEMP sufficiency only), `m12` (`Theta2`, COVERED_DOMAIN), `m13` (`K1`, COVERED_DOMAIN), `m14` (`RECON`, des0.1 reconciliation), `m15` (`QIR2EXT`, reconciled ops 13..=22 simulation), `m16` (`BOCBENCH`, unified BOC_Card audit + exact footprint benchmark), and `m17` (`PE32PLUS`, PE32+ x86-64 native L1 target) direct positional receipts (`*.qrec4`).
+- Covered by this spec/lock: `m4..m10` (`L1-L6,Theta1`), `m11` (`Theta3`, SIMEMP sufficiency only), `m12` (`Theta2`, COVERED_DOMAIN), `m13` (`K1`, COVERED_DOMAIN), `m14` (`RECON`, des0.1 reconciliation), `m15` (`QIR2EXT`, reconciled ops 13..=22 simulation), `m16` (`BOCBENCH`, unified BOC_Card audit + exact footprint benchmark), `m17` (`PE32PLUS`, PE32+ x86-64 native L1 target), and `m18` (`BOCCARD`, `BOC_Card` v1 canonical locked contract + compatibility meet) direct positional receipts (`*.qrec4`).
 - No global completeness claim. No compression algorithm/tool. No runtime/Wasm/C/Rust change.
 
 ## Grammar (locked)
@@ -232,6 +232,26 @@ Reject on: unknown tag, wrong column count, out-of-order row, trailing LF, CR, p
 - `R|determinism|<qir2_double_run_eq>|<pe_double_run_eq>|<receipt_double_run_eq>|<trace_off_eq_trace_on>`
 - `R|scope|SIMEMP_sufficiency_only|COVERED_DOMAIN|no_general_proof|no_global_completeness`
 - `T|<positive>|<runtime_trap>|<validator_gate>|<total>|<pass>|<fail>|<all_ok>`
+
+### boccard-v1 (`m18-boc-card-v1.qrec4`, target `BOCCARD`, COVERED_DOMAIN)
+- Canonical `BOC_Card` v1 contract: `Qnv2/BOC_Card_v1_SPEC.md` (fixed 12-column `C|` row, closed `mode`/`outcome`, monotone `dcc_req` meet, `t_phys_proj` strictly `none`/`uncal_l1_excl`, dependency acyclicity).
+- `C|boccard|BOCCARD|boc_card_v1_contract|<dcc_req_kv>|<seal_reserve>|<w_gate>|<R_profile>|COVERED_DOMAIN`
+- `R|dep|<lid>|<file>|<bytes>|<sha3_384>|<present>|<digest_ok>|<schema_ok>` (one per m4..m17 dependency; no redundant hash lines)
+- `G|dep_check|<total>|<ok>|<fail>|<all_ok>`
+- `M|<id>|<src_receipt>|<src_field>|<mode>|<target_id>|<family>|<dcc_req_kv>|<deps_csv>|<u_budget>|<tau_span>|<steps>|<space_bytes>|<t_phys_proj>|<outcome>|<canonical_row_sha3>|<lossless>|<ok>` (historical `m8`/`m9` lossless mapping; source receipts untouched)
+- `G|historical_map|<total>|<pass>|<fail>|<all_ok>`
+- `V|MODE|<mode>|<canonical_row_sha3>|<validation>|<ok>` (all 4 modes: build/check/find/compose)
+- `G|modes|<total>|<pass>|<fail>|<all_ok>`
+- `V|MEET|<check_id>|<observed>|<ok>` (idempotent/commutative/associative/unset-top/profile-bind/conflict cases)
+- `G|meet|<total>|<pass>|<fail>|<all_ok>`
+- `V|DAG|<id>|<acyclic>|<all_resolved>|<ok>`
+- `G|deps_dag|<total>|<pass>|<fail>|<all_ok>`
+- `X|<gate_id>|<rejected>|<observed>|<no_binary_emitted>|<ok>`
+- `G|fail_closed|<total>|<pass>|<fail>|<all_ok>`
+- `R|boc_card_status|v1_LOCKED_CONTRACT|M18_BOC_CARD_V1|COVERED_DOMAIN_only|no_global_completeness`
+- `R|determinism|<qir2_double_run_eq>|<receipt_double_run_eq>|<trace_off_eq_trace_on>`
+- `R|scope|COVERED_DOMAIN|t_phys_excluded_from_H_pub|no_general_proof|no_global_completeness`
+- `T|<historical_map>|<modes>|<meet>|<deps_dag>|<fail_closed>|<total>|<pass>|<fail>|<all_ok>`
 ## Axiom 13 / immutability
 - Never overwrite committed receipt/candidate filenames in place. New format = new versioned filenames (`*.qrec4`).
 - Sealed `m0..m10` JSON receipts remain immutable authoritative archives.
@@ -244,6 +264,14 @@ Reject on: unknown tag, wrong column count, out-of-order row, trailing LF, CR, p
 
 
 
+
+## Verification evidence (V2-T27, BOCCARD / BOC_Card v1 contract & compatibility meet, COVERED_DOMAIN)
+- Baseline: `f4e0137e97d60f42733f2638bc7a0d34a380b073`. Inputs: `m4..m17` `*.qrec4` only (14/14 validated, P|sha3-384, zero forbidden chars, no trailing LF, schema/order/cols). Historical `m8`/`m9` JSON read-only for lossless mapping. No mutation of old receipts/lemmas/status/hashes.
+- Created `Qnv2/BOC_Card_v1_SPEC.md` (Axiom 13): fixed 12-column `C|` row; closed `mode={build,check,find,compose}`, `outcome={COVERED_DOMAIN,HOLE_FREE_CERT,UNRESOLVED,INCONCLUSIVE,BUDGET_EXHAUSTED,FALSIFIED}`; monotone `dcc_req` meet (`unset`=top, conflict=`REJECTION_BY_GATEWAY`); `t_phys_proj in {none,uncal_l1_excl}` with numeric/wall-clock forbidden in `H_pub`; dependency acyclicity; backwards compatibility note.
+- Matrix (COVERED_DOMAIN only; no global completeness): historical mapping 2/2 (m8 proof_card, m9 boc_card lossless into canonical `C|` syntax); all 4 modes 4/4; monotone meet 9/9 (idempotent, commutative, associative, unset-top, exact `des0-ref-0` bind, conflict uncalibrated/calibrated, conflict alg_tag, conflict taint_strict, conflict absorbing); DAG `L1..L6 -> Theta1 -> K1` acyclic/resolved 1/1; fail-closed gates 9/9 REJECTION_BY_GATEWAY (unknown mode, unknown outcome, wrong col count, negative u_budget, negative space_bytes, conflicting dcc_req meet, wall-clock `1234ns` t_phys_proj leak, cyclic deps, missing dep ref; no artifact emitted).
+- Determinism: receipt double-run byte-identical; TRACE_OFF==TRACE_ON (logical epoch 0). Qrecord v4 `boccard-v1`: UTF-8 no BOM/LF/no trailing LF/zero `{ } " %`/valid P|sha3-384; fail-closed structural validator 6/6.
+- Total: 25/25 matrix pass, 0 fail (dep 14/14 separate). `m18-boc-card-v1.qrec4` 4741 B.
+- BOC_Card status: v1 LOCKED CONTRACT (M18-BOC-CARD-V1) for future `m18+` receipts; pre-`m18` rows remain `TENTATIVE / UNFIXED` historical archive. `t_phys_proj` L1-only/uncalibrated/excluded from `H_pub`.
 ## Verification evidence (V2-T26, PE32PLUS / second native L1 target, COVERED_DOMAIN)
 - Baseline: `44cf189311152ee86aff91b2ac44c1bfcac8dedc`. Inputs: `m4..m16` `*.qrec4` only (13/13 validated). QIR2_RECON_v1_1 read-only.
 - Runtime: pure Python 3 stdlib QIR2 validator + direct raw-bytes PE32+ x86-64 emitter (minimal MZ/PE32+ headers, single import `KERNEL32.dll!ExitProcess`, `TimeDateStamp=0`, no linker/C/Rust/Wasm/toolchain) in temp dir (deleted). Native Windows execution.
