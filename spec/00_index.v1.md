@@ -38,7 +38,7 @@ To keep every doc readable in one pass by low-context tools and fast to search:
 | File | Scope | Visibility | Status |
 | :--- | :--- | :--- | :--- |
 | `00_index.v1.md` | Index, naming, token-limit versioning, visibility | `PUBLIC` | `ACTIVE` |
-| `01_scope_and_epistemics.v1.md` | Formal Code vs. Applied Maths (`Qm`) vs. `Measured`/`Grounded` | `PUBLIC` | `PLANNED` |
+| `01_scope_and_epistemics.v1.md` | Formal Code vs. Applied Maths (`Qm`) vs. `Measured`/`Grounded` | `PUBLIC` | `ACTIVE` |
 | `02_artifacts_and_qexpr.v1.md` | `*.qnl` suffixes, magic headers, `Qexpr` 1:1 grammar, notation split | `PUBLIC` | `PLANNED` |
 | `03_carrier_and_numerics.v1.md` | Unit `I`, sign rules, `d`/`γ`, `≺` vs `→_dep`, `Scale`/`Rat`/`ExactReal`/`Mod` | `PUBLIC` | `PLANNED` |
 | `04_types_and_axioms.v1.md` | 5-axis graded linear type, decidability split, `A1–A9`, derived bounds | `PUBLIC` | `PLANNED` |
