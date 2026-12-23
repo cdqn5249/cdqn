@@ -19,5 +19,5 @@
 - GitHub MCP server (`push_files`) to `cdqn5249/cdqn` branch `main`.
 
 ## Status
-- **Status:** IN_PROGRESS (pending commit)
-- **Commit:** pending
+- **Status:** DONE
+- **Commit:** f10090c2537dca5edf0951b91f0eba4652459cf3
