@@ -14,4 +14,4 @@ Rules:
 | 2026-12-23_spec-01-scope-epistemics | 2026-12-23 | spec-01-scope-epistemics | DONE | spec/01_scope_and_epistemics.v1.md, spec/00_index.v1.md, logs/ | ddbf19729465d315e2d00c004548d4d924687ffa | logs/2026-12-23_spec-01-scope-epistemics.md |
 | 2026-12-23_spec-02-artifacts-qexpr | 2026-12-23 | spec-02-artifacts-qexpr | DONE | spec/02_artifacts_and_qexpr.v1.md, spec/00_index.v1.md, logs/ | f10090c2537dca5edf0951b91f0eba4652459cf3 | logs/2026-12-23_spec-02-artifacts-qexpr.md |
 | 2026-12-23_spec-03-carrier-numerics | 2026-12-23 | spec-03-carrier-numerics | DONE | spec/03_carrier_and_numerics.v1.md, spec/00_index.v1.md, logs/ | 7b3d210a89b274da8378efb08d86d66c90115970 | logs/2026-12-23_spec-03-carrier-numerics.md |
-| 2026-12-23_spec-04-types-axioms | 2026-12-23 | spec-04-types-axioms | IN_PROGRESS | spec/04_types_and_axioms.v1.md, spec/00_index.v1.md, logs/ | pending | logs/2026-12-23_spec-04-types-axioms.md |
+| 2026-12-23_spec-04-types-axioms | 2026-12-23 | spec-04-types-axioms | DONE | spec/04_types_and_axioms.v1.md, spec/00_index.v1.md, logs/ | 4fefe3c23760511aee5754bf1099e1aa7a66b457 | logs/2026-12-23_spec-04-types-axioms.md |
