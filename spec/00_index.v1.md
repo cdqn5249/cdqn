@@ -41,7 +41,7 @@ To keep every doc readable in one pass by low-context tools and fast to search:
 | `01_scope_and_epistemics.v1.md` | Formal Code vs. Applied Maths (`Qm`) vs. `Measured`/`Grounded` | `PUBLIC` | `ACTIVE` |
 | `02_artifacts_and_qexpr.v1.md` | `*.qnl` suffixes, magic headers, `Qexpr` 1:1 grammar, notation split | `PUBLIC` | `ACTIVE` |
 | `03_carrier_and_numerics.v1.md` | Unit `I`, sign rules, `d`/`γ`, `≺` vs `→_dep`, `Scale`/`Rat`/`ExactReal`/`Mod` | `PUBLIC` | `ACTIVE` |
-| `04_types_and_axioms.v1.md` | 5-axis graded linear type, decidability split, `A1–A9`, derived bounds | `PUBLIC` | `PLANNED` |
+| `04_types_and_axioms.v1.md` | 5-axis graded linear type, decidability split, `A1–A9`, derived bounds | `PUBLIC` | `ACTIVE` |
 | `05_halting_and_resume.v1.md` | Fuel `F`, Gödel boundary, `*.qnl.wal` durable checkpoint/replay | `PUBLIC` | `PLANNED` |
 | `06_compiler_kernel_receipts.v1.md` | `qnlangc`, witness kernel, opaque caching, dialects, `*.qnl.receipt` | `PUBLIC` | `PLANNED` |
 | `07_low_level_primitives.v1.md` | 6 target-layer primitives below `A1–A9` (MMIO, DMA, atomics, `asm`, `reactor`, `mcu`) | `PUBLIC` | `PLANNED` |
