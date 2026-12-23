@@ -13,3 +13,4 @@ Rules:
 | 2026-12-23_spec-00-index | 2026-12-23 | spec-00-index | DONE | spec/00_index.v1.md, logs/ | c4e035d78921e887b9f9f259b5edf6c10786b8df | logs/2026-12-23_spec-00-index.md |
 | 2026-12-23_spec-01-scope-epistemics | 2026-12-23 | spec-01-scope-epistemics | DONE | spec/01_scope_and_epistemics.v1.md, spec/00_index.v1.md, logs/ | ddbf19729465d315e2d00c004548d4d924687ffa | logs/2026-12-23_spec-01-scope-epistemics.md |
 | 2026-12-23_spec-02-artifacts-qexpr | 2026-12-23 | spec-02-artifacts-qexpr | DONE | spec/02_artifacts_and_qexpr.v1.md, spec/00_index.v1.md, logs/ | f10090c2537dca5edf0951b91f0eba4652459cf3 | logs/2026-12-23_spec-02-artifacts-qexpr.md |
+| 2026-12-23_spec-03-carrier-numerics | 2026-12-23 | spec-03-carrier-numerics | IN_PROGRESS | spec/03_carrier_and_numerics.v1.md, spec/00_index.v1.md, logs/ | pending | logs/2026-12-23_spec-03-carrier-numerics.md |
