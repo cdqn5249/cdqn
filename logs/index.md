@@ -11,4 +11,4 @@ Rules:
 | 2026-12-23_init-repo-docs | 2026-12-23 | repo-init, readme, license, task-logs | DONE | README.md, LICENSE.md, logs/ | 168ab432f1cc968622185cb455d9961dbbb3bb2e | logs/2026-12-23_init-repo-docs.md |
 | 2026-12-23_add-context-boot | 2026-12-23 | context-boot, preamble, gitignore, task-logs | DONE | .gitignore, logs/PREAMBLE.md, logs/ | 2da13eff0e325c7ab9f4b2a5f51e25cc4b65e6c1 | logs/2026-12-23_add-context-boot.md |
 | 2026-12-23_spec-00-index | 2026-12-23 | spec-00-index | DONE | spec/00_index.v1.md, logs/ | c4e035d78921e887b9f9f259b5edf6c10786b8df | logs/2026-12-23_spec-00-index.md |
-| 2026-12-23_spec-01-scope-epistemics | 2026-12-23 | spec-01-scope-epistemics | IN_PROGRESS | spec/01_scope_and_epistemics.v1.md, spec/00_index.v1.md, logs/ | pending | logs/2026-12-23_spec-01-scope-epistemics.md |
+| 2026-12-23_spec-01-scope-epistemics | 2026-12-23 | spec-01-scope-epistemics | DONE | spec/01_scope_and_epistemics.v1.md, spec/00_index.v1.md, logs/ | ddbf19729465d315e2d00c004548d4d924687ffa | logs/2026-12-23_spec-01-scope-epistemics.md |

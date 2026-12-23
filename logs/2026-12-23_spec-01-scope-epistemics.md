@@ -12,12 +12,12 @@
 - Updated `logs/index.md`
 
 ## Size Check (`spec/01_scope_and_epistemics.v1.md`)
-- Characters: 4,510 (limit 6,000 — PASS)
+- Characters: 4,441 (limit 6,000 — PASS)
 - Lines: 49 (limit 180 — PASS)
 
 ## Push Method
 - GitHub MCP server (`push_files`) to `cdqn5249/cdqn` branch `main`.
 
 ## Status
-- **Status:** IN_PROGRESS (pending commit)
-- **Commit:** pending
+- **Status:** DONE
+- **Commit:** ddbf19729465d315e2d00c004548d4d924687ffa
