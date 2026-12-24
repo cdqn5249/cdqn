@@ -20,5 +20,5 @@
 - Pushed files: `spec/03_carrier_and_numerics.v2.md`, `spec/00_index.v2.md`, `logs/index.md`, `logs/2026-12-24_spec-03-carrier-numerics-v2.md`.
 
 ## Status
-- **Status:** IN_PROGRESS (pending commit)
-- **Commit:** pending
+- **Status:** DONE
+- **Commit:** 69e7e12362989ab4dc3259a7d17f754d5b133967
