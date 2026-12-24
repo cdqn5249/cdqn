@@ -20,5 +20,5 @@
 - Pushed files: `spec/09_qir_primitives_and_explicitness.v1.md`, `spec/00_index.v2.md`, `logs/index.md`, `logs/2026-12-24_spec-09-qir-primitives.md`.
 
 ## Status
-- **Status:** IN_PROGRESS (pending commit)
-- **Commit:** pending
+- **Status:** DONE
+- **Commit:** e931891d8dcf96940f46e5ad8b985e3b119a1030

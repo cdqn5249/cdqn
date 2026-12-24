@@ -32,4 +32,4 @@ Rules:
 | 2026-12-24_spec-07-low-level-primitives-v2 | 2026-12-24 | spec-07-low-level-primitives-v2 | DONE | spec/07_low_level_primitives.v2.md, spec/00_index.v2.md, logs/ | af1086c84aaff389f0b5e69f2f87514def6d69b2 | logs/2026-12-24_spec-07-low-level-primitives-v2.md |
 | 2026-12-24_spec-08-security-wire-v2 | 2026-12-24 | spec-08-security-wire-v2 | DONE | spec/08_security_and_wire.v2.md (local), .gitignore, spec/00_index.v2.md, logs/ | 17c4f04acd0e489d3a6eda26c3213698f96aed7d | logs/2026-12-24_spec-08-security-wire-v2.md |
 | 2026-12-24_update-readme | 2026-12-24 | readme-update | DONE | README.md, logs/ | 91572f9d73efd36b0eb426b3e4858ab635f17ed0 | logs/2026-12-24_update-readme.md |
-| 2026-12-24_spec-09-qir-primitives | 2026-12-24 | spec-09-qir-primitives | IN_PROGRESS | spec/09_qir_primitives_and_explicitness.v1.md, spec/00_index.v2.md, logs/ | pending | logs/2026-12-24_spec-09-qir-primitives.md |
+| 2026-12-24_spec-09-qir-primitives | 2026-12-24 | spec-09-qir-primitives | DONE | spec/09_qir_primitives_and_explicitness.v1.md, spec/00_index.v2.md, logs/ | e931891d8dcf96940f46e5ad8b985e3b119a1030 | logs/2026-12-24_spec-09-qir-primitives.md |
