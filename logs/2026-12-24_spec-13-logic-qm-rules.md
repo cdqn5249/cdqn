@@ -20,5 +20,5 @@
 - Pushed files: `spec/13_spec_logic_and_qm_rules.v1.md`, `spec/00_index.v2.md`, `logs/index.md`, `logs/2026-12-24_spec-13-logic-qm-rules.md`.
 
 ## Status
-- **Status:** IN_PROGRESS (pending commit)
-- **Commit:** pending
+- **Status:** DONE
+- **Commit:** 290acde99792942334ad4f7b16b248c1bc726b6e
