@@ -46,7 +46,7 @@ Every specification file follows:
 | 08_security_and_wire.v2.md | Optional wire/QCC extension (quorum fix, transcript KDF, allowlist) | LOCAL | ACTIVE (LOCAL) | 08_security_and_wire.v1.md |
 | 09_qir_primitives_and_explicitness.v1.md | 4 qir:v1 primitives, zero-implicity rule, open Qbypass/Qreuse contracts | PUBLIC | ACTIVE | — |
 | 10_exposer_contract.v1.md | Deterministic exposer, non-hashed why:, counterexamples, summary/audit views | PUBLIC | ACTIVE | — |
-| 11_qir_opcodes_and_widths.v1.md | Minimal qir:v1 opcodes, binary header widths, alg_id registry, test vectors | PUBLIC | ACTIVE | — |
+| 11_qir_opcodes_and_widths.v2.md | qir:v1 opcodes, widths, alg_id, explicit revocation/replacement, vectors | PUBLIC | ACTIVE | 11_qir_opcodes_and_widths.v1.md |
 
 ## Why We Do It This Way
 - **Never edit superseded `.v<M>.md` headers (`v2` fix):** In-place edits to mark `ARCHIVED` mutate historical content hashes and break audit/proof references. Keeping archive state strictly inside `00_index` preserves true file immutability.
