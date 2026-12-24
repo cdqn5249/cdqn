@@ -31,3 +31,4 @@ Rules:
 | 2026-12-24_spec-06-compiler-kernel-receipts-v2 | 2026-12-24 | spec-06-compiler-kernel-receipts-v2 | DONE | spec/06_compiler_kernel_receipts.v2.md, spec/00_index.v2.md, logs/ | 1bb1e1d67feca8e2d2436c4a1ff3015f626528d2 | logs/2026-12-24_spec-06-compiler-kernel-receipts-v2.md |
 | 2026-12-24_spec-07-low-level-primitives-v2 | 2026-12-24 | spec-07-low-level-primitives-v2 | DONE | spec/07_low_level_primitives.v2.md, spec/00_index.v2.md, logs/ | af1086c84aaff389f0b5e69f2f87514def6d69b2 | logs/2026-12-24_spec-07-low-level-primitives-v2.md |
 | 2026-12-24_spec-08-security-wire-v2 | 2026-12-24 | spec-08-security-wire-v2 | DONE | spec/08_security_and_wire.v2.md (local), .gitignore, spec/00_index.v2.md, logs/ | 17c4f04acd0e489d3a6eda26c3213698f96aed7d | logs/2026-12-24_spec-08-security-wire-v2.md |
+| 2026-12-24_update-readme | 2026-12-24 | readme-update | IN_PROGRESS | README.md, logs/ | pending | logs/2026-12-24_update-readme.md |
