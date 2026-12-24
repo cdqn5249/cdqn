@@ -37,4 +37,4 @@ Rules:
 | 2026-12-24_refresh-chat-boot | 2026-12-24 | chat-boot-refresh | DONE | logs/CHAT_BOOT.md (local), logs/ | c321d998a527533c848f620d73a29a3307ac33a4 | logs/2026-12-24_refresh-chat-boot.md |
 | 2026-12-24_proofs-axioms-check | 2026-12-24 | proofs-axioms-check | DONE | proofs/qn_axioms_check.lean, logs/ | 280a977198d9cc0b236f4b8619aa93a8becba264 | logs/2026-12-24_proofs-axioms-check.md |
 | 2026-12-24_proofs-axioms-check-unicode | 2026-12-24 | proofs-axioms-check-unicode | DONE | proofs/qn_axioms_check.lean, logs/ | 269a10c4760209677629df74978d708b63676c09 | logs/2026-12-24_proofs-axioms-check-unicode.md |
-| 2026-12-24_spec-10-exposer-contract | 2026-12-24 | spec-10-exposer-contract | IN_PROGRESS | spec/10_exposer_contract.v1.md, spec/00_index.v2.md, logs/ | pending | logs/2026-12-24_spec-10-exposer-contract.md |
+| 2026-12-24_spec-10-exposer-contract | 2026-12-24 | spec-10-exposer-contract | DONE | spec/10_exposer_contract.v1.md, spec/00_index.v2.md, logs/ | a3940c21c8270f4fbfaf931795124e639be01eef | logs/2026-12-24_spec-10-exposer-contract.md |
