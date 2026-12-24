@@ -20,5 +20,5 @@
 - Pushed files: `spec/07_low_level_primitives.v2.md`, `spec/00_index.v2.md`, `logs/index.md`, `logs/2026-12-24_spec-07-low-level-primitives-v2.md`.
 
 ## Status
-- **Status:** IN_PROGRESS (pending commit)
-- **Commit:** pending
+- **Status:** DONE
+- **Commit:** af1086c84aaff389f0b5e69f2f87514def6d69b2
