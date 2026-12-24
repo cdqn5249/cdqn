@@ -26,3 +26,4 @@ Rules:
 | 2026-12-24_spec-01-scope-epistemics-v2 | 2026-12-24 | spec-01-scope-epistemics-v2 | DONE | spec/01_scope_and_epistemics.v2.md, spec/00_index.v2.md, logs/ | 590345edb9c6bceb851550e60e9f10cdfb06cd9d | logs/2026-12-24_spec-01-scope-epistemics-v2.md |
 | 2026-12-24_spec-02-artifacts-qexpr-v2 | 2026-12-24 | spec-02-artifacts-qexpr-v2 | DONE | spec/02_artifacts_and_qexpr.v2.md, spec/00_index.v2.md, logs/ | 6c83f23e103217ac61ef7a7fef1dce8098a9595e | logs/2026-12-24_spec-02-artifacts-qexpr-v2.md |
 | 2026-12-24_spec-03-carrier-numerics-v2 | 2026-12-24 | spec-03-carrier-numerics-v2 | DONE | spec/03_carrier_and_numerics.v2.md, spec/00_index.v2.md, logs/ | 69e7e12362989ab4dc3259a7d17f754d5b133967 | logs/2026-12-24_spec-03-carrier-numerics-v2.md |
+| 2026-12-24_spec-04-types-axioms-v2 | 2026-12-24 | spec-04-types-axioms-v2 | IN_PROGRESS | spec/04_types_and_axioms.v2.md, spec/00_index.v2.md, logs/ | pending | logs/2026-12-24_spec-04-types-axioms-v2.md |

@@ -39,7 +39,7 @@ Every specification file follows:
 | 01_scope_and_epistemics.v2.md | Formal Code vs. Qm vs. Measured/Grounded (complete table, refutation) | PUBLIC | ACTIVE | 01_scope_and_epistemics.v1.md |
 | 02_artifacts_and_qexpr.v2.md | *.qnl suffixes, printable/binary headers, Qexpr grammar, notation | PUBLIC | ACTIVE | 02_artifacts_and_qexpr.v1.md |
 | 03_carrier_and_numerics.v2.md | Unit I, sign rules, subadditive γ, W floor, happens-before ≺, Scaled/Rat/ExactReal/Mod | PUBLIC | ACTIVE | 03_carrier_and_numerics.v1.md |
-| `04_types_and_axioms.v1.md` | 5-axis type, decidability, `A1–A9`, derived bounds | `PUBLIC` | `ACTIVE (v2 pending)` | — |
+| 04_types_and_axioms.v2.md | 5-axis type, decidability, A1–A9, explicit-precondition bounds | PUBLIC | ACTIVE | 04_types_and_axioms.v1.md |
 | `05_halting_and_resume.v1.md` | Fuel `F`, Gödel boundary, `*.qnl.wal` durable resume | `PUBLIC` | `ACTIVE (v2 pending)` | — |
 | `06_compiler_kernel_receipts.v1.md` | `qnlangc`, kernel, caching, dialects, `*.qnl.receipt` | `PUBLIC` | `ACTIVE (v2 pending)` | — |
 | `07_low_level_primitives.v1.md` | 6 target-layer primitives below `A1–A9` | `PUBLIC` | `ACTIVE (v2 pending)` | — |
