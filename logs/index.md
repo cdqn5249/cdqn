@@ -20,4 +20,4 @@ Rules:
 | 2026-12-24_spec-07-low-level-primitives | 2026-12-24 | spec-07-low-level-primitives | DONE | spec/07_low_level_primitives.v1.md, spec/00_index.v1.md, logs/ | c094f22856026d544fb2a8ba5f333157e67017bc | logs/2026-12-24_spec-07-low-level-primitives.md |
 | 2026-12-24_spec-08-security-wire | 2026-12-24 | spec-08-security-wire | DONE | spec/08_security_and_wire.v1.md (local), .gitignore, spec/00_index.v1.md, logs/ | d73cff6ccd2216c229724b1d927618730cf43fa2 | logs/2026-12-24_spec-08-security-wire.md |
 | 2026-12-24_build-review-bundle | 2026-12-24 | review-bundle | DONE | review/cdqn_adversarial_review_bundle.txt (local), .gitignore, logs/ | 06884a3d12963149c7f7af79425f7f5a18825ebe | logs/2026-12-24_build-review-bundle.md |
-| 2026-12-24_save-review-report | 2026-12-24 | review-report-save | IN_PROGRESS | review/2026-12-24_adversarial_review_report.v1.md (local), logs/ | pending | logs/2026-12-24_save-review-report.md |
+| 2026-12-24_save-review-report | 2026-12-24 | review-report-save | DONE | review/2026-12-24_adversarial_review_report.v1.md (local), logs/ | f25e38b6afce5453795c20592a5136a5e989d131 | logs/2026-12-24_save-review-report.md |
