@@ -37,7 +37,7 @@ Every specification file follows:
 | :--- | :--- | :--- | :--- | :--- |
 | `00_index.v2.md` | Index, naming, immutability, visibility, dep hygiene | `PUBLIC` | `ACTIVE` | `00_index.v1.md` |
 | 01_scope_and_epistemics.v2.md | Formal Code vs. Qm vs. Measured/Grounded (complete table, refutation) | PUBLIC | ACTIVE | 01_scope_and_epistemics.v1.md |
-| `02_artifacts_and_qexpr.v1.md` | `*.qnl` suffixes, headers, `Qexpr` 1:1 form, notation | `PUBLIC` | `ACTIVE (v2 pending)` | — |
+| 02_artifacts_and_qexpr.v2.md | *.qnl suffixes, printable/binary headers, Qexpr grammar, notation | PUBLIC | ACTIVE | 02_artifacts_and_qexpr.v1.md |
 | `03_carrier_and_numerics.v1.md` | Unit `I`, sign rules, `d`/`γ`, `≺`/`→_dep`, `Scaled`/`Rat`/`ExactReal`/`Mod` | `PUBLIC` | `ACTIVE (v2 pending)` | — |
 | `04_types_and_axioms.v1.md` | 5-axis type, decidability, `A1–A9`, derived bounds | `PUBLIC` | `ACTIVE (v2 pending)` | — |
 | `05_halting_and_resume.v1.md` | Fuel `F`, Gödel boundary, `*.qnl.wal` durable resume | `PUBLIC` | `ACTIVE (v2 pending)` | — |
