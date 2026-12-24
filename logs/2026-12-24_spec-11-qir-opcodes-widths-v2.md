@@ -20,5 +20,5 @@
 - Pushed files: `spec/11_qir_opcodes_and_widths.v2.md`, `spec/00_index.v2.md`, `logs/index.md`, `logs/2026-12-24_spec-11-qir-opcodes-widths-v2.md`.
 
 ## Status
-- **Status:** IN_PROGRESS (pending commit)
-- **Commit:** pending
+- **Status:** DONE
+- **Commit:** b4f67c740cf25bdd1a199e35864d7293b1f78a1d
