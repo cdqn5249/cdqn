@@ -22,4 +22,4 @@ Rules:
 | 2026-12-24_build-review-bundle | 2026-12-24 | review-bundle | DONE | review/cdqn_adversarial_review_bundle.txt (local), .gitignore, logs/ | 06884a3d12963149c7f7af79425f7f5a18825ebe | logs/2026-12-24_build-review-bundle.md |
 | 2026-12-24_save-review-report | 2026-12-24 | review-report-save | DONE | review/2026-12-24_adversarial_review_report.v1.md (local), logs/ | f25e38b6afce5453795c20592a5136a5e989d131 | logs/2026-12-24_save-review-report.md |
 | 2026-12-24_triage-review-report | 2026-12-24 | review-triage-fill | DONE | review/2026-12-24_adversarial_review_report.v1.md (local), review/2026-12-24_triage_digest.md (local), logs/ | 10c3b6b7ee95d3b96dec61d48e9400c3c8354c95 | logs/2026-12-24_triage-review-report.md |
-| 2026-12-24_spec-00-index-v2 | 2026-12-24 | spec-00-index-v2 | IN_PROGRESS | spec/00_index.v2.md, logs/ | pending | logs/2026-12-24_spec-00-index-v2.md |
+| 2026-12-24_spec-00-index-v2 | 2026-12-24 | spec-00-index-v2 | DONE | spec/00_index.v2.md, logs/ | 39f0075599b207e619ea634969bf653d63795746 | logs/2026-12-24_spec-00-index-v2.md |
