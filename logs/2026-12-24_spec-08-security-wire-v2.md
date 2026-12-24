@@ -26,5 +26,5 @@
 - Confirmed `spec/08_security_and_wire.v1.md` and `spec/08_security_and_wire.v2.md` were NOT included in `push_files`.
 
 ## Status
-- **Status:** IN_PROGRESS (pending commit)
-- **Commit:** pending
+- **Status:** DONE
+- **Commit:** 17c4f04acd0e489d3a6eda26c3213698f96aed7d
