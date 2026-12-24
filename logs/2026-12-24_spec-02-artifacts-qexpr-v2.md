@@ -20,5 +20,5 @@
 - Pushed files: `spec/02_artifacts_and_qexpr.v2.md`, `spec/00_index.v2.md`, `logs/index.md`, `logs/2026-12-24_spec-02-artifacts-qexpr-v2.md`.
 
 ## Status
-- **Status:** IN_PROGRESS (pending commit)
-- **Commit:** pending
+- **Status:** DONE
+- **Commit:** 6c83f23e103217ac61ef7a7fef1dce8098a9595e
