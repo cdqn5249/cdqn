@@ -1,0 +1,52 @@
+# Spec 00 — Master Index, Naming & Token-Limit Versioning
+
+- **File:** `spec/00_index.v2.md`
+- **Version:** `v2`
+- **Status:** `ACTIVE`
+- **Visibility:** `PUBLIC`
+- **Est. Tokens:** `~1,050` (limit: `1,500` tokens / `~6,000` chars / `~180` lines)
+- **Supersedes:** `spec/00_index.v1.md`
+- **Depends On:** `none` *(workflow rules live in repo `logs/PREAMBLE.md`, not a normative spec dependency)*
+
+## 1. File Naming Convention
+Every specification file follows:
+
+`spec/<NN>[a-z]_<snake_slug>.v<M>.md`
+
+- `<NN>`: two-digit domain slot (`00`–`99`).
+- `[a-z]`: optional split suffix (`a`, `b`, ...) when a topic exceeds the token limit.
+- `<snake_slug>`: lowercase identifier (1–3 words).
+- `v<M>`: positive integer version starting at `v1`.
+
+## 2. Token-Limit Versioning & Strict Immutability
+- **Hard cap per file:** **1,500 tokens** (proxy: **6,000 characters** or **180 lines**, whichever comes first).
+- **Strict immutability rule:** Published `.v<M>.md` files are **never edited in place** (including their header). When superseded:
+  1. Create `<NN>_<slug>.v<M+1>.md` with `Supersedes: spec/<NN>_<slug>.v<M>.md`.
+  2. Mark the old file `ARCHIVED` **solely in this index table** (preserves exact content hashes of all historical versions).
+- **On overflow:** Split into `<NN>a_<slug>.v1.md`, `<NN>b_<slug>.v1.md` (each `<= 1,500` tokens) and register both below.
+- **Required sections in every spec file:** Metadata header, concise normative spec, and **`## Why We Do It This Way`**.
+
+## 3. Visibility & Dependency Hygiene Policy
+- **`PUBLIC`:** Core architecture, syntax, numeric/type/axiom rules, halting/resume, compiler/kernel/receipt schemas, and target-layer primitives.
+- **`LOCAL` (gitignored):** `logs/CHAT_BOOT.md`, `review/`, real host/PUF calibration files, secrets/keys, and draft security/wire specs awaiting publication review.
+- **No dangling `PUBLIC → LOCAL` normative dependencies:** A `PUBLIC` spec must be semantically self-contained without requiring any `LOCAL` file. References to `LOCAL` files are permitted only as *optional/non-normative* notes or clearly isolated extension slots.
+
+## 4. Specification Registry
+
+| Active File | Scope | Visibility | Status | Archived Versions |
+| :--- | :--- | :--- | :--- | :--- |
+| `00_index.v2.md` | Index, naming, immutability, visibility, dep hygiene | `PUBLIC` | `ACTIVE` | `00_index.v1.md` |
+| `01_scope_and_epistemics.v1.md` | Formal Code vs. `Qm` vs. `Measured`/`Grounded` | `PUBLIC` | `ACTIVE (v2 pending)` | — |
+| `02_artifacts_and_qexpr.v1.md` | `*.qnl` suffixes, headers, `Qexpr` 1:1 form, notation | `PUBLIC` | `ACTIVE (v2 pending)` | — |
+| `03_carrier_and_numerics.v1.md` | Unit `I`, sign rules, `d`/`γ`, `≺`/`→_dep`, `Scaled`/`Rat`/`ExactReal`/`Mod` | `PUBLIC` | `ACTIVE (v2 pending)` | — |
+| `04_types_and_axioms.v1.md` | 5-axis type, decidability, `A1–A9`, derived bounds | `PUBLIC` | `ACTIVE (v2 pending)` | — |
+| `05_halting_and_resume.v1.md` | Fuel `F`, Gödel boundary, `*.qnl.wal` durable resume | `PUBLIC` | `ACTIVE (v2 pending)` | — |
+| `06_compiler_kernel_receipts.v1.md` | `qnlangc`, kernel, caching, dialects, `*.qnl.receipt` | `PUBLIC` | `ACTIVE (v2 pending)` | — |
+| `07_low_level_primitives.v1.md` | 6 target-layer primitives below `A1–A9` | `PUBLIC` | `ACTIVE (v2 pending)` | — |
+| `08_security_and_wire.v1.md` | Optional wire/QCC extension (crypto & hardening) | `LOCAL` | `ACTIVE (LOCAL, v2 pending)` | — |
+
+## Why We Do It This Way
+- **Never edit superseded `.v<M>.md` headers (`v2` fix):** In-place edits to mark `ARCHIVED` mutate historical content hashes and break audit/proof references. Keeping archive state strictly inside `00_index` preserves true file immutability.
+- **No hard `PUBLIC → LOCAL` dependencies (`v2` fix):** External readers and public verifiers cannot inspect gitignored files; keeping `PUBLIC` specs self-contained avoids broken links and hidden semantics.
+- **Standardized `Scaled` naming (`v2` fix):** Replaces mixed `Scale`/`Scaled` references across specs.
+- **1,500-token cap + `"Why We Do It This Way"`:** Keeps every doc single-pass readable for small tools and prevents re-introducing already rejected flaws.
