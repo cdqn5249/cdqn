@@ -33,4 +33,4 @@ Rules:
 | 2026-12-24_spec-08-security-wire-v2 | 2026-12-24 | spec-08-security-wire-v2 | DONE | spec/08_security_and_wire.v2.md (local), .gitignore, spec/00_index.v2.md, logs/ | 17c4f04acd0e489d3a6eda26c3213698f96aed7d | logs/2026-12-24_spec-08-security-wire-v2.md |
 | 2026-12-24_update-readme | 2026-12-24 | readme-update | DONE | README.md, logs/ | 91572f9d73efd36b0eb426b3e4858ab635f17ed0 | logs/2026-12-24_update-readme.md |
 | 2026-12-24_spec-09-qir-primitives | 2026-12-24 | spec-09-qir-primitives | DONE | spec/09_qir_primitives_and_explicitness.v1.md, spec/00_index.v2.md, logs/ | e931891d8dcf96940f46e5ad8b985e3b119a1030 | logs/2026-12-24_spec-09-qir-primitives.md |
-| 2026-12-24_spec-02-artifacts-qexpr-v3 | 2026-12-24 | spec-02-artifacts-qexpr-v3 | IN_PROGRESS | spec/02_artifacts_and_qexpr.v3.md, spec/00_index.v2.md, logs/ | pending | logs/2026-12-24_spec-02-artifacts-qexpr-v3.md |
+| 2026-12-24_spec-02-artifacts-qexpr-v3 | 2026-12-24 | spec-02-artifacts-qexpr-v3 | DONE | spec/02_artifacts_and_qexpr.v3.md, spec/00_index.v2.md, logs/ | 7358d6a55465f2f401d8de3150356e0901b697f0 | logs/2026-12-24_spec-02-artifacts-qexpr-v3.md |
