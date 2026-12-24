@@ -36,7 +36,7 @@ Every specification file follows:
 | Active File | Scope | Visibility | Status | Archived Versions |
 | :--- | :--- | :--- | :--- | :--- |
 | `00_index.v2.md` | Index, naming, immutability, visibility, dep hygiene | `PUBLIC` | `ACTIVE` | `00_index.v1.md` |
-| `01_scope_and_epistemics.v1.md` | Formal Code vs. `Qm` vs. `Measured`/`Grounded` | `PUBLIC` | `ACTIVE (v2 pending)` | — |
+| 01_scope_and_epistemics.v2.md | Formal Code vs. Qm vs. Measured/Grounded (complete table, refutation) | PUBLIC | ACTIVE | 01_scope_and_epistemics.v1.md |
 | `02_artifacts_and_qexpr.v1.md` | `*.qnl` suffixes, headers, `Qexpr` 1:1 form, notation | `PUBLIC` | `ACTIVE (v2 pending)` | — |
 | `03_carrier_and_numerics.v1.md` | Unit `I`, sign rules, `d`/`γ`, `≺`/`→_dep`, `Scaled`/`Rat`/`ExactReal`/`Mod` | `PUBLIC` | `ACTIVE (v2 pending)` | — |
 | `04_types_and_axioms.v1.md` | 5-axis type, decidability, `A1–A9`, derived bounds | `PUBLIC` | `ACTIVE (v2 pending)` | — |
