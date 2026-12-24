@@ -42,7 +42,7 @@ Every specification file follows:
 | 04_types_and_axioms.v2.md | 5-axis type, decidability, A1–A9, explicit-precondition bounds | PUBLIC | ACTIVE | 04_types_and_axioms.v1.md |
 | 05_halting_and_resume.v2.md | Fuel split, traps, Gödel premise, authenticated *.qnl.wal resume | PUBLIC | ACTIVE | 05_halting_and_resume.v1.md |
 | 06_compiler_kernel_receipts.v2.md | qnlangc, Up_dep cache key, dialect TCBs, trust-bound *.qnl.receipt | PUBLIC | ACTIVE | 06_compiler_kernel_receipts.v1.md |
-| `07_low_level_primitives.v1.md` | 6 target-layer primitives below `A1–A9` | `PUBLIC` | `ACTIVE (v2 pending)` | — |
+| 07_low_level_primitives.v2.md | 6 target primitives below A1-A9 (hardened MMIO/DMA/atomics/taint/mcu) | PUBLIC | ACTIVE | 07_low_level_primitives.v1.md |
 | `08_security_and_wire.v1.md` | Optional wire/QCC extension (crypto & hardening) | `LOCAL` | `ACTIVE (LOCAL, v2 pending)` | — |
 
 ## Why We Do It This Way
