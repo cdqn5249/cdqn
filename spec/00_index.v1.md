@@ -44,7 +44,7 @@ To keep every doc readable in one pass by low-context tools and fast to search:
 | `04_types_and_axioms.v1.md` | 5-axis graded linear type, decidability split, `A1–A9`, derived bounds | `PUBLIC` | `ACTIVE` |
 | `05_halting_and_resume.v1.md` | Fuel `F`, Gödel boundary, `*.qnl.wal` durable checkpoint/replay | `PUBLIC` | `ACTIVE` |
 | `06_compiler_kernel_receipts.v1.md` | `qnlangc`, witness kernel, opaque caching, dialects, `*.qnl.receipt` | `PUBLIC` | `ACTIVE` |
-| `07_low_level_primitives.v1.md` | 6 target-layer primitives below `A1–A9` (MMIO, DMA, atomics, `asm`, `reactor`, `mcu`) | `PUBLIC` | `PLANNED` |
+| `07_low_level_primitives.v1.md` | 6 target-layer primitives below `A1–A9` (MMIO, DMA, atomics, `asm`, `reactor`, `mcu`) | `PUBLIC` | `ACTIVE` |
 | `08_security_and_wire.v1.md` | Wire envelopes, `PRF` dedup, threshold boundary, crypto assumptions | `LOCAL` (until reviewed) | `PLANNED` |
 
 ## Why We Do It This Way
