@@ -20,5 +20,5 @@
 - Pushed files: `spec/01_scope_and_epistemics.v2.md`, `spec/00_index.v2.md`, `logs/index.md`, `logs/2026-12-24_spec-01-scope-epistemics-v2.md`.
 
 ## Status
-- **Status:** IN_PROGRESS (pending commit)
-- **Commit:** pending
+- **Status:** DONE
+- **Commit:** 590345edb9c6bceb851550e60e9f10cdfb06cd9d
