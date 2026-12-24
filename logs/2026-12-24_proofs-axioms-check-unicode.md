@@ -18,5 +18,5 @@
 - Pushed files: `proofs/qn_axioms_check.lean`, `logs/index.md`, `logs/2026-12-24_proofs-axioms-check-unicode.md`.
 
 ## Status
-- **Status:** IN_PROGRESS (pending commit)
-- **Commit:** pending
+- **Status:** DONE
+- **Commit:** 269a10c4760209677629df74978d708b63676c09
