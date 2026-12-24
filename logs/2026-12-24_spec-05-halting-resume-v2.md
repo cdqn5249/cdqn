@@ -20,5 +20,5 @@
 - Pushed files: `spec/05_halting_and_resume.v2.md`, `spec/00_index.v2.md`, `logs/index.md`, `logs/2026-12-24_spec-05-halting-resume-v2.md`.
 
 ## Status
-- **Status:** IN_PROGRESS (pending commit)
-- **Commit:** pending
+- **Status:** DONE
+- **Commit:** e68682e5aea32f9c1acae6ad0cce35e141b588f6
