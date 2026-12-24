@@ -20,5 +20,5 @@
 - Pushed files: `spec/12_symexpr_and_constructive_reals.v1.md`, `spec/00_index.v2.md`, `logs/index.md`, `logs/2026-12-24_spec-12-symexpr-reals.md`.
 
 ## Status
-- **Status:** IN_PROGRESS (pending commit)
-- **Commit:** pending
+- **Status:** DONE
+- **Commit:** 8a4b368dbcedf890bc77b0dc5708cd81a8eb37af
