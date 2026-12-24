@@ -25,5 +25,5 @@
 - `review/` and `spec/08_security_and_wire.v1.md` excluded from push (local-only).
 
 ## Status
-- **Status:** IN_PROGRESS (pending commit)
-- **Commit:** pending
+- **Status:** DONE
+- **Commit:** 06884a3d12963149c7f7af79425f7f5a18825ebe
