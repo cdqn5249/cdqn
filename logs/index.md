@@ -16,3 +16,4 @@ Rules:
 | 2026-12-23_spec-03-carrier-numerics | 2026-12-23 | spec-03-carrier-numerics | DONE | spec/03_carrier_and_numerics.v1.md, spec/00_index.v1.md, logs/ | 7b3d210a89b274da8378efb08d86d66c90115970 | logs/2026-12-23_spec-03-carrier-numerics.md |
 | 2026-12-23_spec-04-types-axioms | 2026-12-23 | spec-04-types-axioms | DONE | spec/04_types_and_axioms.v1.md, spec/00_index.v1.md, logs/ | 4fefe3c23760511aee5754bf1099e1aa7a66b457 | logs/2026-12-23_spec-04-types-axioms.md |
 | 2026-12-24_spec-05-halting-resume | 2026-12-24 | spec-05-halting-resume | DONE | spec/05_halting_and_resume.v1.md, spec/00_index.v1.md, logs/ | ab59598b3d6c190721f0cfbe6f34574fa66cae8e | logs/2026-12-24_spec-05-halting-resume.md |
+| 2026-12-24_spec-06-compiler-kernel-receipts | 2026-12-24 | spec-06-compiler-kernel-receipts | IN_PROGRESS | spec/06_compiler_kernel_receipts.v1.md, spec/00_index.v1.md, logs/ | pending | logs/2026-12-24_spec-06-compiler-kernel-receipts.md |
