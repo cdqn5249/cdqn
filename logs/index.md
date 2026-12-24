@@ -40,4 +40,4 @@ Rules:
 | 2026-12-24_spec-10-exposer-contract | 2026-12-24 | spec-10-exposer-contract | DONE | spec/10_exposer_contract.v1.md, spec/00_index.v2.md, logs/ | a3940c21c8270f4fbfaf931795124e639be01eef | logs/2026-12-24_spec-10-exposer-contract.md |
 | 2026-12-24_spec-11-qir-opcodes-widths | 2026-12-24 | spec-11-qir-opcodes-widths | DONE | spec/11_qir_opcodes_and_widths.v1.md, spec/00_index.v2.md, logs/ | 140ed3e13340d355bcc817cf9dd3b2370c3aefa6 | logs/2026-12-24_spec-11-qir-opcodes-widths.md |
 | 2026-12-24_spec-11-qir-opcodes-widths-v2 | 2026-12-24 | spec-11-qir-opcodes-widths-v2 | DONE | spec/11_qir_opcodes_and_widths.v2.md, spec/00_index.v2.md, logs/ | b4f67c740cf25bdd1a199e35864d7293b1f78a1d | logs/2026-12-24_spec-11-qir-opcodes-widths-v2.md |
-| 2026-12-24_refresh-chat-boot-v2 | 2026-12-24 | chat-boot-refresh-v2 | IN_PROGRESS | logs/CHAT_BOOT.md (local), logs/ | pending | logs/2026-12-24_refresh-chat-boot-v2.md |
+| 2026-12-24_refresh-chat-boot-v2 | 2026-12-24 | chat-boot-refresh-v2 | DONE | logs/CHAT_BOOT.md (local), logs/ | 552227e36c78e4c471d7883792203b426a09f2a5 | logs/2026-12-24_refresh-chat-boot-v2.md |
