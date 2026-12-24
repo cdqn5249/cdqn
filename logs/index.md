@@ -38,4 +38,4 @@ Rules:
 | 2026-12-24_proofs-axioms-check | 2026-12-24 | proofs-axioms-check | DONE | proofs/qn_axioms_check.lean, logs/ | 280a977198d9cc0b236f4b8619aa93a8becba264 | logs/2026-12-24_proofs-axioms-check.md |
 | 2026-12-24_proofs-axioms-check-unicode | 2026-12-24 | proofs-axioms-check-unicode | DONE | proofs/qn_axioms_check.lean, logs/ | 269a10c4760209677629df74978d708b63676c09 | logs/2026-12-24_proofs-axioms-check-unicode.md |
 | 2026-12-24_spec-10-exposer-contract | 2026-12-24 | spec-10-exposer-contract | DONE | spec/10_exposer_contract.v1.md, spec/00_index.v2.md, logs/ | a3940c21c8270f4fbfaf931795124e639be01eef | logs/2026-12-24_spec-10-exposer-contract.md |
-| 2026-12-24_spec-11-qir-opcodes-widths | 2026-12-24 | spec-11-qir-opcodes-widths | IN_PROGRESS | spec/11_qir_opcodes_and_widths.v1.md, spec/00_index.v2.md, logs/ | pending | logs/2026-12-24_spec-11-qir-opcodes-widths.md |
+| 2026-12-24_spec-11-qir-opcodes-widths | 2026-12-24 | spec-11-qir-opcodes-widths | DONE | spec/11_qir_opcodes_and_widths.v1.md, spec/00_index.v2.md, logs/ | 140ed3e13340d355bcc817cf9dd3b2370c3aefa6 | logs/2026-12-24_spec-11-qir-opcodes-widths.md |
