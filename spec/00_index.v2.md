@@ -44,6 +44,7 @@ Every specification file follows:
 | 06_compiler_kernel_receipts.v2.md | qnlangc, Up_dep cache key, dialect TCBs, trust-bound *.qnl.receipt | PUBLIC | ACTIVE | 06_compiler_kernel_receipts.v1.md |
 | 07_low_level_primitives.v2.md | 6 target primitives below A1-A9 (hardened MMIO/DMA/atomics/taint/mcu) | PUBLIC | ACTIVE | 07_low_level_primitives.v1.md |
 | 08_security_and_wire.v2.md | Optional wire/QCC extension (quorum fix, transcript KDF, allowlist) | LOCAL | ACTIVE (LOCAL) | 08_security_and_wire.v1.md |
+| 09_qir_primitives_and_explicitness.v1.md | 4 qir:v1 primitives, zero-implicity rule, open Qbypass/Qreuse contracts | PUBLIC | ACTIVE | — |
 
 ## Why We Do It This Way
 - **Never edit superseded `.v<M>.md` headers (`v2` fix):** In-place edits to mark `ARCHIVED` mutate historical content hashes and break audit/proof references. Keeping archive state strictly inside `00_index` preserves true file immutability.
