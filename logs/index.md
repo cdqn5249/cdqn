@@ -35,4 +35,4 @@ Rules:
 | 2026-12-24_spec-09-qir-primitives | 2026-12-24 | spec-09-qir-primitives | DONE | spec/09_qir_primitives_and_explicitness.v1.md, spec/00_index.v2.md, logs/ | e931891d8dcf96940f46e5ad8b985e3b119a1030 | logs/2026-12-24_spec-09-qir-primitives.md |
 | 2026-12-24_spec-02-artifacts-qexpr-v3 | 2026-12-24 | spec-02-artifacts-qexpr-v3 | DONE | spec/02_artifacts_and_qexpr.v3.md, spec/00_index.v2.md, logs/ | 7358d6a55465f2f401d8de3150356e0901b697f0 | logs/2026-12-24_spec-02-artifacts-qexpr-v3.md |
 | 2026-12-24_refresh-chat-boot | 2026-12-24 | chat-boot-refresh | DONE | logs/CHAT_BOOT.md (local), logs/ | c321d998a527533c848f620d73a29a3307ac33a4 | logs/2026-12-24_refresh-chat-boot.md |
-| 2026-12-24_proofs-axioms-check | 2026-12-24 | proofs-axioms-check | IN_PROGRESS | proofs/qn_axioms_check.lean, logs/ | pending | logs/2026-12-24_proofs-axioms-check.md |
+| 2026-12-24_proofs-axioms-check | 2026-12-24 | proofs-axioms-check | DONE | proofs/qn_axioms_check.lean, logs/ | 280a977198d9cc0b236f4b8619aa93a8becba264 | logs/2026-12-24_proofs-axioms-check.md |

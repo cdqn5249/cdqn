@@ -20,5 +20,5 @@
 - Pushed files: `proofs/qn_axioms_check.lean`, `logs/index.md`, `logs/2026-12-24_proofs-axioms-check.md`.
 
 ## Status
-- **Status:** IN_PROGRESS (pending commit)
-- **Commit:** pending
+- **Status:** DONE
+- **Commit:** 280a977198d9cc0b236f4b8619aa93a8becba264
