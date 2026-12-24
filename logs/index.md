@@ -27,3 +27,4 @@ Rules:
 | 2026-12-24_spec-02-artifacts-qexpr-v2 | 2026-12-24 | spec-02-artifacts-qexpr-v2 | DONE | spec/02_artifacts_and_qexpr.v2.md, spec/00_index.v2.md, logs/ | 6c83f23e103217ac61ef7a7fef1dce8098a9595e | logs/2026-12-24_spec-02-artifacts-qexpr-v2.md |
 | 2026-12-24_spec-03-carrier-numerics-v2 | 2026-12-24 | spec-03-carrier-numerics-v2 | DONE | spec/03_carrier_and_numerics.v2.md, spec/00_index.v2.md, logs/ | 69e7e12362989ab4dc3259a7d17f754d5b133967 | logs/2026-12-24_spec-03-carrier-numerics-v2.md |
 | 2026-12-24_spec-04-types-axioms-v2 | 2026-12-24 | spec-04-types-axioms-v2 | DONE | spec/04_types_and_axioms.v2.md, spec/00_index.v2.md, logs/ | 5f155db0836e46c626eb818fbefcba4f2d1f7492 | logs/2026-12-24_spec-04-types-axioms-v2.md |
+| 2026-12-24_spec-05-halting-resume-v2 | 2026-12-24 | spec-05-halting-resume-v2 | IN_PROGRESS | spec/05_halting_and_resume.v2.md, spec/00_index.v2.md, logs/ | pending | logs/2026-12-24_spec-05-halting-resume-v2.md |
