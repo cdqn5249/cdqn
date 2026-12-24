@@ -20,5 +20,5 @@
 - Pushed files: `spec/06_compiler_kernel_receipts.v2.md`, `spec/00_index.v2.md`, `logs/index.md`, `logs/2026-12-24_spec-06-compiler-kernel-receipts-v2.md`.
 
 ## Status
-- **Status:** IN_PROGRESS (pending commit)
-- **Commit:** pending
+- **Status:** DONE
+- **Commit:** 1bb1e1d67feca8e2d2436c4a1ff3015f626528d2
