@@ -19,5 +19,5 @@
 - Pushed files (only): `proofs/qn_core_theorems_part2.lean`, `logs/index.md`, `logs/2026-12-25_proofs-core-part2.md`.
 
 ## Status
-- **Status:** IN_PROGRESS (pending commit)
-- **Commit:** pending
+- **Status:** DONE
+- **Commit:** 9dd6d14c3cf19d8dfbd04077aafd6d5cc9b9fee8
