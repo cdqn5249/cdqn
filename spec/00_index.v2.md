@@ -39,7 +39,7 @@ Every specification file follows:
 | 01_scope_and_epistemics.v2.md | Formal Code vs. Qm vs. Measured/Grounded (complete table, refutation) | PUBLIC | ACTIVE | 01_scope_and_epistemics.v1.md |
 | 02_artifacts_and_qexpr.v4.md | *.qnl suffixes, headers, bijective 1:1 zero-overloading Qexpr, notation | PUBLIC | ACTIVE | 02_artifacts_and_qexpr.v1.md, 02_artifacts_and_qexpr.v2.md, 02_artifacts_and_qexpr.v3.md |
 | 03_carrier_and_numerics.v2.md | Unit I, sign rules, subadditive γ, W floor, happens-before ≺, Scaled/Rat/ExactReal/Mod | PUBLIC | ACTIVE | 03_carrier_and_numerics.v1.md |
-| 04_types_and_axioms.v2.md | 5-axis type, decidability, A1–A9, explicit-precondition bounds | PUBLIC | ACTIVE | 04_types_and_axioms.v1.md |
+| 04_types_and_axioms.v3.md | 5-axis type, classified A1–A9 (axiom/def/thm/hyp/rule/assump), bounds | PUBLIC | ACTIVE | 04_types_and_axioms.v1.md, 04_types_and_axioms.v2.md |
 | 05_halting_and_resume.v2.md | Fuel split, traps, Gödel premise, authenticated *.qnl.wal resume | PUBLIC | ACTIVE | 05_halting_and_resume.v1.md |
 | 06_compiler_kernel_receipts.v2.md | qnlangc, Up_dep cache key, dialect TCBs, trust-bound *.qnl.receipt | PUBLIC | ACTIVE | 06_compiler_kernel_receipts.v1.md |
 | 07_low_level_primitives.v2.md | 6 target primitives below A1-A9 (hardened MMIO/DMA/atomics/taint/mcu) | PUBLIC | ACTIVE | 07_low_level_primitives.v1.md |
