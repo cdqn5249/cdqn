@@ -54,4 +54,4 @@ Rules:
 | 2026-12-25_refresh-chat-boot-v4 | 2026-12-25 | chat-boot-refresh-v4 | DONE | logs/CHAT_BOOT.md (local), logs/ | d27b8cd0bfac8821ee6dfec19ca5dd10234150bc | logs/2026-12-25_refresh-chat-boot-v4.md |
 | 2026-12-25_spec-04-types-axioms-v3 | 2026-12-25 | spec-04-types-axioms-v3 | DONE | spec/04_types_and_axioms.v3.md, spec/00_index.v2.md, logs/ | 65ca38a268cd831aef61006e57ccbcb1f8dd3e86 | logs/2026-12-25_spec-04-types-axioms-v3.md |
 | 2026-12-25_refresh-chat-boot-v5 | 2026-12-25 | chat-boot-refresh-v5 | DONE | logs/CHAT_BOOT.md (local), logs/ | ae6d527427c5b0dd78e31bc02eea1c40d453ba43 | logs/2026-12-25_refresh-chat-boot-v5.md |
-| 2026-12-25_proofs-core-part1 | 2026-12-25 | proofs-core-part1 | IN_PROGRESS | proofs/qn_core_theorems_part1.lean, logs/ | pending | logs/2026-12-25_proofs-core-part1.md |
+| 2026-12-25_proofs-core-part1 | 2026-12-25 | proofs-core-part1 | DONE | proofs/qn_core_theorems_part1.lean, logs/ | ddcda3cb33d22af8cf03731e5a53318c55f26c8a | logs/2026-12-25_proofs-core-part1.md |
