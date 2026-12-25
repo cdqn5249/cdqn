@@ -3,6 +3,7 @@
 mod qexpr;
 mod eval;
 mod receipt;
+mod exposer;
 
 use std::hint::black_box;
 use std::time::Instant;
@@ -259,6 +260,37 @@ fn main() {
                 st_eval.min_ms, st_eval.p50_ms, st_eval.max_ms
             );
         }
+        Some("expose") => {
+            let Some(path) = args.get(2) else {
+                eprintln!("usage: qnlangc-stage0 expose <path.qnl> [summary|audit]");
+                std::process::exit(2);
+            };
+            let view = args.get(3).map(|s| s.as_str()).unwrap_or("summary");
+            if view != "summary" && view != "audit" {
+                eprintln!("usage: qnlangc-stage0 expose <path.qnl> [summary|audit]");
+                std::process::exit(2);
+            }
+            let src = match std::fs::read_to_string(path) {
+                Ok(s) => s,
+                Err(e) => {
+                    eprintln!("ERR io: {path}: {e}");
+                    std::process::exit(1);
+                }
+            };
+            match exposer::extract_exposure(&src) {
+                Ok(exp) => {
+                    if view == "audit" {
+                        print!("{}", exposer::render_audit(&exp));
+                    } else {
+                        print!("{}", exposer::render_summary(&exp));
+                    }
+                }
+                Err(err) => {
+                    eprintln!("ERR {path}: {err}");
+                    std::process::exit(1);
+                }
+            }
+        }
         Some("check") => {
             let Some(path) = args.get(2) else {
                 eprintln!("usage: qnlangc-stage0 check <path.qnl>");
@@ -284,7 +316,7 @@ fn main() {
         }
         _ => {
             println!(
-                "qnlangc-stage0 0.1.0 (use `cargo test`, `bench`, `check <path.qnl>`, `eval-examples`, or `receipt`)"
+                "qnlangc-stage0 0.1.0 (use `cargo test`, `bench`, `check <path.qnl>`, `eval-examples`, `receipt`, or `expose <path.qnl> [summary|audit]`)"
             );
         }
     }
