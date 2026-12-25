@@ -49,7 +49,7 @@ Every specification file follows:
 | 11_qir_opcodes_and_widths.v2.md | qir:v1 opcodes, widths, alg_id, explicit revocation/replacement, vectors | PUBLIC | ACTIVE | 11_qir_opcodes_and_widths.v1.md |
 | 12_symexpr_and_constructive_reals.v1.md | Closed SymExpr AST, proved e/pi/sqrt bounds, safe interval ops, refine | PUBLIC | ACTIVE | — |
 | 13_spec_logic_and_qm_rules.v1.md | Constructive/classical Spec logic, limits, prime conventions, Qm phi laws | PUBLIC | ACTIVE | — |
-| 14_qfootprint_and_proof_metrics.v1.md | Local Qfootprint chain signatures and quantitative proof-path metrics | PUBLIC | ACTIVE | — |
+| 14_qfootprint_and_proof_metrics.v2.md | Domain-general Qfootprint (workflows/SoC/Qnn/proofs) & proof-path metrics | PUBLIC | ACTIVE | 14_qfootprint_and_proof_metrics.v1.md |
 
 ## Why We Do It This Way
 - **Never edit superseded `.v<M>.md` headers (`v2` fix):** In-place edits to mark `ARCHIVED` mutate historical content hashes and break audit/proof references. Keeping archive state strictly inside `00_index` preserves true file immutability.
