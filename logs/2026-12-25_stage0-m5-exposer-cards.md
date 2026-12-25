@@ -44,5 +44,5 @@ L12 %f1 : Fuel = sub_chk | up_deps=[%f0] | use=$cpu | site=@(s0) cap=none fuel=(
 - Pushed files (only): `src/src/exposer.rs`, `src/src/main.rs`, `logs/index.md`, `logs/2026-12-25_stage0-m5-exposer-cards.md`.
 
 ## Status
-- **Status:** IN_PROGRESS (pending commit)
-- **Commit:** pending
+- **Status:** DONE
+- **Commit:** 78c333f39f3e3b4fa42ba53318075432029367bd
