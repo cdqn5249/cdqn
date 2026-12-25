@@ -1,11 +1,14 @@
 #![forbid(unsafe_code)]
 
+mod qexpr;
+
 use std::hint::black_box;
 use std::time::Instant;
 
 const QIR_MAGIC: &[u8; 7] = b"QNL\0QIR";
 const QIR_VERSION_V1: u8 = 0x01;
 const SRC_HEADER: &str = "QNL:SRC:1\n";
+#[cfg(test)]
 const DEFAULT_ALG_ALLOWLIST: &[u8] = &[0x02, 0x03, 0x04, 0x05, 0x10];
 
 #[derive(Debug, PartialEq, Eq)]
@@ -210,10 +213,36 @@ fn bench_cpu_int() {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    if args.get(1).map(|s| s.as_str()) == Some("bench") {
-        bench_cpu_int();
-    } else {
-        println!("qnlangc-stage0 0.1.0 (use `cargo test` or `cargo run --release -- bench`)");
+    match args.get(1).map(|s| s.as_str()) {
+        Some("bench") => bench_cpu_int(),
+        Some("check") => {
+            let Some(path) = args.get(2) else {
+                eprintln!("usage: qnlangc-stage0 check <path.qnl>");
+                std::process::exit(2);
+            };
+            let src = match std::fs::read_to_string(path) {
+                Ok(s) => s,
+                Err(e) => {
+                    eprintln!("ERR io: {path}: {e}");
+                    std::process::exit(1);
+                }
+            };
+            match qexpr::check_qexpr(&src, qexpr::DEFAULT_MAX_SOURCE_BYTES) {
+                Ok(sum) => println!(
+                    "OK file={path} templates={} imports={} fns={} bindings={} why_notes={}",
+                    sum.templates, sum.imports, sum.fns, sum.bindings, sum.why_notes
+                ),
+                Err(err) => {
+                    eprintln!("ERR {path}:{}:{}: {}", err.line, err.col, err.message);
+                    std::process::exit(1);
+                }
+            }
+        }
+        _ => {
+            println!(
+                "qnlangc-stage0 0.1.0 (use `cargo test`, `bench`, or `check <path.qnl>`)"
+            );
+        }
     }
 }
 

@@ -58,3 +58,4 @@ Rules:
 | 2026-12-25_proofs-core-part2 | 2026-12-25 | proofs-core-part2 | DONE | proofs/qn_core_theorems_part2.lean, logs/ | 9dd6d14c3cf19d8dfbd04077aafd6d5cc9b9fee8 | logs/2026-12-25_proofs-core-part2.md |
 | 2026-12-25_refresh-chat-boot-v6 | 2026-12-25 | chat-boot-refresh-v6 | DONE | logs/CHAT_BOOT.md (local), logs/ | 6c924c9d83a47f3569716a97077c1a02977af7ad | logs/2026-12-25_refresh-chat-boot-v6.md |
 | 2026-12-25_stage0-m1-rust-core | 2026-12-25 | stage0-m1-rust-core | DONE | .gitignore, src/Cargo.toml, src/src/main.rs, logs/ | a01c2610ab036796e5329c8836637beb861fa82d | logs/2026-12-25_stage0-m1-rust-core.md |
+| 2026-12-25_stage0-m2-qexpr-checker | 2026-12-25 | stage0-m2-qexpr-checker | IN_PROGRESS | src/src/qexpr.rs, src/src/main.rs, logs/ | pending | logs/2026-12-25_stage0-m2-qexpr-checker.md |
