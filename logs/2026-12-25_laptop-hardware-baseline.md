@@ -37,5 +37,5 @@
 - Confirmed `profiles/` and `receipts/` NOT included in push.
 
 ## Status
-- **Status:** IN_PROGRESS (pending commit)
-- **Commit:** pending
+- **Status:** DONE
+- **Commit:** 01fdf6f87493996db06b0a04007a21aae71b2db4
