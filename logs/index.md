@@ -62,3 +62,4 @@ Rules:
 | 2026-12-25_stage0-m3-eval-exact | 2026-12-25 | stage0-m3-eval-exact | DONE | src/src/eval.rs, src/src/main.rs, logs/ | da5d76c99e9b2a34d7253cf68143158dcc06fb84 | logs/2026-12-25_stage0-m3-eval-exact.md |
 | 2026-12-25_stage0-m4-native-receipt | 2026-12-25 | stage0-m4-native-receipt | DONE | src/src/receipt.rs, src/src/eval.rs, src/src/main.rs, logs/ | 29a2638aac687ab18f1b62c199c56a11bef351ac | logs/2026-12-25_stage0-m4-native-receipt.md |
 | 2026-12-25_stage0-m5-exposer-cards | 2026-12-25 | stage0-m5-exposer-cards | DONE | src/src/exposer.rs, src/src/main.rs, logs/ | 78c333f39f3e3b4fa42ba53318075432029367bd | logs/2026-12-25_stage0-m5-exposer-cards.md |
+| 2026-12-25_spec-10-exposer-contract-v2 | 2026-12-25 | spec-10-exposer-contract-v2 | IN_PROGRESS | spec/10_exposer_contract.v2.md, spec/00_index.v2.md, logs/ | pending | logs/2026-12-25_spec-10-exposer-contract-v2.md |

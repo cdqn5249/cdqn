@@ -45,7 +45,7 @@ Every specification file follows:
 | 07_low_level_primitives.v2.md | 6 target primitives below A1-A9 (hardened MMIO/DMA/atomics/taint/mcu) | PUBLIC | ACTIVE | 07_low_level_primitives.v1.md |
 | 08_security_and_wire.v2.md | Optional wire/QCC extension (quorum fix, transcript KDF, allowlist) | LOCAL | ACTIVE (LOCAL) | 08_security_and_wire.v1.md |
 | 09_qir_primitives_and_explicitness.v1.md | 4 qir:v1 primitives, zero-implicity rule, open Qbypass/Qreuse contracts | PUBLIC | ACTIVE | — |
-| 10_exposer_contract.v1.md | Deterministic exposer, non-hashed why:, counterexamples, summary/audit views | PUBLIC | ACTIVE | — |
+| 10_exposer_contract.v2.md | Deterministic exposer, per-Qn card metric persistence, hash framing | PUBLIC | ACTIVE | 10_exposer_contract.v1.md |
 | 11_qir_opcodes_and_widths.v2.md | qir:v1 opcodes, widths, alg_id, explicit revocation/replacement, vectors | PUBLIC | ACTIVE | 11_qir_opcodes_and_widths.v1.md |
 | 12_symexpr_and_constructive_reals.v1.md | Closed SymExpr AST, proved e/pi/sqrt bounds, safe interval ops, refine | PUBLIC | ACTIVE | — |
 | 13_spec_logic_and_qm_rules.v1.md | Constructive/classical Spec logic, limits, prime conventions, Qm phi laws | PUBLIC | ACTIVE | — |
