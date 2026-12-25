@@ -59,4 +59,4 @@ Rules:
 | 2026-12-25_refresh-chat-boot-v6 | 2026-12-25 | chat-boot-refresh-v6 | DONE | logs/CHAT_BOOT.md (local), logs/ | 6c924c9d83a47f3569716a97077c1a02977af7ad | logs/2026-12-25_refresh-chat-boot-v6.md |
 | 2026-12-25_stage0-m1-rust-core | 2026-12-25 | stage0-m1-rust-core | DONE | .gitignore, src/Cargo.toml, src/src/main.rs, logs/ | a01c2610ab036796e5329c8836637beb861fa82d | logs/2026-12-25_stage0-m1-rust-core.md |
 | 2026-12-25_stage0-m2-qexpr-checker | 2026-12-25 | stage0-m2-qexpr-checker | DONE | src/src/qexpr.rs, src/src/main.rs, logs/ | 80c6bd6c3bf55a0fa5e49af42e14d3a5fdcfa5a7 | logs/2026-12-25_stage0-m2-qexpr-checker.md |
-| 2026-12-25_stage0-m3-eval-exact | 2026-12-25 | stage0-m3-eval-exact | IN_PROGRESS | src/src/eval.rs, src/src/main.rs, logs/ | pending | logs/2026-12-25_stage0-m3-eval-exact.md |
+| 2026-12-25_stage0-m3-eval-exact | 2026-12-25 | stage0-m3-eval-exact | DONE | src/src/eval.rs, src/src/main.rs, logs/ | da5d76c99e9b2a34d7253cf68143158dcc06fb84 | logs/2026-12-25_stage0-m3-eval-exact.md |

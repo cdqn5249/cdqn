@@ -42,5 +42,5 @@
 - Pushed files (only): `src/src/eval.rs`, `src/src/main.rs`, `logs/index.md`, `logs/2026-12-25_stage0-m3-eval-exact.md`.
 
 ## Status
-- **Status:** IN_PROGRESS (pending commit)
-- **Commit:** pending
+- **Status:** DONE
+- **Commit:** da5d76c99e9b2a34d7253cf68143158dcc06fb84
