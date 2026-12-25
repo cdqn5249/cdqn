@@ -20,5 +20,5 @@
 - Pushed files: `spec/10_exposer_contract.v2.md`, `spec/00_index.v2.md`, `logs/index.md`, `logs/2026-12-25_spec-10-exposer-contract-v2.md`.
 
 ## Status
-- **Status:** IN_PROGRESS (pending commit)
-- **Commit:** pending
+- **Status:** DONE
+- **Commit:** 5375a15c1cb45c26d0ca55ed4b5221b363573ed0
