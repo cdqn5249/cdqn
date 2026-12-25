@@ -45,3 +45,4 @@ Rules:
 | 2026-12-24_spec-13-logic-qm-rules | 2026-12-24 | spec-13-logic-qm-rules | DONE | spec/13_spec_logic_and_qm_rules.v1.md, spec/00_index.v2.md, logs/ | 290acde99792942334ad4f7b16b248c1bc726b6e | logs/2026-12-24_spec-13-logic-qm-rules.md |
 | 2026-12-25_refresh-chat-boot-v3 | 2026-12-25 | chat-boot-refresh-v3 | DONE | logs/CHAT_BOOT.md (local), logs/ | 38cf87cec9eb031c1b1b58688e909c45e06f0032 | logs/2026-12-25_refresh-chat-boot-v3.md |
 | 2026-12-25_laptop-hardware-baseline | 2026-12-25 | laptop-hw-baseline | DONE | profiles/laptop_baseline.qnl.profile (local), receipts/laptop_baseline.qnl.receipt (local), .gitignore, logs/ | 01fdf6f87493996db06b0a04007a21aae71b2db4 | logs/2026-12-25_laptop-hardware-baseline.md |
+| 2026-12-25_spec-14-qfootprint-proof-metrics | 2026-12-25 | spec-14-qfootprint-proof-metrics | IN_PROGRESS | spec/14_qfootprint_and_proof_metrics.v1.md, spec/00_index.v2.md, logs/ | pending | logs/2026-12-25_spec-14-qfootprint-proof-metrics.md |
