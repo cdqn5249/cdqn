@@ -2,6 +2,7 @@
 
 mod qexpr;
 mod eval;
+mod receipt;
 
 use std::hint::black_box;
 use std::time::Instant;
@@ -223,6 +224,41 @@ fn main() {
                 std::process::exit(1);
             }
         },
+        Some("receipt") => {
+            let st_cpu = receipt::measure_n5(|| {
+                black_box(run_cpu_int_ops(10_000_000));
+            });
+            let st_eval = receipt::measure_n5(|| {
+                black_box(eval::run_examples_report().expect("eval examples must succeed"));
+            });
+            let (doc, tip) = receipt::build_receipt_doc(&[
+                ("cpu_int_10m_native", "Val", &st_cpu),
+                ("eval_examples_exact", "Val", &st_eval),
+            ]);
+            if let Err(err) = receipt::verify_receipt_chain(&doc) {
+                eprintln!("ERR receipt verify: {err}");
+                std::process::exit(1);
+            }
+            let dir = r"..\receipts";
+            let path = r"..\receipts\stage0_native.qnl.receipt";
+            if let Err(e) = std::fs::create_dir_all(dir) {
+                eprintln!("ERR io: {dir}: {e}");
+                std::process::exit(1);
+            }
+            if let Err(e) = std::fs::write(path, &doc) {
+                eprintln!("ERR io: {path}: {e}");
+                std::process::exit(1);
+            }
+            println!("OK receipt={path} records=2 tip=0x{tip}");
+            println!(
+                "cpu_int_10m_native: warmup=1 N=5 outcome=Val [{:.3}, {:.3}, {:.3}] min_p50_max_ms",
+                st_cpu.min_ms, st_cpu.p50_ms, st_cpu.max_ms
+            );
+            println!(
+                "eval_examples_exact: warmup=1 N=5 outcome=Val [{:.3}, {:.3}, {:.3}] min_p50_max_ms",
+                st_eval.min_ms, st_eval.p50_ms, st_eval.max_ms
+            );
+        }
         Some("check") => {
             let Some(path) = args.get(2) else {
                 eprintln!("usage: qnlangc-stage0 check <path.qnl>");
@@ -248,7 +284,7 @@ fn main() {
         }
         _ => {
             println!(
-                "qnlangc-stage0 0.1.0 (use `cargo test`, `bench`, `check <path.qnl>`, or `eval-examples`)"
+                "qnlangc-stage0 0.1.0 (use `cargo test`, `bench`, `check <path.qnl>`, `eval-examples`, or `receipt`)"
             );
         }
     }

@@ -217,8 +217,9 @@ pub fn run_examples_report() -> Result<String, EvalHalt> {
     let (ex2_z4, f_z4) = eval_check_e_gt_2718(4, f)?;
     let (ex2_z12, f_z12) = eval_check_e_gt_2718(12, f_z4)?;
 
+    let one = Scaled2::new(1, 0, 8, 64)?;
     let vec = [
-        Scaled2::new(4, 4, 8, 64)?,
+        Scaled2::new(4, 4, 8, 64)?.mul_chk(one, 8, 64)?,
         Scaled2::new(8, 4, 8, 64)?,
         Scaled2::new(16, 4, 8, 64)?,
         Scaled2::new(4, 4, 8, 64)?,
