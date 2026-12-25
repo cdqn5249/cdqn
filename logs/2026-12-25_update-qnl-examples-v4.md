@@ -22,5 +22,5 @@
 - Pushed files (only): `examples/README.md`, `examples/01_div_qr_exact_int.qnl`, `examples/02_exact_real_refine_e.qnl`, `examples/03_tensor_share_loop.qnl`, `logs/index.md`, `logs/2026-12-25_update-qnl-examples-v4.md`.
 
 ## Status
-- **Status:** IN_PROGRESS (pending commit)
-- **Commit:** pending
+- **Status:** DONE
+- **Commit:** 5817ae60c382ac864abfe84dabdc7cdc088819a2

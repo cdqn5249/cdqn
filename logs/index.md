@@ -50,4 +50,4 @@ Rules:
 | 2026-12-25_add-qnl-examples | 2026-12-25 | qnl-examples | DONE | examples/, logs/ | 3281df9f4cc94819e0a1703804624b91a986b073 | logs/2026-12-25_add-qnl-examples.md |
 | 2026-12-25_spec-02-artifacts-qexpr-v4 | 2026-12-25 | spec-02-artifacts-qexpr-v4 | DONE | spec/02_artifacts_and_qexpr.v4.md, spec/00_index.v2.md, logs/ | 1d17c0bf5d396f04b2db4937bb49172583224747 | logs/2026-12-25_spec-02-artifacts-qexpr-v4.md |
 | 2026-12-25_spec-15-modules-imports-packages | 2026-12-25 | spec-15-modules-imports-packages | DONE | spec/15_modules_imports_and_packages.v1.md, spec/00_index.v2.md, logs/ | fa9d4a53531d635ffca9401f21050f4162b18b70 | logs/2026-12-25_spec-15-modules-imports-packages.md |
-| 2026-12-25_update-qnl-examples-v4 | 2026-12-25 | qnl-examples-v4 | IN_PROGRESS | examples/, logs/ | pending | logs/2026-12-25_update-qnl-examples-v4.md |
+| 2026-12-25_update-qnl-examples-v4 | 2026-12-25 | qnl-examples-v4 | DONE | examples/, logs/ | 5817ae60c382ac864abfe84dabdc7cdc088819a2 | logs/2026-12-25_update-qnl-examples-v4.md |
