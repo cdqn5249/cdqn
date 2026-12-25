@@ -44,3 +44,4 @@ Rules:
 | 2026-12-24_spec-12-symexpr-reals | 2026-12-24 | spec-12-symexpr-reals | DONE | spec/12_symexpr_and_constructive_reals.v1.md, spec/00_index.v2.md, logs/ | 8a4b368dbcedf890bc77b0dc5708cd81a8eb37af | logs/2026-12-24_spec-12-symexpr-reals.md |
 | 2026-12-24_spec-13-logic-qm-rules | 2026-12-24 | spec-13-logic-qm-rules | DONE | spec/13_spec_logic_and_qm_rules.v1.md, spec/00_index.v2.md, logs/ | 290acde99792942334ad4f7b16b248c1bc726b6e | logs/2026-12-24_spec-13-logic-qm-rules.md |
 | 2026-12-25_refresh-chat-boot-v3 | 2026-12-25 | chat-boot-refresh-v3 | DONE | logs/CHAT_BOOT.md (local), logs/ | 38cf87cec9eb031c1b1b58688e909c45e06f0032 | logs/2026-12-25_refresh-chat-boot-v3.md |
+| 2026-12-25_laptop-hardware-baseline | 2026-12-25 | laptop-hw-baseline | IN_PROGRESS | profiles/laptop_baseline.qnl.profile (local), receipts/laptop_baseline.qnl.receipt (local), .gitignore, logs/ | pending | logs/2026-12-25_laptop-hardware-baseline.md |
