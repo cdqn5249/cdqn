@@ -60,4 +60,4 @@ Rules:
 | 2026-12-25_stage0-m1-rust-core | 2026-12-25 | stage0-m1-rust-core | DONE | .gitignore, src/Cargo.toml, src/src/main.rs, logs/ | a01c2610ab036796e5329c8836637beb861fa82d | logs/2026-12-25_stage0-m1-rust-core.md |
 | 2026-12-25_stage0-m2-qexpr-checker | 2026-12-25 | stage0-m2-qexpr-checker | DONE | src/src/qexpr.rs, src/src/main.rs, logs/ | 80c6bd6c3bf55a0fa5e49af42e14d3a5fdcfa5a7 | logs/2026-12-25_stage0-m2-qexpr-checker.md |
 | 2026-12-25_stage0-m3-eval-exact | 2026-12-25 | stage0-m3-eval-exact | DONE | src/src/eval.rs, src/src/main.rs, logs/ | da5d76c99e9b2a34d7253cf68143158dcc06fb84 | logs/2026-12-25_stage0-m3-eval-exact.md |
-| 2026-12-25_stage0-m4-native-receipt | 2026-12-25 | stage0-m4-native-receipt | IN_PROGRESS | src/src/receipt.rs, src/src/eval.rs, src/src/main.rs, logs/ | pending | logs/2026-12-25_stage0-m4-native-receipt.md |
+| 2026-12-25_stage0-m4-native-receipt | 2026-12-25 | stage0-m4-native-receipt | DONE | src/src/receipt.rs, src/src/eval.rs, src/src/main.rs, logs/ | 29a2638aac687ab18f1b62c199c56a11bef351ac | logs/2026-12-25_stage0-m4-native-receipt.md |
