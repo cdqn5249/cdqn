@@ -20,5 +20,5 @@
 - Pushed files: `spec/14_qfootprint_and_proof_metrics.v2.md`, `spec/00_index.v2.md`, `logs/index.md`, `logs/2026-12-25_spec-14-qfootprint-proof-metrics-v2.md`.
 
 ## Status
-- **Status:** IN_PROGRESS (pending commit)
-- **Commit:** pending
+- **Status:** DONE
+- **Commit:** 6ebf625ab35e7e0b00b8ea0c457a8fd3c2c37f22
