@@ -48,3 +48,4 @@ Rules:
 | 2026-12-25_spec-14-qfootprint-proof-metrics | 2026-12-25 | spec-14-qfootprint-proof-metrics | DONE | spec/14_qfootprint_and_proof_metrics.v1.md, spec/00_index.v2.md, logs/ | 2ffead9bb627d50334aa0c33442cec79a188e052 | logs/2026-12-25_spec-14-qfootprint-proof-metrics.md |
 | 2026-12-25_spec-14-qfootprint-proof-metrics-v2 | 2026-12-25 | spec-14-qfootprint-proof-metrics-v2 | DONE | spec/14_qfootprint_and_proof_metrics.v2.md, spec/00_index.v2.md, logs/ | 6ebf625ab35e7e0b00b8ea0c457a8fd3c2c37f22 | logs/2026-12-25_spec-14-qfootprint-proof-metrics-v2.md |
 | 2026-12-25_add-qnl-examples | 2026-12-25 | qnl-examples | DONE | examples/, logs/ | 3281df9f4cc94819e0a1703804624b91a986b073 | logs/2026-12-25_add-qnl-examples.md |
+| 2026-12-25_spec-02-artifacts-qexpr-v4 | 2026-12-25 | spec-02-artifacts-qexpr-v4 | IN_PROGRESS | spec/02_artifacts_and_qexpr.v4.md, spec/00_index.v2.md, logs/ | pending | logs/2026-12-25_spec-02-artifacts-qexpr-v4.md |

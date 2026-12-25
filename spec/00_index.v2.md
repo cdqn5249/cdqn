@@ -37,7 +37,7 @@ Every specification file follows:
 | :--- | :--- | :--- | :--- | :--- |
 | `00_index.v2.md` | Index, naming, immutability, visibility, dep hygiene | `PUBLIC` | `ACTIVE` | `00_index.v1.md` |
 | 01_scope_and_epistemics.v2.md | Formal Code vs. Qm vs. Measured/Grounded (complete table, refutation) | PUBLIC | ACTIVE | 01_scope_and_epistemics.v1.md |
-| 02_artifacts_and_qexpr.v3.md | *.qnl suffixes, printable/binary headers, strict explicit Qexpr, notation | PUBLIC | ACTIVE | 02_artifacts_and_qexpr.v1.md, 02_artifacts_and_qexpr.v2.md |
+| 02_artifacts_and_qexpr.v4.md | *.qnl suffixes, headers, bijective 1:1 zero-overloading Qexpr, notation | PUBLIC | ACTIVE | 02_artifacts_and_qexpr.v1.md, 02_artifacts_and_qexpr.v2.md, 02_artifacts_and_qexpr.v3.md |
 | 03_carrier_and_numerics.v2.md | Unit I, sign rules, subadditive γ, W floor, happens-before ≺, Scaled/Rat/ExactReal/Mod | PUBLIC | ACTIVE | 03_carrier_and_numerics.v1.md |
 | 04_types_and_axioms.v2.md | 5-axis type, decidability, A1–A9, explicit-precondition bounds | PUBLIC | ACTIVE | 04_types_and_axioms.v1.md |
 | 05_halting_and_resume.v2.md | Fuel split, traps, Gödel premise, authenticated *.qnl.wal resume | PUBLIC | ACTIVE | 05_halting_and_resume.v1.md |
