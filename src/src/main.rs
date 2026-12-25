@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 mod qexpr;
+mod eval;
 
 use std::hint::black_box;
 use std::time::Instant;
@@ -215,6 +216,13 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(|s| s.as_str()) {
         Some("bench") => bench_cpu_int(),
+        Some("eval-examples") => match eval::run_examples_report() {
+            Ok(report) => println!("{report}"),
+            Err(err) => {
+                eprintln!("ERR {err:?}");
+                std::process::exit(1);
+            }
+        },
         Some("check") => {
             let Some(path) = args.get(2) else {
                 eprintln!("usage: qnlangc-stage0 check <path.qnl>");
@@ -240,7 +248,7 @@ fn main() {
         }
         _ => {
             println!(
-                "qnlangc-stage0 0.1.0 (use `cargo test`, `bench`, or `check <path.qnl>`)"
+                "qnlangc-stage0 0.1.0 (use `cargo test`, `bench`, `check <path.qnl>`, or `eval-examples`)"
             );
         }
     }
