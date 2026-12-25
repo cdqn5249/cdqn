@@ -20,5 +20,5 @@
 - Pushed files: `spec/04_types_and_axioms.v3.md`, `spec/00_index.v2.md`, `logs/index.md`, `logs/2026-12-25_spec-04-types-axioms-v3.md`.
 
 ## Status
-- **Status:** IN_PROGRESS (pending commit)
-- **Commit:** pending
+- **Status:** DONE
+- **Commit:** 65ca38a268cd831aef61006e57ccbcb1f8dd3e86

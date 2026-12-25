@@ -52,4 +52,4 @@ Rules:
 | 2026-12-25_spec-15-modules-imports-packages | 2026-12-25 | spec-15-modules-imports-packages | DONE | spec/15_modules_imports_and_packages.v1.md, spec/00_index.v2.md, logs/ | fa9d4a53531d635ffca9401f21050f4162b18b70 | logs/2026-12-25_spec-15-modules-imports-packages.md |
 | 2026-12-25_update-qnl-examples-v4 | 2026-12-25 | qnl-examples-v4 | DONE | examples/, logs/ | 5817ae60c382ac864abfe84dabdc7cdc088819a2 | logs/2026-12-25_update-qnl-examples-v4.md |
 | 2026-12-25_refresh-chat-boot-v4 | 2026-12-25 | chat-boot-refresh-v4 | DONE | logs/CHAT_BOOT.md (local), logs/ | d27b8cd0bfac8821ee6dfec19ca5dd10234150bc | logs/2026-12-25_refresh-chat-boot-v4.md |
-| 2026-12-25_spec-04-types-axioms-v3 | 2026-12-25 | spec-04-types-axioms-v3 | IN_PROGRESS | spec/04_types_and_axioms.v3.md, spec/00_index.v2.md, logs/ | pending | logs/2026-12-25_spec-04-types-axioms-v3.md |
+| 2026-12-25_spec-04-types-axioms-v3 | 2026-12-25 | spec-04-types-axioms-v3 | DONE | spec/04_types_and_axioms.v3.md, spec/00_index.v2.md, logs/ | 65ca38a268cd831aef61006e57ccbcb1f8dd3e86 | logs/2026-12-25_spec-04-types-axioms-v3.md |
