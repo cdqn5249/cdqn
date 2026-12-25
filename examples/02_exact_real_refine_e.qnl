@@ -1,0 +1,36 @@
+QNL:SRC:1
+# Example 02: Compare ExactReal(e) vs 2718/1000 with explicit refine on Indeterminate (Spec 12 v1)
+
+template @real_s0 [supp: {s0}, cap: none, fuel: (steps: 2, W: 2, T: 2, recovery: 0, b_max: 512, z_max: 24)]
+
+fn @check_e_gt(%f0: Fuel) -> (Variant[Exact(Bool), StillIndeterminate(ExactReal)], Fuel)
+  [supp: {s0}, cap: none, fuel: (steps: 24, W: 24, T: 24, recovery: 0, b_max: 1024, z_max: 24),
+   why: "Avoids silent float rounding: if bracket width contains 0 at z=4, spend explicit fuel to refine to z=12."] {
+  %e0 = const(SymExpr::Const(e), z: 4) [use: @real_s0, val: ExactReal]
+  %r0 = const_rat(2718, 1000) [use: @real_s0, val: Rat]
+  %rhs = to_exact_real(%r0, z: 4) [use: @real_s0, val: ExactReal]
+  %diff = sub(%e0, %rhs, mode: checked) [use: @real_s0, val: ExactReal]
+  %z0 = const(SymExpr::LitRat(0, 1), z: 4) [use: @real_s0, val: ExactReal]
+  %c0 = cmp(gt, %diff, %z0) [use: @real_s0, val: Bool3]
+  %res, %f_end = match(%c0) {
+    True(b) => {
+      %v1 = variant(Exact, b) [use: @real_s0, val: Variant[Exact(Bool), StillIndeterminate(ExactReal)]]
+      ret(%v1, %f0)
+    }
+    False(b) => {
+      %v2 = variant(Exact, b) [use: @real_s0, val: Variant[Exact(Bool), StillIndeterminate(ExactReal)]]
+      ret(%v2, %f0)
+    }
+    Indeterminate(_) => {
+      %diff1, %f1 = refine(%diff, 12, %f0) [use: @real_s0, val: (ExactReal, Fuel)]
+      %c1 = cmp(gt, %diff1, %z0) [use: @real_s0, val: Bool3]
+      %v3 = match(%c1) {
+        True(b) => variant(Exact, b)
+        False(b) => variant(Exact, b)
+        Indeterminate(_) => variant(StillIndeterminate, %diff1)
+      } [use: @real_s0, val: Variant[Exact(Bool), StillIndeterminate(ExactReal)]]
+      ret(%v3, %f1)
+    }
+  } [use: @real_s0, val: (Variant[Exact(Bool), StillIndeterminate(ExactReal)], Fuel)]
+  ret(%res, %f_end) [use: @real_s0, val: (Variant[Exact(Bool), StillIndeterminate(ExactReal)], Fuel)]
+}

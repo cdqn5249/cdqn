@@ -1,0 +1,21 @@
+QNL:SRC:1
+# Example 03: Bounded Tensor contraction, 1-vertex static loop, Qbypass marker, single-source share (Spec 04/09/11)
+
+template @s0_share [supp: {s0}, cap: share, fuel: (steps: 2, W: 4, T: 2, recovery: 0, b_max: 256, z_max: 8)]
+
+fn @accum_and_share(%vec: Tensor[Scaled[2, 4], [4]], %ones: Tensor[Scaled[2, 4], [4]], %f0: Fuel)
+  -> (Scaled[2, 4], Fuel)
+  [supp: {s0}, cap: share, fuel: (steps: 16, W: 32, T: 16, recovery: 0, b_max: 512, z_max: 8),
+   why: "Single-source precondition supp={s0} satisfies A4 cut floor W >= H*gamma({s0,s1,s2})."] {
+  %init = const(0, z: 4) [use: @s0_share, val: Scaled[2, 4]]
+  %one = const(1, z: 0) [use: @s0_share, val: Scaled[2, 4]]
+  %acc, %f1 = loop(4, idx: %i, state: %s = %init) {
+    %x = tensor_idx(%vec, %i) [use: @s0_share, val: Scaled[2, 4]]
+    %w_raw = mul(%x, %one, mode: checked) [use: @s0_share, val: Scaled[2, 4]]
+    %w = rewrite(rule_id: mul_one_scaled, %w_raw -> %x) [use: @s0_share, val: Scaled[2, 4]]
+    %s_next = add(%s, %w, mode: checked) [use: @s0_share, val: Scaled[2, 4]]
+    ret(%s_next)
+  } [use: @s0_share, durable: false, val: (Scaled[2, 4], Fuel)]
+  %shared = share(%acc, {s0, s1, s2}) [supp: {s0, s1, s2}, cap: share, fuel: (steps: 1, W: 16, T: 4, recovery: 0, b_max: 256, z_max: 8), val: Scaled[2, 4]]
+  ret(%shared, %f1) [supp: {s0, s1, s2}, cap: share, fuel: (steps: 1, W: 1, T: 1, recovery: 0, b_max: 64, z_max: 8), val: (Scaled[2, 4], Fuel)]
+}
