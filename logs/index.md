@@ -56,4 +56,4 @@ Rules:
 | 2026-12-25_refresh-chat-boot-v5 | 2026-12-25 | chat-boot-refresh-v5 | DONE | logs/CHAT_BOOT.md (local), logs/ | ae6d527427c5b0dd78e31bc02eea1c40d453ba43 | logs/2026-12-25_refresh-chat-boot-v5.md |
 | 2026-12-25_proofs-core-part1 | 2026-12-25 | proofs-core-part1 | DONE | proofs/qn_core_theorems_part1.lean, logs/ | ddcda3cb33d22af8cf03731e5a53318c55f26c8a | logs/2026-12-25_proofs-core-part1.md |
 | 2026-12-25_proofs-core-part2 | 2026-12-25 | proofs-core-part2 | DONE | proofs/qn_core_theorems_part2.lean, logs/ | 9dd6d14c3cf19d8dfbd04077aafd6d5cc9b9fee8 | logs/2026-12-25_proofs-core-part2.md |
-| 2026-12-25_refresh-chat-boot-v6 | 2026-12-25 | chat-boot-refresh-v6 | IN_PROGRESS | logs/CHAT_BOOT.md (local), logs/ | pending | logs/2026-12-25_refresh-chat-boot-v6.md |
+| 2026-12-25_refresh-chat-boot-v6 | 2026-12-25 | chat-boot-refresh-v6 | DONE | logs/CHAT_BOOT.md (local), logs/ | 6c924c9d83a47f3569716a97077c1a02977af7ad | logs/2026-12-25_refresh-chat-boot-v6.md |
