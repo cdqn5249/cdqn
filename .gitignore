@@ -4,3 +4,4 @@ spec/08_security_and_wire.v2.md
 review/
 profiles/*.qnl.*
 receipts/*.qnl.*
+src/target/
