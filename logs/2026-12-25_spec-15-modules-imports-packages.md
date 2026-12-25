@@ -20,5 +20,5 @@
 - Pushed files: `spec/15_modules_imports_and_packages.v1.md`, `spec/00_index.v2.md`, `logs/index.md`, `logs/2026-12-25_spec-15-modules-imports-packages.md`.
 
 ## Status
-- **Status:** IN_PROGRESS (pending commit)
-- **Commit:** pending
+- **Status:** DONE
+- **Commit:** fa9d4a53531d635ffca9401f21050f4162b18b70
