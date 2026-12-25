@@ -1,21 +1,21 @@
 QNL:SRC:1
-# Example 03: Bounded Tensor contraction, 1-vertex static loop, Qbypass marker, single-source share (Spec 04/09/11)
+# Example 03 (v4): Bounded Tensor, 1-vertex loop w/ carried fuel, Qbypass rewrite, single-source share
 
-template @s0_share [supp: {s0}, cap: share, fuel: (steps: 2, W: 4, T: 2, recovery: 0, b_max: 256, z_max: 8)]
+template $s0_share [site=@(s0), cap=share, fuel=(2,4,2,0,256,8)]
 
-fn @accum_and_share(%vec: Tensor[Scaled[2, 4], [4]], %ones: Tensor[Scaled[2, 4], [4]], %f0: Fuel)
-  -> (Scaled[2, 4], Fuel)
-  [supp: {s0}, cap: share, fuel: (steps: 16, W: 32, T: 16, recovery: 0, b_max: 512, z_max: 8),
-   why: "Single-source precondition supp={s0} satisfies A4 cut floor W >= H*gamma({s0,s1,s2})."] {
-  %init = const(0, z: 4) [use: @s0_share, val: Scaled[2, 4]]
-  %one = const(1, z: 0) [use: @s0_share, val: Scaled[2, 4]]
-  %acc, %f1 = loop(4, idx: %i, state: %s = %init) {
-    %x = tensor_idx(%vec, %i) [use: @s0_share, val: Scaled[2, 4]]
-    %w_raw = mul(%x, %one, mode: checked) [use: @s0_share, val: Scaled[2, 4]]
-    %w = rewrite(rule_id: mul_one_scaled, %w_raw -> %x) [use: @s0_share, val: Scaled[2, 4]]
-    %s_next = add(%s, %w, mode: checked) [use: @s0_share, val: Scaled[2, 4]]
-    ret(%s_next)
-  } [use: @s0_share, durable: false, val: (Scaled[2, 4], Fuel)]
-  %shared = share(%acc, {s0, s1, s2}) [supp: {s0, s1, s2}, cap: share, fuel: (steps: 1, W: 16, T: 4, recovery: 0, b_max: 256, z_max: 8), val: Scaled[2, 4]]
-  ret(%shared, %f1) [supp: {s0, s1, s2}, cap: share, fuel: (steps: 1, W: 1, T: 1, recovery: 0, b_max: 64, z_max: 8), val: (Scaled[2, 4], Fuel)]
+export fn $accum_and_share(%vec : Tensor<Scaled<2,4>, 4>, %f0 : Fuel) -> (Scaled<2,4>, Fuel)
+  [site=@(s0), cap=share, fuel=(16,32,16,0,512,8),
+   why="Single-source site @(s0) satisfies A4 cut floor; loop threads fuel %f_s explicitly"] {
+  %init : Scaled<2,4> = lit(0, z=4) [use=$s0_share]
+  %one  : Scaled<2,4> = lit(1, z=4) [use=$s0_share]
+  %acc,%f1 : Scaled<2,4>, Fuel = loop(4, idx=%i, state=(%s=%init, %f_s=%f0)) {
+    %x      : Scaled<2,4> = tensor_idx(%vec, %i)                [use=$s0_share]
+    %w_raw  : Scaled<2,4> = mul_chk(%x, %one)                   [use=$s0_share]
+    %w      : Scaled<2,4> = rewrite(mul_one_scaled, %w_raw, %x) [use=$s0_share]
+    %s_next : Scaled<2,4> = add_chk(%s, %w)                     [use=$s0_share]
+    %f_next : Fuel        = sub_chk(%f_s, 1)                    [use=$s0_share]
+    ret(%s_next, %f_next)                                       [use=$s0_share]
+  } [use=$s0_share, durable=false]
+  %shared : Scaled<2,4> = share(%acc, @(s0,s1,s2)) [site=@(s0,s1,s2), cap=share, fuel=(1,16,4,0,256,8)]
+  ret(%shared, %f1) [site=@(s0,s1,s2), cap=share, fuel=(1,1,1,0,64,8)]
 }

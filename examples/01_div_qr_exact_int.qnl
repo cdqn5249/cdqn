@@ -1,18 +1,14 @@
 QNL:SRC:1
-# Example 01: Exact integer check inside rationals via div_qr remainder (Spec 03 v2 / 11 v2)
+# Example 01 (v4): Exact integer test via div_qr remainder (Spec 02 v4 / 03 v2 / 11 v2)
 
-template @local_cpu [supp: {s0}, cap: none, fuel: (steps: 1, W: 1, T: 1, recovery: 0, b_max: 64, z_max: 0)]
+template $cpu [site=@(s0), cap=none, fuel=(1,1,1,0,64,0)]
 
-fn @is_exact_int(%num: Int[64], %den: Int[64], %f0: Fuel) -> (Bool, Fuel)
-  [supp: {s0}, cap: none, fuel: (steps: 6, W: 6, T: 6, recovery: 0, b_max: 128, z_max: 0),
-   why: "Inside Q, p/q is an integer iff remainder r == 0; den == 0 halts with Trap(DivByZero) instead of UB."] {
-  %zero = const(0) [use: @local_cpu, val: Int[64]]
-  %q, %r = div_qr(%num, %den) [use: @local_cpu, val: (Int[64], Int[64])]
-  %is_zero = cmp(eq, %r, %zero) [use: @local_cpu, val: Bool]
-  %out = match(%is_zero) {
-    True => %is_zero
-    False => %is_zero
-  } [use: @local_cpu, val: Bool]
-  %f1 = sub(%f0, 4, mode: checked) [use: @local_cpu, val: Fuel]
-  ret(%out, %f1) [use: @local_cpu, val: (Bool, Fuel)]
+export fn $is_exact_int(%num : Int<64>, %den : Int<64>, %f0 : Fuel) -> (Bool, Fuel)
+  [site=@(s0), cap=none, fuel=(6,6,6,0,128,0),
+   why="Inside Q, p/q is an integer iff remainder r is 0; den of 0 halts Trap(DivByZero)"] {
+  %z    : Int<64>          = lit(0)             [use=$cpu]
+  %q,%r : Int<64>, Int<64> = div_qr(%num, %den) [use=$cpu]
+  %ok   : Bool             = cmp_eq(%r, %z)     [use=$cpu]
+  %f1   : Fuel             = sub_chk(%f0, 4)    [use=$cpu]
+  ret(%ok, %f1)                                 [use=$cpu]
 }
