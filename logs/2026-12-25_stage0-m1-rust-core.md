@@ -36,5 +36,5 @@
 - Pushed files (only): `.gitignore`, `src/Cargo.toml`, `src/src/main.rs`, `logs/index.md`, `logs/2026-12-25_stage0-m1-rust-core.md`.
 
 ## Status
-- **Status:** IN_PROGRESS (pending commit)
-- **Commit:** pending
+- **Status:** DONE
+- **Commit:** a01c2610ab036796e5329c8836637beb861fa82d
