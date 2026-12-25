@@ -36,5 +36,5 @@
 - Pushed files (only): `src/src/qexpr.rs`, `src/src/main.rs`, `logs/index.md`, `logs/2026-12-25_stage0-m2-qexpr-checker.md`.
 
 ## Status
-- **Status:** IN_PROGRESS (pending commit)
-- **Commit:** pending
+- **Status:** DONE
+- **Commit:** 80c6bd6c3bf55a0fa5e49af42e14d3a5fdcfa5a7
