@@ -4,6 +4,7 @@ mod qexpr;
 mod eval;
 mod receipt;
 mod exposer;
+mod wal;
 
 use std::hint::black_box;
 use std::time::Instant;
@@ -260,6 +261,13 @@ fn main() {
                 st_eval.min_ms, st_eval.p50_ms, st_eval.max_ms
             );
         }
+        Some("wal-demo") => match wal::run_wal_demo() {
+            Ok(line) => println!("{line}"),
+            Err(err) => {
+                eprintln!("ERR {err:?}");
+                std::process::exit(1);
+            }
+        },
         Some("expose") => {
             let Some(path) = args.get(2) else {
                 eprintln!("usage: qnlangc-stage0 expose <path.qnl> [summary|audit]");
@@ -316,7 +324,7 @@ fn main() {
         }
         _ => {
             println!(
-                "qnlangc-stage0 0.1.0 (use `cargo test`, `bench`, `check <path.qnl>`, `eval-examples`, `receipt`, or `expose <path.qnl> [summary|audit]`)"
+                "qnlangc-stage0 0.1.0 (use `cargo test`, `bench`, `check <path.qnl>`, `eval-examples`, `receipt`, `expose <path.qnl> [summary|audit]`, or `wal-demo`)"
             );
         }
     }
