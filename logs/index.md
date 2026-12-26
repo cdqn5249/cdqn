@@ -72,4 +72,4 @@ Rules:
 | 2026-12-26_spec-16-qir-binary-io | 2026-12-26 | spec-16-qir-binary-io | DONE | spec/16_qir_binary_and_host_io.v1.md, spec/00_index.v2.md, logs/ | 89f39b7b993d62580e22cf1718a5cb497b24adfe | logs/2026-12-26_spec-16-qir-binary-io.md |
 | 2026-12-26_spec-17-opcode-signatures | 2026-12-26 | spec-17-opcode-signatures | DONE | spec/17_opcode_type_signatures.v1.md, spec/00_index.v2.md, logs/ | b9b0a12e4225bddc60e3ee1b773f5bb9f9e27b4d | logs/2026-12-26_spec-17-opcode-signatures.md |
 | 2026-12-26_stage0-m10a-qir-bin | 2026-12-26 | stage0-m10a-qir-bin | DONE | src/src/qir_bin.rs, src/src/main.rs, logs/ | a8f02790bb6cd63015c2d0579804fa7b375670fb | logs/2026-12-26_stage0-m10a-qir-bin.md |
-| 2026-12-26_stage0-m10b-qexpr-runner | 2026-12-26 | stage0-m10b-qexpr-runner | IN_PROGRESS | src/src/runner.rs, src/src/main.rs, logs/ | pending | logs/2026-12-26_stage0-m10b-qexpr-runner.md |
+| 2026-12-26_stage0-m10b-qexpr-runner | 2026-12-26 | stage0-m10b-qexpr-runner | DONE | src/src/runner.rs, src/src/main.rs, logs/ | 73b4245c100ea5813771c95b6d122a62be8cd8f5 | logs/2026-12-26_stage0-m10b-qexpr-runner.md |
