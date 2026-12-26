@@ -20,5 +20,5 @@
 - Pushed files: `spec/17_opcode_type_signatures.v1.md`, `spec/00_index.v2.md`, `logs/index.md`, `logs/2026-12-26_spec-17-opcode-signatures.md`.
 
 ## Status
-- **Status:** IN_PROGRESS (pending commit)
-- **Commit:** pending
+- **Status:** DONE
+- **Commit:** b9b0a12e4225bddc60e3ee1b773f5bb9f9e27b4d
