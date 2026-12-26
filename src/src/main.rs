@@ -5,6 +5,7 @@ mod eval;
 mod receipt;
 mod exposer;
 mod wal;
+mod cache;
 
 use std::hint::black_box;
 use std::time::Instant;
@@ -12,8 +13,7 @@ use std::time::Instant;
 const QIR_MAGIC: &[u8; 7] = b"QNL\0QIR";
 const QIR_VERSION_V1: u8 = 0x01;
 const SRC_HEADER: &str = "QNL:SRC:1\n";
-#[cfg(test)]
-const DEFAULT_ALG_ALLOWLIST: &[u8] = &[0x02, 0x03, 0x04, 0x05, 0x10];
+pub const DEFAULT_ALG_ALLOWLIST: &[u8] = &[0x02, 0x03, 0x04, 0x05, 0x10];
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Trap {
@@ -268,6 +268,13 @@ fn main() {
                 std::process::exit(1);
             }
         },
+        Some("cache-demo") => match cache::run_cache_demo() {
+            Ok(line) => println!("{line}"),
+            Err(err) => {
+                eprintln!("ERR {err}");
+                std::process::exit(1);
+            }
+        },
         Some("expose") => {
             let Some(path) = args.get(2) else {
                 eprintln!("usage: qnlangc-stage0 expose <path.qnl> [summary|audit]");
@@ -324,7 +331,7 @@ fn main() {
         }
         _ => {
             println!(
-                "qnlangc-stage0 0.1.0 (use `cargo test`, `bench`, `check <path.qnl>`, `eval-examples`, `receipt`, `expose <path.qnl> [summary|audit]`, or `wal-demo`)"
+                "qnlangc-stage0 0.1.0 (use `cargo test`, `bench`, `check <path.qnl>`, `eval-examples`, `receipt`, `expose <path.qnl> [summary|audit]`, `wal-demo`, or `cache-demo`)"
             );
         }
     }

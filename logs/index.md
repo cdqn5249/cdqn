@@ -64,3 +64,4 @@ Rules:
 | 2026-12-25_stage0-m5-exposer-cards | 2026-12-25 | stage0-m5-exposer-cards | DONE | src/src/exposer.rs, src/src/main.rs, logs/ | 78c333f39f3e3b4fa42ba53318075432029367bd | logs/2026-12-25_stage0-m5-exposer-cards.md |
 | 2026-12-25_spec-10-exposer-contract-v2 | 2026-12-25 | spec-10-exposer-contract-v2 | DONE | spec/10_exposer_contract.v2.md, spec/00_index.v2.md, logs/ | 5375a15c1cb45c26d0ca55ed4b5221b363573ed0 | logs/2026-12-25_spec-10-exposer-contract-v2.md |
 | 2026-12-26_stage0-m6-wal | 2026-12-26 | stage0-m6-wal | DONE | src/src/wal.rs, src/src/main.rs, logs/ | a933cf2246e79c3e38074214147203f0303097af | logs/2026-12-26_stage0-m6-wal.md |
+| 2026-12-26_stage0-m7-updep-cache | 2026-12-26 | stage0-m7-updep-cache | IN_PROGRESS | src/src/cache.rs, src/src/main.rs, logs/ | pending | logs/2026-12-26_stage0-m7-updep-cache.md |
