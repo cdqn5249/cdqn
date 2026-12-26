@@ -73,3 +73,4 @@ Rules:
 | 2026-12-26_spec-17-opcode-signatures | 2026-12-26 | spec-17-opcode-signatures | DONE | spec/17_opcode_type_signatures.v1.md, spec/00_index.v2.md, logs/ | b9b0a12e4225bddc60e3ee1b773f5bb9f9e27b4d | logs/2026-12-26_spec-17-opcode-signatures.md |
 | 2026-12-26_stage0-m10a-qir-bin | 2026-12-26 | stage0-m10a-qir-bin | DONE | src/src/qir_bin.rs, src/src/main.rs, logs/ | a8f02790bb6cd63015c2d0579804fa7b375670fb | logs/2026-12-26_stage0-m10a-qir-bin.md |
 | 2026-12-26_stage0-m10b-qexpr-runner | 2026-12-26 | stage0-m10b-qexpr-runner | DONE | src/src/runner.rs, src/src/main.rs, logs/ | 73b4245c100ea5813771c95b6d122a62be8cd8f5 | logs/2026-12-26_stage0-m10b-qexpr-runner.md |
+| 2026-12-26_spec-18-wtc-proof-terms | 2026-12-26 | spec-18-wtc-proof-terms | IN_PROGRESS | spec/18_wtc_proof_terms.v1.md, spec/00_index.v2.md, logs/ | pending | logs/2026-12-26_spec-18-wtc-proof-terms.md |
