@@ -271,12 +271,42 @@ pub fn run_kernel_demo() -> Result<String, KernelError> {
     };
     let grounded = reconcile("eval_examples_exact_T_ms", bound, &ev_proved, &measured)?;
     let breached = reconcile("tight_T_ms", BoundClaim::Upper(0.001), &ev_proved, &measured)?;
+    let composed = compose_ev(&ev_proved, &measured);
+    let interval_ok = reconcile("iv", BoundClaim::Interval(0.0, 1.0), &ev_proved, &measured)?;
+    let exact_ok = reconcile("ex", BoundClaim::Exact(0.002), &ev_proved, &measured)?;
+    let low_ok = reconcile("lo", BoundClaim::Lower(0.001), &ev_proved, &measured)?;
+    let proofs = [
+        ProofMetrics {
+            id: "P_fast".into(),
+            is_constructive: true,
+            w_check: 20,
+            w_extract: Some(80),
+            steps: 10,
+            has_why: false,
+        },
+        ProofMetrics {
+            id: "P_why".into(),
+            is_constructive: true,
+            w_check: 25,
+            w_extract: Some(120),
+            steps: 5,
+            has_why: true,
+        },
+    ];
+    let best_w = select_best_proof(&proofs, Prefer::MinWExtract).unwrap();
+    let best_why = select_best_proof(&proofs, Prefer::MinStepsWithWhy).unwrap();
     Ok(format!(
-        "OK kernel_demo: wtc_bytes={} witness=0x{} reconcile_10ms={:?} reconcile_0.001ms={}",
+        "OK kernel_demo: wtc_bytes={} witness=0x{} reconcile_10ms={} breached={} interval={} exact={} low={} comp_pending={} best_w={} best_why={}",
         wtc.len(),
         w_prefix,
         matches!(grounded, Ev::Grounded { .. }),
-        matches!(breached, Ev::Refuted { .. })
+        matches!(breached, Ev::Refuted { .. }),
+        matches!(interval_ok, Ev::Grounded { .. }),
+        matches!(exact_ok, Ev::Grounded { .. }),
+        matches!(low_ok, Ev::Grounded { .. }),
+        matches!(composed, Ev::MeasuredPending),
+        best_w.id,
+        best_why.id,
     ))
 }
 
@@ -328,6 +358,39 @@ mod tests {
         ));
         assert!(matches!(
             reconcile("A4", BoundClaim::Lower(13.0), &p, &low_ok).unwrap(),
+            Ev::Refuted { .. }
+        ));
+    }
+
+    #[test]
+    fn reconcile_interval_and_exact() {
+        let p = Ev::Proved("w1".into());
+        let m = Ev::Measured {
+            receipt_hash: "r1".into(),
+            n: 5,
+            min_val: 1.0,
+            max_val: 2.0,
+        };
+        assert!(matches!(
+            reconcile("iv_ok", BoundClaim::Interval(0.0, 2.0), &p, &m).unwrap(),
+            Ev::Grounded { .. }
+        ));
+        assert!(matches!(
+            reconcile("iv_bad", BoundClaim::Interval(0.0, 1.5), &p, &m).unwrap(),
+            Ev::Refuted { .. }
+        ));
+        let exact = Ev::Measured {
+            receipt_hash: "r2".into(),
+            n: 5,
+            min_val: 3.0,
+            max_val: 3.0,
+        };
+        assert!(matches!(
+            reconcile("ex_ok", BoundClaim::Exact(3.0), &p, &exact).unwrap(),
+            Ev::Grounded { .. }
+        ));
+        assert!(matches!(
+            reconcile("ex_bad", BoundClaim::Exact(4.0), &p, &exact).unwrap(),
             Ev::Refuted { .. }
         ));
     }

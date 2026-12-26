@@ -1,0 +1,333 @@
+//! Hash-pinned module `import` resolver, `cap_grant` attenuation, cycle detection,
+//! and `QNL:PKG:1` lockfile validator (Spec 15 v1). Zero external crates, zero unsafe code.
+
+use std::collections::{BTreeSet, HashMap};
+use std::path::{Component, Path};
+
+use crate::receipt::{sha3_256, to_hex};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ModuleError {
+    BadSyntax(&'static str),
+    PathEscape(String),
+    UnsupportedAlg(String),
+    ImportDigestMismatch { path: String, expected: String, actual: String },
+    CapabilityDenied { module: String, cap: String },
+    CyclicImport(String),
+    FloatingVersion(String),
+    BadLockHeader,
+    MissingLockField(&'static str),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportDecl {
+    pub alias: String,
+    pub path: String,
+    pub alg: String,
+    pub digest_hex: String,
+    pub cap_grant: BTreeSet<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LockEntry {
+    pub pkg_id: String,
+    pub exact_version: String,
+    pub source: String,
+    pub alg_id: String,
+    pub digest_hex: String,
+    pub license_lineage: String,
+    pub parent_url: String,
+}
+
+fn validate_rel_path(path: &str) -> Result<(), ModuleError> {
+    if path.is_empty() || path.contains(':') {
+        return Err(ModuleError::PathEscape(path.to_string()));
+    }
+    let p = Path::new(path);
+    if p.is_absolute() {
+        return Err(ModuleError::PathEscape(path.to_string()));
+    }
+    for comp in p.components() {
+        if matches!(comp, Component::ParentDir | Component::RootDir | Component::Prefix(_)) {
+            return Err(ModuleError::PathEscape(path.to_string()));
+        }
+    }
+    Ok(())
+}
+
+fn extract_attr<'a>(card: &'a str, key: &str) -> Option<&'a str> {
+    let pat = format!("{key}=");
+    let start = card.find(&pat)? + pat.len();
+    let rest = &card[start..];
+    if let Some(after) = rest.strip_prefix('(') {
+        let end = after.find(')')?;
+        return Some(&after[..end]);
+    }
+    let end = rest
+        .find(|c: char| c == ',' || c == ']')
+        .unwrap_or(rest.len());
+    Some(rest[..end].trim())
+}
+
+pub fn parse_import_line(line: &str) -> Result<ImportDecl, ModuleError> {
+    let rest = line
+        .trim()
+        .strip_prefix("import $")
+        .ok_or(ModuleError::BadSyntax("expected import $alias"))?;
+    let (alias, rhs) = rest
+        .split_once('=')
+        .ok_or(ModuleError::BadSyntax("expected '='"))?;
+    let alias = alias.trim();
+    if alias.is_empty() || !alias.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        return Err(ModuleError::BadSyntax("invalid alias"));
+    }
+    let rhs = rhs.trim();
+    let after_q = rhs
+        .strip_prefix('"')
+        .ok_or(ModuleError::BadSyntax("expected quoted path"))?;
+    let (path, tail) = after_q
+        .split_once('"')
+        .ok_or(ModuleError::BadSyntax("unterminated path"))?;
+    validate_rel_path(path)?;
+
+    let card = tail.trim();
+    if !card.starts_with('[') || !card.ends_with(']') {
+        return Err(ModuleError::BadSyntax("expected [...] import card"));
+    }
+    let alg = extract_attr(card, "alg")
+        .ok_or(ModuleError::BadSyntax("missing alg="))?
+        .to_string();
+    if alg != "sha3-256" {
+        return Err(ModuleError::UnsupportedAlg(alg));
+    }
+    let digest_raw = extract_attr(card, "digest")
+        .ok_or(ModuleError::BadSyntax("missing digest="))?;
+    let digest_hex = digest_raw
+        .strip_prefix("0x")
+        .unwrap_or(digest_raw)
+        .to_ascii_lowercase();
+    let cap_raw = extract_attr(card, "cap_grant")
+        .ok_or(ModuleError::BadSyntax("missing cap_grant="))?;
+    let mut cap_grant = BTreeSet::new();
+    for c in cap_raw.split(',') {
+        let ct = c.trim();
+        if !ct.is_empty() && ct != "none" {
+            cap_grant.insert(ct.to_string());
+        }
+    }
+    Ok(ImportDecl {
+        alias: alias.to_string(),
+        path: path.to_string(),
+        alg,
+        digest_hex,
+        cap_grant,
+    })
+}
+
+pub fn verify_import_bytes(
+    decl: &ImportDecl,
+    module_src: &str,
+    profile_caps: &BTreeSet<String>,
+) -> Result<BTreeSet<String>, ModuleError> {
+    let actual = to_hex(&sha3_256(module_src.as_bytes()));
+    if actual != decl.digest_hex {
+        return Err(ModuleError::ImportDigestMismatch {
+            path: decl.path.clone(),
+            expected: decl.digest_hex.clone(),
+            actual,
+        });
+    }
+    let eff_caps: BTreeSet<String> = decl
+        .cap_grant
+        .intersection(profile_caps)
+        .cloned()
+        .collect();
+
+    // Verify no declared cap= in imported module exceeds eff_caps.
+    for line in module_src.lines() {
+        let t = line.trim();
+        if t.is_empty() || t.starts_with('#') {
+            continue;
+        }
+        let mut rest = t;
+        while let Some(pos) = rest.find("cap=") {
+            let after = &rest[pos + 4..];
+            let end = after
+                .find(|c: char| c == ',' || c == ']')
+                .unwrap_or(after.len());
+            let cap_val = after[..end].trim();
+            if cap_val != "none" && !eff_caps.contains(cap_val) {
+                return Err(ModuleError::CapabilityDenied {
+                    module: decl.path.clone(),
+                    cap: cap_val.to_string(),
+                });
+            }
+            rest = &after[end..];
+        }
+    }
+    Ok(eff_caps)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum VisitState {
+    Visiting,
+    Visited,
+}
+
+pub fn check_acyclic(
+    root: &str,
+    graph: &HashMap<String, Vec<String>>,
+) -> Result<Vec<String>, ModuleError> {
+    fn dfs(
+        node: &str,
+        graph: &HashMap<String, Vec<String>>,
+        state: &mut HashMap<String, VisitState>,
+        order: &mut Vec<String>,
+    ) -> Result<(), ModuleError> {
+        match state.get(node).copied() {
+            Some(VisitState::Visited) => return Ok(()),
+            Some(VisitState::Visiting) => return Err(ModuleError::CyclicImport(node.to_string())),
+            None => {}
+        }
+        state.insert(node.to_string(), VisitState::Visiting);
+        if let Some(deps) = graph.get(node) {
+            for d in deps {
+                dfs(d, graph, state, order)?;
+            }
+        }
+        state.insert(node.to_string(), VisitState::Visited);
+        order.push(node.to_string());
+        Ok(())
+    }
+
+    let mut state = HashMap::new();
+    let mut order = Vec::new();
+    dfs(root, graph, &mut state, &mut order)?;
+    Ok(order)
+}
+
+pub fn parse_pkg_lock(text: &str) -> Result<Vec<LockEntry>, ModuleError> {
+    let body = text
+        .strip_prefix("QNL:PKG:1\r\n")
+        .or_else(|| text.strip_prefix("QNL:PKG:1\n"))
+        .ok_or(ModuleError::BadLockHeader)?;
+    let mut out = Vec::new();
+    for line in body.lines() {
+        let t = line.trim();
+        if t.is_empty() || t.starts_with('#') {
+            continue;
+        }
+        let get = |k: &str| -> Result<String, ModuleError> {
+            let pat = format!("{k}=");
+            let start = t
+                .find(&pat)
+                .ok_or(ModuleError::MissingLockField("missing lock field"))?
+                + pat.len();
+            let rest = &t[start..];
+            let end = rest.find(' ').unwrap_or(rest.len());
+            Ok(rest[..end].to_string())
+        };
+        let ver = get("version")?;
+        if ver.contains('^') || ver.contains('*') || ver.contains('~') || ver == "latest" {
+            return Err(ModuleError::FloatingVersion(ver));
+        }
+        out.push(LockEntry {
+            pkg_id: get("pkg_id")?,
+            exact_version: ver,
+            source: get("source")?,
+            alg_id: get("alg_id")?,
+            digest_hex: get("digest")?,
+            license_lineage: get("license_lineage")?,
+            parent_url: get("parent_url")?,
+        });
+    }
+    Ok(out)
+}
+
+pub fn run_module_demo() -> Result<String, ModuleError> {
+    let reals_src = "QNL:SRC:1\nexport fn $zero() -> (Int<64>) [site=@(s0), cap=none, fuel=(1,1,1,0,64,0)] {\n%z : Int<64> = lit(0) [site=@(s0), cap=none, fuel=(1,1,1,0,64,0)]\nret(%z) [site=@(s0), cap=none, fuel=(1,1,1,0,64,0)]\n}\n";
+    let dig = to_hex(&sha3_256(reals_src.as_bytes()));
+    let line = format!(
+        "import $reals = \"lib/reals.qnl\" [alg=sha3-256, digest=0x{dig}, cap_grant=(none)]"
+    );
+    let decl = parse_import_line(&line)?;
+    let prof_caps: BTreeSet<String> = ["share".to_string()].into_iter().collect();
+    let eff = verify_import_bytes(&decl, reals_src, &prof_caps)?;
+
+    let mut g = HashMap::new();
+    g.insert("main.qnl".to_string(), vec!["lib/reals.qnl".to_string()]);
+    g.insert("lib/reals.qnl".to_string(), vec![]);
+    let order = check_acyclic("main.qnl", &g)?;
+
+    let lock = format!(
+        "QNL:PKG:1\npkg_id=reals version=0.1.0 source=lib/reals.qnl alg_id=sha3-256 digest=0x{dig} license_lineage=CDQN-Scale-Draft parent_url=https://github.com/cdqn5249/cdqn\n"
+    );
+    let entries = parse_pkg_lock(&lock)?;
+    Ok(format!(
+        "OK module_demo: alias=${} eff_caps={} topo_order=[{}] lock_pkgs={} digest=0x{}",
+        decl.alias,
+        eff.len(),
+        order.join(" -> "),
+        entries.len(),
+        &dig[..16]
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_path_traversal_and_digest_mismatch() {
+        let bad_path = "import $x = \"../secret.qnl\" [alg=sha3-256, digest=0x00, cap_grant=(none)]";
+        assert!(matches!(
+            parse_import_line(bad_path),
+            Err(ModuleError::PathEscape(_))
+        ));
+
+        let ok_line = format!(
+            "import $m = \"lib/m.qnl\" [alg=sha3-256, digest=0x{}, cap_grant=(none)]",
+            "0".repeat(64)
+        );
+        let decl = parse_import_line(&ok_line).unwrap();
+        assert!(matches!(
+            verify_import_bytes(&decl, "QNL:SRC:1\n", &BTreeSet::new()),
+            Err(ModuleError::ImportDigestMismatch { .. })
+        ));
+    }
+
+    #[test]
+    fn cap_grant_attenuates_and_denies_priv() {
+        let bad_mod = "QNL:SRC:1\nfn $p() -> (Int<64>) [cap=priv] {\n}\n";
+        let dig = to_hex(&sha3_256(bad_mod.as_bytes()));
+        let line = format!(
+            "import $bad = \"lib/bad.qnl\" [alg=sha3-256, digest=0x{dig}, cap_grant=(none)]"
+        );
+        let decl = parse_import_line(&line).unwrap();
+        let prof_caps: BTreeSet<String> = ["priv".to_string()].into_iter().collect();
+        assert_eq!(
+            verify_import_bytes(&decl, bad_mod, &prof_caps),
+            Err(ModuleError::CapabilityDenied {
+                module: "lib/bad.qnl".into(),
+                cap: "priv".into()
+            })
+        );
+    }
+
+    #[test]
+    fn detects_cyclic_imports_and_floating_lock_versions() {
+        let mut g = HashMap::new();
+        g.insert("a.qnl".into(), vec!["b.qnl".into()]);
+        g.insert("b.qnl".into(), vec!["a.qnl".into()]);
+        assert_eq!(
+            check_acyclic("a.qnl", &g),
+            Err(ModuleError::CyclicImport("a.qnl".into()))
+        );
+
+        let bad_lock = "QNL:PKG:1\npkg_id=x version=^1.0.0 source=x.qnl alg_id=sha3-256 digest=0x00 license_lineage=CDQN parent_url=https://github.com/cdqn5249/cdqn\n";
+        assert_eq!(
+            parse_pkg_lock(bad_lock),
+            Err(ModuleError::FloatingVersion("^1.0.0".into()))
+        );
+    }
+}
