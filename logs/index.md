@@ -65,4 +65,4 @@ Rules:
 | 2026-12-25_spec-10-exposer-contract-v2 | 2026-12-25 | spec-10-exposer-contract-v2 | DONE | spec/10_exposer_contract.v2.md, spec/00_index.v2.md, logs/ | 5375a15c1cb45c26d0ca55ed4b5221b363573ed0 | logs/2026-12-25_spec-10-exposer-contract-v2.md |
 | 2026-12-26_stage0-m6-wal | 2026-12-26 | stage0-m6-wal | DONE | src/src/wal.rs, src/src/main.rs, logs/ | a933cf2246e79c3e38074214147203f0303097af | logs/2026-12-26_stage0-m6-wal.md |
 | 2026-12-26_stage0-m7-updep-cache | 2026-12-26 | stage0-m7-updep-cache | DONE | src/src/cache.rs, src/src/main.rs, logs/ | f636616d7adca3b108c84556c6b5770f998ceeac | logs/2026-12-26_stage0-m7-updep-cache.md |
-| 2026-12-26_refresh-chat-boot-v7 | 2026-12-26 | chat-boot-refresh-v7 | IN_PROGRESS | logs/CHAT_BOOT.md (local), logs/ | pending | logs/2026-12-26_refresh-chat-boot-v7.md |
+| 2026-12-26_refresh-chat-boot-v7 | 2026-12-26 | chat-boot-refresh-v7 | DONE | logs/CHAT_BOOT.md (local), logs/ | 0d6057703476cc36fbb55feeb17cbdb1ba36e520 | logs/2026-12-26_refresh-chat-boot-v7.md |
