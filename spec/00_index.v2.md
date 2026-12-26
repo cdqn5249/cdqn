@@ -52,6 +52,7 @@ Every specification file follows:
 | 14_qfootprint_and_proof_metrics.v2.md | Domain-general Qfootprint (workflows/SoC/Qnn/proofs) & proof-path metrics | PUBLIC | ACTIVE | 14_qfootprint_and_proof_metrics.v1.md |
 | 15_modules_imports_and_packages.v1.md | Hash-pinned import, cap_grant, acyclic modules, QNL:PKG:1, scope/view axes | PUBLIC | ACTIVE | — |
 | 16_qir_binary_and_host_io.v1.md | QNL\0QIR binary payload layout, bounded Bytes<N>, host I/O caps 0x30-0x33 | PUBLIC | ACTIVE | — |
+| 17_opcode_type_signatures.v1.md | Exact qir:v1 opcode type, linear token, cap, and trap signatures | PUBLIC | ACTIVE | — |
 
 ## Why We Do It This Way
 - **Never edit superseded `.v<M>.md` headers (`v2` fix):** In-place edits to mark `ARCHIVED` mutate historical content hashes and break audit/proof references. Keeping archive state strictly inside `00_index` preserves true file immutability.

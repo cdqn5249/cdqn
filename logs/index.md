@@ -70,3 +70,4 @@ Rules:
 | 2026-12-26_stage0-m9-modules-lock | 2026-12-26 | stage0-m9-modules-lock | DONE | src/src/module.rs, src/src/kernel.rs, src/src/main.rs, logs/ | ba3feab508d6334182a243ac498abd27de011d88 | logs/2026-12-26_stage0-m9-modules-lock.md |
 | 2026-12-26_chat-boot-v8-and-readme | 2026-12-26 | chat-boot-v8-readme | DONE | README.md, logs/CHAT_BOOT.md (local), logs/ | 3b2fc2c292d6640c07884dd92b38ca2d6354be06 | logs/2026-12-26_chat-boot-v8-and-readme.md |
 | 2026-12-26_spec-16-qir-binary-io | 2026-12-26 | spec-16-qir-binary-io | DONE | spec/16_qir_binary_and_host_io.v1.md, spec/00_index.v2.md, logs/ | 89f39b7b993d62580e22cf1718a5cb497b24adfe | logs/2026-12-26_spec-16-qir-binary-io.md |
+| 2026-12-26_spec-17-opcode-signatures | 2026-12-26 | spec-17-opcode-signatures | IN_PROGRESS | spec/17_opcode_type_signatures.v1.md, spec/00_index.v2.md, logs/ | pending | logs/2026-12-26_spec-17-opcode-signatures.md |
