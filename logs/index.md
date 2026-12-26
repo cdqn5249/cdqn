@@ -68,4 +68,4 @@ Rules:
 | 2026-12-26_refresh-chat-boot-v7 | 2026-12-26 | chat-boot-refresh-v7 | DONE | logs/CHAT_BOOT.md (local), logs/ | 0d6057703476cc36fbb55feeb17cbdb1ba36e520 | logs/2026-12-26_refresh-chat-boot-v7.md |
 | 2026-12-26_stage0-m8-witness-kernel | 2026-12-26 | stage0-m8-witness-kernel | DONE | src/src/kernel.rs, src/src/main.rs, logs/ | 6be6ebc9f9acc32ab258532f6a3218fafaa1fdc9 | logs/2026-12-26_stage0-m8-witness-kernel.md |
 | 2026-12-26_stage0-m9-modules-lock | 2026-12-26 | stage0-m9-modules-lock | DONE | src/src/module.rs, src/src/kernel.rs, src/src/main.rs, logs/ | ba3feab508d6334182a243ac498abd27de011d88 | logs/2026-12-26_stage0-m9-modules-lock.md |
-| 2026-12-26_chat-boot-v8-and-readme | 2026-12-26 | chat-boot-v8-readme | IN_PROGRESS | README.md, logs/CHAT_BOOT.md (local), logs/ | pending | logs/2026-12-26_chat-boot-v8-and-readme.md |
+| 2026-12-26_chat-boot-v8-and-readme | 2026-12-26 | chat-boot-v8-readme | DONE | README.md, logs/CHAT_BOOT.md (local), logs/ | 3b2fc2c292d6640c07884dd92b38ca2d6354be06 | logs/2026-12-26_chat-boot-v8-and-readme.md |
