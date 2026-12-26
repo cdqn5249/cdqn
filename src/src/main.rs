@@ -9,6 +9,7 @@ mod cache;
 mod kernel;
 mod module;
 mod qir_bin;
+mod runner;
 
 use std::hint::black_box;
 use std::time::Instant;
@@ -299,6 +300,29 @@ fn main() {
                 std::process::exit(1);
             }
         },
+        Some("run") => {
+            let Some(path) = args.get(2) else {
+                eprintln!("usage: qnlangc-stage0 run <path.qnl> [int_args...]");
+                std::process::exit(2);
+            };
+            let mut parsed = Vec::with_capacity(args.len().saturating_sub(3));
+            for a in &args[3..] {
+                match a.parse::<i64>() {
+                    Ok(v) => parsed.push(v),
+                    Err(e) => {
+                        eprintln!("ERR arg: {a}: {e}");
+                        std::process::exit(2);
+                    }
+                }
+            }
+            match runner::run_qnl_file(path, &parsed) {
+                Ok(line) => println!("{line}"),
+                Err(err) => {
+                    eprintln!("ERR {err:?}");
+                    std::process::exit(1);
+                }
+            }
+        }
         Some("expose") => {
             let Some(path) = args.get(2) else {
                 eprintln!("usage: qnlangc-stage0 expose <path.qnl> [summary|audit]");
@@ -355,7 +379,7 @@ fn main() {
         }
         _ => {
             println!(
-                "qnlangc-stage0 0.1.0 (use `cargo test`, `bench`, `check <path.qnl>`, `eval-examples`, `receipt`, `expose <path.qnl> [summary|audit]`, `wal-demo`, `cache-demo`, `kernel-demo`, `module-demo`, or `qir-demo`)"
+                "qnlangc-stage0 0.1.0 (use `cargo test`, `bench`, `check <path.qnl>`, `run <path.qnl> [args...]`, `eval-examples`, `receipt`, `expose <path.qnl> [summary|audit]`, `wal-demo`, `cache-demo`, `kernel-demo`, `module-demo`, or `qir-demo`)"
             );
         }
     }
