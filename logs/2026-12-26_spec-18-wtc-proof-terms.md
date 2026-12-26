@@ -20,5 +20,5 @@
 - Pushed files: `spec/18_wtc_proof_terms.v1.md`, `spec/00_index.v2.md`, `logs/index.md`, `logs/2026-12-26_spec-18-wtc-proof-terms.md`.
 
 ## Status
-- **Status:** IN_PROGRESS (pending commit)
-- **Commit:** pending
+- **Status:** DONE
+- **Commit:** 1a0fc5e7dd3bfdf5bfba04de580301294e92791d
