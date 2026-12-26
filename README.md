@@ -2,16 +2,25 @@
 
 Research repository and tooling for **cdqn**.
 
-> **Status:** Public specification baseline (`v2`) available in [`spec/`](./spec/). Implementation has not started yet.
+> **Status:** Public specification baseline (`00`–`15`) in [`spec/`](./spec/), Lean 4 sanity checks in [`proofs/`](./proofs/), reference fixtures in [`examples/`](./examples/), and dependency-free Stage-0 Rust prototype in [`src/`](./src/).
 
 ## Repository Layout
 
 - [`spec/`](./spec/) — Baseline specifications and versioning rules (start at [`spec/00_index.v2.md`](./spec/00_index.v2.md))
-- [`src/`](./src/) — Core source and tooling *(coming soon)*
-- [`profiles/`](./profiles/) — Environment and calibration profiles *(coming soon)*
-- [`receipts/`](./receipts/) — Verification and benchmark receipts *(coming soon)*
-- [`proofs/`](./proofs/) — Formal checks and witness artifacts *(coming soon)*
+- [`src/`](./src/) — Dependency-free Stage-0 Rust prototype (`qnlangc-stage0`: `check`, `eval-examples`, `expose`, `receipt`, `wal-demo`, `cache-demo`, `kernel-demo`, `module-demo`, `bench`)
+- [`examples/`](./examples/) — Reference `*.qnl` (`Qexpr`) fixtures
+- [`proofs/`](./proofs/) — Standalone Lean 4 core invariant checks
+- [`profiles/`](./profiles/) — Environment and calibration profiles *(local-only, gitignored)*
+- [`receipts/`](./receipts/) — Empirical benchmark and verification receipts *(local-only, gitignored)*
 - [`logs/`](./logs/) — Task history ([`logs/index.md`](./logs/index.md)) and workflow rules ([`logs/PREAMBLE.md`](./logs/PREAMBLE.md))
+
+## Quick Check (`src/`)
+
+```sh
+cd src
+cargo test
+cargo run --release -- check ../examples/01_div_qr_exact_int.qnl
+```
 
 ## License
 
