@@ -10,6 +10,7 @@ mod kernel;
 mod module;
 mod qir_bin;
 mod runner;
+mod wtc;
 
 use std::hint::black_box;
 use std::time::Instant;
@@ -300,6 +301,13 @@ fn main() {
                 std::process::exit(1);
             }
         },
+        Some("wtc-demo") => match wtc::run_wtc_demo() {
+            Ok(line) => println!("{line}"),
+            Err(err) => {
+                eprintln!("ERR {err:?}");
+                std::process::exit(1);
+            }
+        },
         Some("run") => {
             let Some(path) = args.get(2) else {
                 eprintln!("usage: qnlangc-stage0 run <path.qnl> [int_args...]");
@@ -379,7 +387,7 @@ fn main() {
         }
         _ => {
             println!(
-                "qnlangc-stage0 0.1.0 (use `cargo test`, `bench`, `check <path.qnl>`, `run <path.qnl> [args...]`, `eval-examples`, `receipt`, `expose <path.qnl> [summary|audit]`, `wal-demo`, `cache-demo`, `kernel-demo`, `module-demo`, or `qir-demo`)"
+                "qnlangc-stage0 0.1.0 (use `cargo test`, `bench`, `check <path.qnl>`, `run <path.qnl> [args...]`, `eval-examples`, `receipt`, `expose <path.qnl> [summary|audit]`, `wal-demo`, `cache-demo`, `kernel-demo`, `module-demo`, `qir-demo`, or `wtc-demo`)"
             );
         }
     }
