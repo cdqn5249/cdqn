@@ -6,6 +6,7 @@ mod receipt;
 mod exposer;
 mod wal;
 mod cache;
+mod kernel;
 
 use std::hint::black_box;
 use std::time::Instant;
@@ -275,6 +276,13 @@ fn main() {
                 std::process::exit(1);
             }
         },
+        Some("kernel-demo") => match kernel::run_kernel_demo() {
+            Ok(line) => println!("{line}"),
+            Err(err) => {
+                eprintln!("ERR {err:?}");
+                std::process::exit(1);
+            }
+        },
         Some("expose") => {
             let Some(path) = args.get(2) else {
                 eprintln!("usage: qnlangc-stage0 expose <path.qnl> [summary|audit]");
@@ -331,7 +339,7 @@ fn main() {
         }
         _ => {
             println!(
-                "qnlangc-stage0 0.1.0 (use `cargo test`, `bench`, `check <path.qnl>`, `eval-examples`, `receipt`, `expose <path.qnl> [summary|audit]`, `wal-demo`, or `cache-demo`)"
+                "qnlangc-stage0 0.1.0 (use `cargo test`, `bench`, `check <path.qnl>`, `eval-examples`, `receipt`, `expose <path.qnl> [summary|audit]`, `wal-demo`, `cache-demo`, or `kernel-demo`)"
             );
         }
     }
