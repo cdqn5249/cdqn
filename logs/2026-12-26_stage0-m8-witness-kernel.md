@@ -28,5 +28,5 @@
 - Pushed files (only): `src/src/kernel.rs`, `src/src/main.rs`, `logs/index.md`, `logs/2026-12-26_stage0-m8-witness-kernel.md`.
 
 ## Status
-- **Status:** IN_PROGRESS (pending commit)
-- **Commit:** pending
+- **Status:** DONE
+- **Commit:** 6be6ebc9f9acc32ab258532f6a3218fafaa1fdc9
