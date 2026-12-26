@@ -20,5 +20,5 @@
 - Pushed files: `spec/16_qir_binary_and_host_io.v1.md`, `spec/00_index.v2.md`, `logs/index.md`, `logs/2026-12-26_spec-16-qir-binary-io.md`.
 
 ## Status
-- **Status:** IN_PROGRESS (pending commit)
-- **Commit:** pending
+- **Status:** DONE
+- **Commit:** 89f39b7b993d62580e22cf1718a5cb497b24adfe
