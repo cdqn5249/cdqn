@@ -81,3 +81,4 @@ Rules:
 | 2026-12-27_spec-19-qm-mod-pk-and-sync | 2026-12-27 | spec-19-qm-mod-pk-and-sync | DONE | spec/19_qm_mod_pk_and_coupling.v1.md, spec/00_index.v2.md, docs/BOC_CONTEXT.md, README.md, logs/ | 81cb2364f20db3a3490b36edcb8691c1c575febf | logs/2026-12-27_spec-19-qm-mod-pk-and-sync.md |
 | 2026-12-27_proofs-qn-qm-mod-pk | 2026-12-27 | proofs-qn-qm-mod-pk | DONE | proofs/qn_qm_mod_pk.lean, logs/ | 8b7a2a8480b7384fc583c012c4b8c95128c64bd1 | logs/2026-12-27_proofs-qn-qm-mod-pk.md |
 | 2026-12-27_spec-18-wtc-proof-terms-v2 | 2026-12-27 | spec-18-wtc-proof-terms-v2 | DONE | spec/18_wtc_proof_terms.v2.md, spec/00_index.v2.md, logs/ | 3d0dcfd00002a78cd91bd3ccc9baf43e78f58960 | logs/2026-12-27_spec-18-wtc-proof-terms-v2.md |
+| 2026-12-27_stage0-m13a-wtc-spec18-v2 | 2026-12-27 | stage0-m13a-wtc-spec18-v2 | IN_PROGRESS | src/src/wtc.rs, src/src/expose_full.rs, logs/ | pending | logs/2026-12-27_stage0-m13a-wtc-spec18-v2.md |

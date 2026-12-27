@@ -45,6 +45,10 @@ fn rule_name(tag: u8) -> &'static str {
         0x12 => "apply_lemma",
         0x13 => "quot_eq",
         0x14 => "limit_modulus",
+        0x15 => "mod_ring_eq",
+        0x16 => "hensel_lift",
+        0x17 => "crt_recon",
+        0x18 => "vp_ultrametric",
         0x80 => "lem [classical]",
         0x81 => "by_contra [classical]",
         0x82 => "choice_duality [classical]",
@@ -309,13 +313,22 @@ mod tests {
                 digest: sha3_256(goal).to_vec(),
             },
             hyps: vec![],
-            steps: vec![ProofStep {
-                step_id: 0,
-                rule_tag: RULE_CHOICE_DUALITY,
-                premises: vec![],
-                goal_bytes: goal.to_vec(),
-                aux_bytes: vec![],
-            }],
+            steps: vec![
+                ProofStep {
+                    step_id: 0,
+                    rule_tag: RULE_HYP_REF,
+                    premises: vec![],
+                    goal_bytes: b"precond".to_vec(),
+                    aux_bytes: vec![],
+                },
+                ProofStep {
+                    step_id: 1,
+                    rule_tag: RULE_CHOICE_DUALITY,
+                    premises: vec![0],
+                    goal_bytes: goal.to_vec(),
+                    aux_bytes: vec![0x01],
+                },
+            ],
         };
         let cbin = encode_wtc_proof(&cproof);
         let step_why = HashMap::new();

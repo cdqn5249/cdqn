@@ -1,5 +1,5 @@
 //! `QNL\0WTC` binary proof-term codec and linear-time deterministic verifier
-//! (Spec 18 v1). Pure Rust std, zero external crates, zero unsafe code.
+//! (Spec 18 v2). Pure Rust std, zero external crates, zero unsafe code.
 
 use crate::kernel::{encode_wtc_witness, verify_wtc_header};
 use crate::receipt::{sha3_256, to_hex};
@@ -8,16 +8,25 @@ pub const ALG_SHA3_256: u8 = 0x02;
 pub const FLAG_CLASSICAL: u8 = 0x01;
 pub const FLAG_COUNTEREXAMPLE: u8 = 0x02;
 
-// Constructive rules (0x01..=0x14, Spec 18 v1 §2)
+// Constructive rules (0x01..=0x18, Spec 18 v2 §2)
 pub const RULE_HYP_REF: u8 = 0x01;
 pub const RULE_REFL: u8 = 0x02;
 pub const RULE_REWRITE_QBYPASS: u8 = 0x11;
 pub const RULE_APPLY_LEMMA: u8 = 0x12;
+pub const RULE_MOD_RING_EQ: u8 = 0x15;
+pub const RULE_HENSEL_LIFT: u8 = 0x16;
+pub const RULE_CRT_RECON: u8 = 0x17;
+pub const RULE_VP_ULTRAMETRIC: u8 = 0x18;
 
-// Classical rules (0x80..=0x82, Spec 18 v1 §2)
+// Classical rules (0x80..=0x82, Spec 18 v2 §2)
 pub const RULE_LEM: u8 = 0x80;
 pub const RULE_BY_CONTRA: u8 = 0x81;
 pub const RULE_CHOICE_DUALITY: u8 = 0x82;
+
+// choice_duality schema IDs (Spec 18 v2 §3 rule 6)
+pub const CHOICE_SCHEMA_HAHN_BANACH: u8 = 0x01;
+pub const CHOICE_SCHEMA_COMPACTNESS: u8 = 0x02;
+pub const CHOICE_SCHEMA_DUAL_CONE: u8 = 0x03;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WtcError {
@@ -33,6 +42,8 @@ pub enum WtcError {
     ClaimDigestMismatch,
     UnsupportedClaimAlg(u8),
     InvalidAuxUtf8,
+    InvalidChoiceDualitySchema(Option<u8>),
+    ChoiceDualityMissingPremise,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -71,7 +82,7 @@ pub struct VerifiedProofSummary {
 }
 
 fn is_valid_rule_tag(tag: u8) -> bool {
-    (0x01..=0x14).contains(&tag) || (0x80..=0x82).contains(&tag)
+    (0x01..=0x18).contains(&tag) || (0x80..=0x82).contains(&tag)
 }
 
 fn is_classical_tag(tag: u8) -> bool {
@@ -195,7 +206,7 @@ pub fn decode_wtc_proof(bytes: &[u8]) -> Result<WtcProof, WtcError> {
     })
 }
 
-/// Deterministic O(size) verification of Spec 18 v1 proof terms.
+/// Deterministic O(size) verification of Spec 18 v2 proof terms.
 pub fn verify_wtc_proof(
     bytes: &[u8],
     rule_revoked: &[&str],
@@ -226,6 +237,19 @@ pub fn verify_wtc_proof(
                 std::str::from_utf8(&s.aux_bytes).map_err(|_| WtcError::InvalidAuxUtf8)?;
             if rule_revoked.contains(&rule_id) {
                 return Err(WtcError::RevokedRule(rule_id.to_string()));
+            }
+        }
+        if s.rule_tag == RULE_CHOICE_DUALITY {
+            match s.aux_bytes.first().copied() {
+                Some(
+                    CHOICE_SCHEMA_HAHN_BANACH
+                    | CHOICE_SCHEMA_COMPACTNESS
+                    | CHOICE_SCHEMA_DUAL_CONE,
+                ) => {}
+                other => return Err(WtcError::InvalidChoiceDualitySchema(other)),
+            }
+            if s.premises.is_empty() {
+                return Err(WtcError::ChoiceDualityMissingPremise);
             }
         }
     }
@@ -301,14 +325,23 @@ pub fn run_wtc_demo() -> Result<String, WtcError> {
         flags: FLAG_CLASSICAL,
         kernel_version: 1,
         claim_digest: make_claim_digest(class_goal),
-        hyps: vec![],
-        steps: vec![ProofStep {
-            step_id: 0,
-            rule_tag: RULE_CHOICE_DUALITY,
-            premises: vec![],
-            goal_bytes: class_goal.to_vec(),
-            aux_bytes: b"hahn_banach".to_vec(),
-        }],
+        hyps: vec![make_claim_digest(b"sublinear_bound(phi)")],
+        steps: vec![
+            ProofStep {
+                step_id: 0,
+                rule_tag: RULE_HYP_REF,
+                premises: vec![],
+                goal_bytes: b"sublinear_bound(phi)".to_vec(),
+                aux_bytes: 0u16.to_le_bytes().to_vec(),
+            },
+            ProofStep {
+                step_id: 1,
+                rule_tag: RULE_CHOICE_DUALITY,
+                premises: vec![0],
+                goal_bytes: class_goal.to_vec(),
+                aux_bytes: vec![CHOICE_SCHEMA_HAHN_BANACH],
+            },
+        ],
     };
     let cbin = encode_wtc_proof(&classical);
     let class_prop_ok = verify_wtc_proof(&cbin, &[], false).is_ok();
@@ -316,7 +349,17 @@ pub fn run_wtc_demo() -> Result<String, WtcError> {
         verify_wtc_proof(&cbin, &[], true),
         Err(WtcError::ClassicalNotExtractable)
     );
-    let _ = (RULE_APPLY_LEMMA, RULE_LEM, RULE_BY_CONTRA);
+    let _ = (
+        RULE_APPLY_LEMMA,
+        RULE_LEM,
+        RULE_BY_CONTRA,
+        RULE_MOD_RING_EQ,
+        RULE_HENSEL_LIFT,
+        RULE_CRT_RECON,
+        RULE_VP_ULTRAMETRIC,
+        CHOICE_SCHEMA_COMPACTNESS,
+        CHOICE_SCHEMA_DUAL_CONE,
+    );
     Ok(format!(
         "OK wtc_demo: bytes={} steps={} classical={} claim=0x{} class_prop_ok={} class_extract_blocked={}",
         sum.total_bytes,
@@ -413,6 +456,110 @@ mod tests {
         assert_eq!(
             verify_wtc_proof(&encode_wtc_proof(&bad), &[], true),
             Err(WtcError::ClaimDigestMismatch)
+        );
+    }
+
+    #[test]
+    fn spec18_v2_qm_tags_and_choice_duality_schema() {
+        for tag in [
+            RULE_MOD_RING_EQ,
+            RULE_HENSEL_LIFT,
+            RULE_CRT_RECON,
+            RULE_VP_ULTRAMETRIC,
+        ] {
+            let g = b"qm_step";
+            let p = WtcProof {
+                flags: 0,
+                kernel_version: 1,
+                claim_digest: make_claim_digest(g),
+                hyps: vec![],
+                steps: vec![ProofStep {
+                    step_id: 0,
+                    rule_tag: tag,
+                    premises: vec![],
+                    goal_bytes: g.to_vec(),
+                    aux_bytes: vec![],
+                }],
+            };
+            assert!(verify_wtc_proof(&encode_wtc_proof(&p), &[], true).is_ok());
+        }
+
+        let g = b"exists phi, spectral(phi)";
+        let hyp = ProofStep {
+            step_id: 0,
+            rule_tag: RULE_HYP_REF,
+            premises: vec![],
+            goal_bytes: b"precond".to_vec(),
+            aux_bytes: vec![],
+        };
+        let empty_aux = WtcProof {
+            flags: FLAG_CLASSICAL,
+            kernel_version: 1,
+            claim_digest: make_claim_digest(g),
+            hyps: vec![],
+            steps: vec![
+                hyp.clone(),
+                ProofStep {
+                    step_id: 1,
+                    rule_tag: RULE_CHOICE_DUALITY,
+                    premises: vec![0],
+                    goal_bytes: g.to_vec(),
+                    aux_bytes: vec![],
+                },
+            ],
+        };
+        assert_eq!(
+            verify_wtc_proof(&encode_wtc_proof(&empty_aux), &[], false),
+            Err(WtcError::InvalidChoiceDualitySchema(None))
+        );
+        let bad_schema = WtcProof {
+            steps: vec![
+                hyp.clone(),
+                ProofStep {
+                    step_id: 1,
+                    rule_tag: RULE_CHOICE_DUALITY,
+                    premises: vec![0],
+                    goal_bytes: g.to_vec(),
+                    aux_bytes: vec![0x09],
+                },
+            ],
+            ..empty_aux.clone()
+        };
+        assert_eq!(
+            verify_wtc_proof(&encode_wtc_proof(&bad_schema), &[], false),
+            Err(WtcError::InvalidChoiceDualitySchema(Some(0x09)))
+        );
+        let no_prem = WtcProof {
+            steps: vec![ProofStep {
+                step_id: 0,
+                rule_tag: RULE_CHOICE_DUALITY,
+                premises: vec![],
+                goal_bytes: g.to_vec(),
+                aux_bytes: vec![CHOICE_SCHEMA_HAHN_BANACH],
+            }],
+            ..empty_aux.clone()
+        };
+        assert_eq!(
+            verify_wtc_proof(&encode_wtc_proof(&no_prem), &[], false),
+            Err(WtcError::ChoiceDualityMissingPremise)
+        );
+        let valid = WtcProof {
+            steps: vec![
+                hyp,
+                ProofStep {
+                    step_id: 1,
+                    rule_tag: RULE_CHOICE_DUALITY,
+                    premises: vec![0],
+                    goal_bytes: g.to_vec(),
+                    aux_bytes: vec![CHOICE_SCHEMA_HAHN_BANACH],
+                },
+            ],
+            ..empty_aux
+        };
+        assert!(verify_wtc_proof(&encode_wtc_proof(&valid), &[], false).is_ok());
+        assert_eq!(
+            verify_wtc_proof(&encode_wtc_proof(&valid), &[], true),
+            Err(WtcError::ClassicalNotExtractable)
         );
     }
 }
