@@ -1,18 +1,23 @@
 # cdqn
 
-Research repository and tooling for **cdqn**.
+Research repository and tooling for **cdqn** (`Qn` carrier and `Qm` formal mathematics/code unification).
 
-> **Status:** Public specification baseline (`00`–`15`) in [`spec/`](./spec/), Lean 4 sanity checks in [`proofs/`](./proofs/), reference fixtures in [`examples/`](./examples/), and dependency-free Stage-0 Rust prototype in [`src/`](./src/).
+> **Status:** Public specification baseline (`00`–`19`, with `08` local-only) in [`spec/`](./spec/), pure-`Init` Lean 4 sanity checks in [`proofs/`](./proofs/), reference fixtures in [`examples/`](./examples/), and dependency-free Stage-0 Rust prototype in [`src/`](./src/) (`42/42` tests passing).
 
 ## Repository Layout
 
 - [`spec/`](./spec/) — Baseline specifications and versioning rules (start at [`spec/00_index.v2.md`](./spec/00_index.v2.md))
-- [`src/`](./src/) — Dependency-free Stage-0 Rust prototype (`qnlangc-stage0`: `check`, `eval-examples`, `expose`, `receipt`, `wal-demo`, `cache-demo`, `kernel-demo`, `module-demo`, `bench`)
+- [`docs/BOC_CONTEXT.md`](./docs/BOC_CONTEXT.md) — `BOC` decision policy, verified `Qn` roots, and project context complement
+- [`src/`](./src/) — Dependency-free Stage-0 Rust prototype (`qnlangc-stage0`: `Qexpr` checker, exact eval, `SHA3-256` receipts, exposer, WAL, `Up_dep` cache, witness kernel, modules, `QNL\0QIR` codec/runner, `QNL\0WTC` verifier, full exposer)
 - [`examples/`](./examples/) — Reference `*.qnl` (`Qexpr`) fixtures
-- [`proofs/`](./proofs/) — Standalone Lean 4 core invariant checks
+- [`proofs/`](./proofs/) — Standalone pure-`Init` Lean 4 core invariant checks
 - [`profiles/`](./profiles/) — Environment and calibration profiles *(local-only, gitignored)*
 - [`receipts/`](./receipts/) — Empirical benchmark and verification receipts *(local-only, gitignored)*
 - [`logs/`](./logs/) — Task history ([`logs/index.md`](./logs/index.md)) and workflow rules ([`logs/PREAMBLE.md`](./logs/PREAMBLE.md))
+
+## Decision Policy (`BOC`)
+
+Changes follow the **Best of Choices (`BOC`)** rule: maximize **`Qn` universe consistency**, then **explicitness**, then **dependency priority**. See [`docs/BOC_CONTEXT.md`](./docs/BOC_CONTEXT.md).
 
 ## Quick Check (`src/`)
 
