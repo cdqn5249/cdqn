@@ -1,0 +1,333 @@
+//! Full deterministic `exposer` sheet combining per-Qn cards (`exposer.rs`),
+//! verified `QNL\0WTC` proof step trees (`wtc.rs`), and `QNL:RCP:1` empirical
+//! receipt statistics (`receipt.rs`) per Spec 10 v2.
+//! Zero external crates, zero unsafe code, zero AI-generated prose.
+
+use std::collections::HashMap;
+
+use crate::exposer::{extract_exposure, ModuleExposure};
+use crate::receipt::{build_receipt_doc, sha3_256, verify_receipt_chain, Stats};
+use crate::wtc::{
+    decode_wtc_proof, encode_wtc_proof, verify_wtc_proof, ProofStep, TaggedDigest,
+    VerifiedProofSummary, WtcProof, ALG_SHA3_256, RULE_HYP_REF, RULE_REFL, RULE_REWRITE_QBYPASS,
+};
+
+const NO_RATIONALE_FALLBACK: &str = "automated decision step — no rationale note attached";
+
+#[derive(Debug, Clone)]
+pub struct FullExposureInput<'a> {
+    pub module: &'a ModuleExposure,
+    pub wtc_bytes: &'a [u8],
+    pub step_why: &'a HashMap<u32, String>,
+    pub receipt_doc: Option<&'a str>,
+    pub counterexample_note: Option<&'a str>,
+}
+
+fn rule_name(tag: u8) -> &'static str {
+    match tag {
+        0x01 => "hyp_ref",
+        0x02 => "refl",
+        0x03 => "cong_subst",
+        0x04 => "imp_intro",
+        0x05 => "imp_elim",
+        0x06 => "and_intro",
+        0x07 => "and_elim",
+        0x08 => "or_intro",
+        0x09 => "or_elim",
+        0x0A => "forall_intro",
+        0x0B => "forall_elim",
+        0x0C => "exists_intro",
+        0x0D => "exists_elim",
+        0x0E => "nat_ind",
+        0x0F => "finite_exhaust",
+        0x10 => "lin_arith_cert",
+        0x11 => "rewrite_qbypass",
+        0x12 => "apply_lemma",
+        0x13 => "quot_eq",
+        0x14 => "limit_modulus",
+        0x80 => "lem [classical]",
+        0x81 => "by_contra [classical]",
+        0x82 => "choice_duality [classical]",
+        _ => "unknown",
+    }
+}
+
+fn check_receipt_status(doc: Option<&str>) -> (&'static str, usize) {
+    match doc {
+        None => ("none", 0),
+        Some(text) => match verify_receipt_chain(text) {
+            Ok(n) => ("verified", n),
+            Err(_) => ("INVALID_CHAIN", 0),
+        },
+    }
+}
+
+fn render_sheet(
+    input: &FullExposureInput<'_>,
+    audit: bool,
+    rule_revoked: &[&str],
+) -> Result<(String, VerifiedProofSummary), String> {
+    let sum = verify_wtc_proof(input.wtc_bytes, rule_revoked, false)
+        .map_err(|e| format!("wtc verify: {e:?}"))?;
+    let proof = decode_wtc_proof(input.wtc_bytes).map_err(|e| format!("wtc decode: {e:?}"))?;
+    let (rcp_status, rcp_count) = check_receipt_status(input.receipt_doc);
+
+    let mode = if audit { "audit" } else { "summary" };
+    let mut out = String::new();
+    out.push_str(&format!(
+        "=== Qn Full Exposure ({mode}): {} ===\n",
+        input.module.fn_name
+    ));
+
+    let ev_label = if rcp_status == "verified" && !sum.has_classical {
+        "Proved + ReceiptAttached (reconcile per bound)"
+    } else if sum.has_classical {
+        "Proved [classical] (pure Prop only)"
+    } else {
+        "Proved (witness verified; no receipt)"
+    };
+    out.push_str(&format!(
+        "Ev: {ev_label} | wtc_bytes={} steps={} hyps={} classical={} counterexample={}\n",
+        sum.total_bytes, sum.steps, sum.hyp_count, sum.has_classical, sum.is_counterexample
+    ));
+    out.push_str(&format!(
+        "Cards: {} | Receipt chain: {} (records={})\n",
+        input.module.cards.len(),
+        rcp_status,
+        rcp_count
+    ));
+
+    match &input.module.fn_why {
+        Some(w) => out.push_str(&format!("Rationale [author note, non-verified]: {w}\n")),
+        None => out.push_str(&format!("Rationale: {NO_RATIONALE_FALLBACK}\n")),
+    }
+    if let Some(cx) = input.counterexample_note {
+        out.push_str(&format!("Linked counterexample: {cx}\n"));
+    }
+
+    if audit {
+        out.push_str("--- Per-Qn Cards (audit) ---\n");
+        for c in &input.module.cards {
+            let deps = if c.up_deps.is_empty() {
+                "none".to_string()
+            } else {
+                c.up_deps.join(", ")
+            };
+            let tpl = c.use_tpl.as_deref().unwrap_or("inline");
+            out.push_str(&format!(
+                "L{} {} : {} = {} | up_deps=[{}] | use={} | site={} cap={} fuel={} | sha3-256=0x{}\n",
+                c.line,
+                c.id,
+                c.val_type,
+                c.op,
+                deps,
+                tpl,
+                c.site,
+                c.cap,
+                c.fuel,
+                &c.card_hash[..16]
+            ));
+        }
+
+        out.push_str("--- QNL\\0WTC Proof Steps (audit) ---\n");
+        out.push_str(&format!("claim_digest=0x{}\n", &sum.claim_digest_hex[..16]));
+        for s in &proof.steps {
+            let goal = String::from_utf8_lossy(&s.goal_bytes);
+            let prems = if s.premises.is_empty() {
+                "none".to_string()
+            } else {
+                s.premises
+                    .iter()
+                    .map(|p| p.to_string())
+                    .collect::<Vec<_>>()
+                    .join(",")
+            };
+            let note = input
+                .step_why
+                .get(&s.step_id)
+                .map(|w| format!("[author note, non-verified] {w}"))
+                .unwrap_or_else(|| NO_RATIONALE_FALLBACK.to_string());
+            out.push_str(&format!(
+                "S{} rule={} prems=[{}] goal=\"{}\" | why={note}\n",
+                s.step_id,
+                rule_name(s.rule_tag),
+                prems,
+                goal
+            ));
+        }
+        if let Some(doc) = input.receipt_doc {
+            out.push_str("--- Receipt Chain (audit) ---\n");
+            for line in doc.lines().skip(1) {
+                if !line.trim().is_empty() {
+                    out.push_str(line);
+                    out.push('\n');
+                }
+            }
+        }
+    }
+
+    out.push_str("Honest Boundaries:\n");
+    if sum.has_classical {
+        out.push_str("- [classical] step present: pure Prop only, NOT extractable to runtime.\n");
+    }
+    if rcp_status != "verified" {
+        out.push_str("- No verified empirical receipt attached for silicon bounds.\n");
+    }
+    out.push_str("- Author why= notes are non-hashed and non-verified prose.\n");
+    out.push_str("- Deductive proof holds within model assumptions; Goedel/Richardson limits apply.\n");
+    Ok((out, sum))
+}
+
+pub fn render_full_summary(
+    input: &FullExposureInput<'_>,
+    rule_revoked: &[&str],
+) -> Result<String, String> {
+    render_sheet(input, false, rule_revoked).map(|(s, _)| s)
+}
+
+pub fn render_full_audit(
+    input: &FullExposureInput<'_>,
+    rule_revoked: &[&str],
+) -> Result<String, String> {
+    render_sheet(input, true, rule_revoked).map(|(s, _)| s)
+}
+
+fn demo_wtc() -> Vec<u8> {
+    let final_goal = b"div_qr(6, 2).rem = 0";
+    let proof = WtcProof {
+        flags: 0,
+        kernel_version: 1,
+        claim_digest: TaggedDigest {
+            alg_id: ALG_SHA3_256,
+            digest: sha3_256(final_goal).to_vec(),
+        },
+        hyps: vec![TaggedDigest {
+            alg_id: ALG_SHA3_256,
+            digest: sha3_256(b"den != 0").to_vec(),
+        }],
+        steps: vec![
+            ProofStep {
+                step_id: 0,
+                rule_tag: RULE_HYP_REF,
+                premises: vec![],
+                goal_bytes: b"den != 0".to_vec(),
+                aux_bytes: 0u16.to_le_bytes().to_vec(),
+            },
+            ProofStep {
+                step_id: 1,
+                rule_tag: RULE_REWRITE_QBYPASS,
+                premises: vec![0],
+                goal_bytes: b"6 = 3 * 2 + 0".to_vec(),
+                aux_bytes: b"div_one_exact".to_vec(),
+            },
+            ProofStep {
+                step_id: 2,
+                rule_tag: RULE_REFL,
+                premises: vec![1],
+                goal_bytes: final_goal.to_vec(),
+                aux_bytes: vec![],
+            },
+        ],
+    };
+    encode_wtc_proof(&proof)
+}
+
+pub fn run_expose_full_demo() -> Result<String, String> {
+    let src = std::fs::read_to_string("../examples/01_div_qr_exact_int.qnl")
+        .map_err(|e| format!("io: {e}"))?;
+    let module = extract_exposure(&src)?;
+    let wtc = demo_wtc();
+    let st = Stats {
+        min_ms: 0.002,
+        p50_ms: 0.002,
+        p99_ms: 0.002,
+        max_ms: 0.002,
+        var: 0.0,
+    };
+    let (rcp_doc, _tip) = build_receipt_doc(&[("eval_examples_exact", "Val", &st)]);
+    let mut step_why = HashMap::new();
+    step_why.insert(0u32, "Precondition prevents Trap(DivByZero)".to_string());
+    // Intentionally leave step 1 and 2 without why= to test exact fallback.
+    let input = FullExposureInput {
+        module: &module,
+        wtc_bytes: &wtc,
+        step_why: &step_why,
+        receipt_doc: Some(&rcp_doc),
+        counterexample_note: Some("den=0 triggers Halted(Trap(DivByZero))"),
+    };
+    let _ = render_full_summary(&input, &[])?;
+    render_full_audit(&input, &[])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::wtc::{FLAG_CLASSICAL, RULE_CHOICE_DUALITY};
+
+    #[test]
+    fn summary_hides_hashes_and_audit_includes_all_sections() {
+        let src = std::fs::read_to_string("../examples/01_div_qr_exact_int.qnl").unwrap();
+        let module = extract_exposure(&src).unwrap();
+        let wtc = demo_wtc();
+        let st = Stats {
+            min_ms: 0.002,
+            p50_ms: 0.002,
+            p99_ms: 0.002,
+            max_ms: 0.002,
+            var: 0.0,
+        };
+        let (rcp_doc, _) = build_receipt_doc(&[("ex", "Val", &st)]);
+        let step_why = HashMap::new();
+        let input = FullExposureInput {
+            module: &module,
+            wtc_bytes: &wtc,
+            step_why: &step_why,
+            receipt_doc: Some(&rcp_doc),
+            counterexample_note: None,
+        };
+        let sum = render_full_summary(&input, &[]).unwrap();
+        assert!(!sum.contains("sha3-256=0x"));
+        assert!(sum.contains("Honest Boundaries:"));
+
+        let aud = render_full_audit(&input, &[]).unwrap();
+        assert!(aud.contains("sha3-256=0x"));
+        assert!(aud.contains("QNL\\0WTC Proof Steps"));
+        assert!(aud.contains("Receipt Chain (audit)"));
+        assert!(aud.contains(NO_RATIONALE_FALLBACK));
+    }
+
+    #[test]
+    fn classical_flag_surfaces_in_honest_boundaries() {
+        let src = std::fs::read_to_string("../examples/01_div_qr_exact_int.qnl").unwrap();
+        let module = extract_exposure(&src).unwrap();
+        let goal = b"exists phi, spectral(phi)";
+        let cproof = WtcProof {
+            flags: FLAG_CLASSICAL,
+            kernel_version: 1,
+            claim_digest: TaggedDigest {
+                alg_id: ALG_SHA3_256,
+                digest: sha3_256(goal).to_vec(),
+            },
+            hyps: vec![],
+            steps: vec![ProofStep {
+                step_id: 0,
+                rule_tag: RULE_CHOICE_DUALITY,
+                premises: vec![],
+                goal_bytes: goal.to_vec(),
+                aux_bytes: vec![],
+            }],
+        };
+        let cbin = encode_wtc_proof(&cproof);
+        let step_why = HashMap::new();
+        let input = FullExposureInput {
+            module: &module,
+            wtc_bytes: &cbin,
+            step_why: &step_why,
+            receipt_doc: None,
+            counterexample_note: None,
+        };
+        let sum = render_full_summary(&input, &[]).unwrap();
+        assert!(sum.contains("NOT extractable to runtime"));
+        assert!(sum.contains("No verified empirical receipt attached"));
+    }
+}
