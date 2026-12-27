@@ -75,3 +75,4 @@ Rules:
 | 2026-12-26_stage0-m10b-qexpr-runner | 2026-12-26 | stage0-m10b-qexpr-runner | DONE | src/src/runner.rs, src/src/main.rs, logs/ | 73b4245c100ea5813771c95b6d122a62be8cd8f5 | logs/2026-12-26_stage0-m10b-qexpr-runner.md |
 | 2026-12-26_spec-18-wtc-proof-terms | 2026-12-26 | spec-18-wtc-proof-terms | DONE | spec/18_wtc_proof_terms.v1.md, spec/00_index.v2.md, logs/ | 1a0fc5e7dd3bfdf5bfba04de580301294e92791d | logs/2026-12-26_spec-18-wtc-proof-terms.md |
 | 2026-12-26_stage0-m11-wtc-verifier | 2026-12-26 | stage0-m11-wtc-verifier | DONE | src/src/wtc.rs, src/src/main.rs, logs/ | 341ff80000f3f34ec8437a21af9c5401400a37e8 | logs/2026-12-26_stage0-m11-wtc-verifier.md |
+| 2026-12-26_refresh-chat-boot-v9 | 2026-12-26 | chat-boot-refresh-v9 | IN_PROGRESS | logs/CHAT_BOOT.md (local), logs/ | pending | logs/2026-12-26_refresh-chat-boot-v9.md |
