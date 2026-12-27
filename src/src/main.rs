@@ -334,6 +334,13 @@ fn main() {
                 }
             }
         }
+        Some("qm-demo") => match runner::run_qm_demo() {
+            Ok(line) => println!("{line}"),
+            Err(err) => {
+                eprintln!("ERR {err:?}");
+                std::process::exit(1);
+            }
+        },
         Some("run") => {
             let Some(path) = args.get(2) else {
                 eprintln!("usage: qnlangc-stage0 run <path.qnl> [int_args...]");
@@ -413,7 +420,7 @@ fn main() {
         }
         _ => {
             println!(
-                "qnlangc-stage0 0.1.0 (use `cargo test`, `bench`, `check <path.qnl>`, `run <path.qnl> [args...]`, `eval-examples`, `receipt`, `expose <path.qnl> [summary|audit]`, `wal-demo`, `cache-demo`, `kernel-demo`, `module-demo`, `qir-demo`, `wtc-demo`, or `expose-full-demo [--receipt <path>])"
+                "qnlangc-stage0 0.1.0 (use `cargo test`, `bench`, `check <path.qnl>`, `run <path.qnl> [args...]`, `eval-examples`, `receipt`, `expose <path.qnl> [summary|audit]`, `wal-demo`, `cache-demo`, `kernel-demo`, `module-demo`, `qir-demo`, `wtc-demo`, `expose-full-demo [--receipt <path>]`, or `qm-demo`)"
             );
         }
     }

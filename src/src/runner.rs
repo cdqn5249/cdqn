@@ -38,6 +38,8 @@ pub enum RuntimeVal {
     ExactReal { z: i32, lo: i128, hi: i128, is_e: bool },
     Bool3(i128, i128, i128),
     Tuple(Vec<RuntimeVal>),
+    Variant { tag: String, payload: Box<RuntimeVal> },
+    Tensor(Vec<RuntimeVal>),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -718,6 +720,455 @@ pub fn run_qnl_file(path: &str, raw_args: &[i64]) -> Result<String, RunError> {
     ))
 }
 
+#[derive(Debug, Clone, Copy)]
+struct ExactMeta {
+    is_e: bool,
+    /// When `is_e` is true: represents `e - offset_rat`. When false: represents `offset_rat`.
+    offset_rat: Option<(i128, i128)>,
+}
+
+fn eval_exact_enclosure(meta: ExactMeta, z: i32) -> Result<(i128, i128), RunError> {
+    if meta.is_e {
+        let (e_lo, e_hi) = e_enclosure(8).map_err(RunError::Halt)?;
+        let (elo, _) = e_lo.to_dyadic_bracket(z).map_err(RunError::Halt)?;
+        let (_, ehi) = e_hi.to_dyadic_bracket(z).map_err(RunError::Halt)?;
+        if let Some((num, den)) = meta.offset_rat {
+            let r = Rat::new(num, den).map_err(RunError::Halt)?;
+            let (rlo, rhi) = r.to_dyadic_bracket(z).map_err(RunError::Halt)?;
+            Ok((elo - rhi, ehi - rlo))
+        } else {
+            Ok((elo, ehi))
+        }
+    } else if let Some((num, den)) = meta.offset_rat {
+        let r = Rat::new(num, den).map_err(RunError::Halt)?;
+        r.to_dyadic_bracket(z).map_err(RunError::Halt)
+    } else {
+        Err(RunError::Unsupported("exact_real missing symbolic origin"))
+    }
+}
+
+fn collect_brace_block(lines: &[&str], open_idx: usize) -> Result<(Vec<String>, usize), RunError> {
+    let mut depth: i32 = 0;
+    let mut started = false;
+    let mut out = Vec::new();
+    for (i, raw) in lines.iter().enumerate().skip(open_idx) {
+        let code = raw.split('#').next().unwrap_or(raw);
+        let line_opens = code.chars().filter(|&c| c == '{').count() as i32;
+        let line_closes = code.chars().filter(|&c| c == '}').count() as i32;
+        if !started && line_opens > 0 {
+            started = true;
+            depth += line_opens - line_closes;
+            if depth == 0 {
+                return Ok((out, i));
+            }
+            continue;
+        }
+        if started {
+            let next_depth = depth + line_opens - line_closes;
+            if next_depth == 0 {
+                return Ok((out, i));
+            }
+            out.push(raw.to_string());
+            depth = next_depth;
+        }
+    }
+    Err(RunError::Unsupported("unclosed { block"))
+}
+
+fn eval_simple_op(
+    op_name: &str,
+    args_str: &str,
+    ty_hint: &str,
+    env: &HashMap<String, RuntimeVal>,
+    meta: &mut HashMap<String, ExactMeta>,
+    out_vars: &[String],
+) -> Result<Vec<RuntimeVal>, RunError> {
+    let read_val = |tok: &str| -> Result<RuntimeVal, RunError> {
+        let t = tok.trim();
+        if let Some(v) = env.get(t) {
+            Ok(v.clone())
+        } else if let Ok(n) = t.parse::<i64>() {
+            Ok(RuntimeVal::Int(n))
+        } else {
+            Err(RunError::Unsupported("unknown arg in structured runner"))
+        }
+    };
+
+    let args = split_top_level(args_str, ',');
+    match op_name {
+        "lit" => {
+            let first = args.first().ok_or(RunError::Unsupported("empty lit"))?.trim();
+            let mut z: i32 = 4;
+            let mut has_z = false;
+            for p in args.iter().skip(1) {
+                if let Some(zv) = p.trim().strip_prefix("z=") {
+                    z = zv.parse::<i32>().map_err(|_| RunError::Unsupported("bad z="))?;
+                    has_z = true;
+                }
+            }
+            if first == "e" {
+                let em = ExactMeta { is_e: true, offset_rat: None };
+                let (lo, hi) = eval_exact_enclosure(em, z)?;
+                if let Some(v) = out_vars.first() { meta.insert(v.clone(), em); }
+                Ok(vec![RuntimeVal::ExactReal { z, lo, hi, is_e: true }])
+            } else if let Some((ns, ds)) = first.split_once('/') {
+                let n = ns.trim().parse::<i128>().map_err(|_| RunError::Unsupported("bad rat num"))?;
+                let d = ds.trim().parse::<i128>().map_err(|_| RunError::Unsupported("bad rat den"))?;
+                if ty_hint.trim() == "ExactReal" || has_z {
+                    let em = ExactMeta { is_e: false, offset_rat: Some((n, d)) };
+                    let (lo, hi) = eval_exact_enclosure(em, z)?;
+                    if let Some(v) = out_vars.first() { meta.insert(v.clone(), em); }
+                    Ok(vec![RuntimeVal::ExactReal { z, lo, hi, is_e: false }])
+                } else {
+                    if let Some(v) = out_vars.first() {
+                        meta.insert(v.clone(), ExactMeta { is_e: false, offset_rat: Some((n, d)) });
+                    }
+                    Ok(vec![RuntimeVal::Rat(Rat::new(n, d).map_err(RunError::Halt)?)])
+                }
+            } else {
+                let k = first.parse::<i64>().map_err(|_| RunError::Unsupported("bad int lit"))?;
+                if has_z || ty_hint.trim().starts_with("Scaled<") {
+                    Ok(vec![RuntimeVal::Scaled(
+                        Scaled2::new(k as i128, z, 24, 64).map_err(RunError::Halt)?,
+                    )])
+                } else {
+                    Ok(vec![RuntimeVal::Int(k)])
+                }
+            }
+        }
+        "to_rat" => match read_val(&args[0])? {
+            RuntimeVal::Int(a) => Ok(vec![RuntimeVal::Rat(Rat::new(a as i128, 1).map_err(RunError::Halt)?)]),
+            RuntimeVal::Rat(r) => Ok(vec![RuntimeVal::Rat(r)]),
+            _ => Err(RunError::Unsupported("to_rat expects Int/Rat")),
+        },
+        "to_real" => {
+            let z = args.get(1)
+                .and_then(|s| s.trim().strip_prefix("z="))
+                .ok_or(RunError::Unsupported("to_real expects z="))?
+                .parse::<i32>()
+                .map_err(|_| RunError::Unsupported("bad z="))?;
+            let em = *meta.get(args[0].trim()).ok_or(RunError::Unsupported("missing rat meta"))?;
+            let (lo, hi) = eval_exact_enclosure(em, z)?;
+            if let Some(v) = out_vars.first() { meta.insert(v.clone(), em); }
+            Ok(vec![RuntimeVal::ExactReal { z, lo, hi, is_e: false }])
+        }
+        "sub_chk" => {
+            let a = read_val(&args[0])?;
+            let b = read_val(&args[1])?;
+            match (a, b) {
+                (RuntimeVal::Fuel(f), RuntimeVal::Int(cost)) => {
+                    let c = u64::try_from(cost).map_err(|_| RunError::Halt(EvalHalt::TrapOverflow))?;
+                    if f < c { return Err(RunError::Halt(EvalHalt::Exhausted("steps"))); }
+                    Ok(vec![RuntimeVal::Fuel(f - c)])
+                }
+                (RuntimeVal::Int(x), RuntimeVal::Int(y)) => Ok(vec![RuntimeVal::Int(
+                    x.checked_sub(y).ok_or(RunError::Halt(EvalHalt::TrapOverflow))?,
+                )]),
+                (
+                    RuntimeVal::ExactReal { z: az, lo: alo, hi: ahi, is_e: ae },
+                    RuntimeVal::ExactReal { lo: blo, hi: bhi, .. },
+                ) => {
+                    let ma = meta.get(args[0].trim()).copied();
+                    let mb = meta.get(args[1].trim()).copied();
+                    if let (Some(a_m), Some(b_m)) = (ma, mb) {
+                        if a_m.is_e && !b_m.is_e {
+                            if let Some(v) = out_vars.first() {
+                                meta.insert(v.clone(), ExactMeta { is_e: true, offset_rat: b_m.offset_rat });
+                            }
+                        }
+                    }
+                    Ok(vec![RuntimeVal::ExactReal {
+                        z: az,
+                        lo: alo - bhi,
+                        hi: ahi - blo,
+                        is_e: ae,
+                    }])
+                }
+                _ => Err(RunError::Unsupported("sub_chk unsupported operands")),
+            }
+        }
+        "add_chk" => match (read_val(&args[0])?, read_val(&args[1])?) {
+            (RuntimeVal::Int(x), RuntimeVal::Int(y)) => Ok(vec![RuntimeVal::Int(
+                x.checked_add(y).ok_or(RunError::Halt(EvalHalt::TrapOverflow))?,
+            )]),
+            (RuntimeVal::Scaled(x), RuntimeVal::Scaled(y)) => Ok(vec![RuntimeVal::Scaled(
+                x.add_chk(y, 24, 64).map_err(RunError::Halt)?,
+            )]),
+            _ => Err(RunError::Unsupported("add_chk unsupported operands")),
+        },
+        "mul_chk" => match (read_val(&args[0])?, read_val(&args[1])?) {
+            (RuntimeVal::Int(x), RuntimeVal::Int(y)) => Ok(vec![RuntimeVal::Int(
+                x.checked_mul(y).ok_or(RunError::Halt(EvalHalt::TrapOverflow))?,
+            )]),
+            (RuntimeVal::Scaled(x), RuntimeVal::Scaled(y)) => Ok(vec![RuntimeVal::Scaled(
+                x.mul_chk(y, 24, 64).map_err(RunError::Halt)?,
+            )]),
+            _ => Err(RunError::Unsupported("mul_chk unsupported operands")),
+        },
+        "cmp_gt" => match (read_val(&args[0])?, read_val(&args[1])?) {
+            (RuntimeVal::Int(x), RuntimeVal::Int(y)) => Ok(vec![RuntimeVal::Bool(x > y)]),
+            (
+                RuntimeVal::ExactReal { lo: alo, hi: ahi, .. },
+                RuntimeVal::ExactReal { lo: blo, hi: bhi, .. },
+            ) => {
+                let dlo = alo - bhi;
+                let dhi = ahi - blo;
+                if dlo > 0 { Ok(vec![RuntimeVal::Bool3(1, dlo, dhi)]) }
+                else if dhi < 0 { Ok(vec![RuntimeVal::Bool3(0, dlo, dhi)]) }
+                else { Ok(vec![RuntimeVal::Bool3(2, dlo, dhi)]) }
+            }
+            _ => Err(RunError::Unsupported("cmp_gt unsupported operands")),
+        },
+        "refine" => {
+            let _er = read_val(&args[0])?;
+            let target_z = args[1].trim().parse::<i32>().map_err(|_| RunError::Unsupported("bad target_z"))?;
+            let f_rem = match read_val(&args[2])? {
+                RuntimeVal::Fuel(x) => x,
+                _ => return Err(RunError::Unsupported("refine expects Fuel")),
+            };
+            if f_rem == 0 {
+                return Err(RunError::Halt(EvalHalt::Exhausted("steps")));
+            }
+            let em = *meta.get(args[0].trim()).ok_or(RunError::Unsupported("missing exact meta"))?;
+            let (lo, hi) = eval_exact_enclosure(em, target_z)?;
+            if let Some(v) = out_vars.first() { meta.insert(v.clone(), em); }
+            Ok(vec![
+                RuntimeVal::ExactReal { z: target_z, lo, hi, is_e: em.is_e },
+                RuntimeVal::Fuel(f_rem - 1),
+            ])
+        }
+        "variant" => {
+            let tag = args[0].trim().to_string();
+            let payload = read_val(&args[1])?;
+            if let Some(em) = meta.get(args[1].trim()).copied() {
+                if let Some(v) = out_vars.first() { meta.insert(v.clone(), em); }
+            }
+            Ok(vec![RuntimeVal::Variant { tag, payload: Box::new(payload) }])
+        }
+        "tensor_idx" => {
+            let t = read_val(&args[0])?;
+            let idx = match read_val(&args[1])? {
+                RuntimeVal::Int(i) if i >= 0 => i as usize,
+                _ => return Err(RunError::Unsupported("tensor_idx expects non-negative Int")),
+            };
+            match t {
+                RuntimeVal::Tensor(elems) => elems
+                    .get(idx)
+                    .cloned()
+                    .map(|e| vec![e])
+                    .ok_or(RunError::Halt(EvalHalt::TrapOverflow)),
+                _ => Err(RunError::Unsupported("tensor_idx expects Tensor")),
+            }
+        }
+        "rewrite" => {
+            let rule_id = args[0].trim();
+            if rule_id != "mul_one_scaled" {
+                return Err(RunError::Unsupported("unknown rewrite rule"));
+            }
+            Ok(vec![read_val(&args[2])?])
+        }
+        "share" => Ok(vec![read_val(&args[0])?]),
+        _ => Err(RunError::Unsupported("unsupported op in structured runner")),
+    }
+}
+
+fn eval_block(
+    lines: &[&str],
+    env: &mut HashMap<String, RuntimeVal>,
+    meta: &mut HashMap<String, ExactMeta>,
+) -> Result<Vec<RuntimeVal>, RunError> {
+    let mut i = 0usize;
+    while i < lines.len() {
+        let code = strip_comment_and_card(lines[i]);
+        if code.is_empty() || code == "}" {
+            i += 1;
+            continue;
+        }
+        if let Some(after_ret) = code.strip_prefix("ret(") {
+            let inner = after_ret.strip_suffix(')').ok_or(RunError::Unsupported("bad ret()"))?;
+            let mut out = Vec::new();
+            for a in split_top_level(inner, ',') {
+                out.push(env.get(a.trim()).cloned().ok_or(RunError::Unsupported("unknown ret arg"))?);
+            }
+            return Ok(out);
+        }
+
+        let (lhs, after_colon) = code.split_once(':').ok_or(RunError::Unsupported("expected :"))?;
+        let (ty_part, rhs) = after_colon.split_once('=').ok_or(RunError::Unsupported("expected ="))?;
+        let lhs_vars = split_top_level(lhs, ',');
+        let rhs_t = rhs.trim();
+
+        if let Some(after_match) = rhs_t.strip_prefix("match(") {
+            let p_close = after_match.find(')').ok_or(RunError::Unsupported("bad match()"))?;
+            let scr_name = after_match[..p_close].trim();
+            let scr = env.get(scr_name).cloned().ok_or(RunError::Unsupported("unknown match scrutinee"))?;
+            let (arm_tag, arm_payload) = match scr {
+                RuntimeVal::Bool3(1, _, _) => ("True", RuntimeVal::Bool(true)),
+                RuntimeVal::Bool3(0, _, _) => ("False", RuntimeVal::Bool(false)),
+                RuntimeVal::Bool3(_, lo, hi) => ("Indeterminate", RuntimeVal::Bool3(2, lo, hi)),
+                _ => return Err(RunError::Unsupported("match expects Bool3")),
+            };
+            let (body_lines, end_idx) = collect_brace_block(lines, i)?;
+            let body_refs: Vec<&str> = body_lines.iter().map(|s| s.as_str()).collect();
+            let mut matched_vals: Option<Vec<RuntimeVal>> = None;
+            let mut j = 0usize;
+            while j < body_refs.len() {
+                let aline = body_refs[j].split('#').next().unwrap_or(body_refs[j]).trim();
+                if aline.is_empty() || aline == "}" {
+                    j += 1;
+                    continue;
+                }
+                if let Some((pat, arm_rhs)) = aline.split_once("=>") {
+                    let pt = pat.trim();
+                    let arm_rhs_t = arm_rhs.trim();
+                    if arm_rhs_t == "{" || arm_rhs_t.ends_with('{') {
+                        let (sub_lines, sub_end) = collect_brace_block(&body_refs, j)?;
+                        if pt.starts_with(arm_tag) {
+                            let mut sub_env = env.clone();
+                            let mut sub_meta = meta.clone();
+                            if let (Some(o), Some(c)) = (pt.find('('), pt.find(')')) {
+                                let bname = pt[o + 1..c].trim();
+                                if bname != "%_" {
+                                    sub_env.insert(bname.to_string(), arm_payload.clone());
+                                }
+                            }
+                            let sub_refs: Vec<&str> = sub_lines.iter().map(|s| s.as_str()).collect();
+                            matched_vals = Some(eval_block(&sub_refs, &mut sub_env, &mut sub_meta)?);
+                        }
+                        j = sub_end + 1;
+                    } else {
+                        if pt.starts_with(arm_tag) {
+                            let mut sub_env = env.clone();
+                            let mut sub_meta = meta.clone();
+                            if let (Some(o), Some(c)) = (pt.find('('), pt.find(')')) {
+                                let bname = pt[o + 1..c].trim();
+                                if bname != "%_" {
+                                    sub_env.insert(bname.to_string(), arm_payload.clone());
+                                }
+                            }
+                            let op_o = arm_rhs_t.find('(').ok_or(RunError::Unsupported("bad inline arm"))?;
+                            let op_c = arm_rhs_t.rfind(')').ok_or(RunError::Unsupported("bad inline arm"))?;
+                            let op_n = arm_rhs_t[..op_o].trim();
+                            let op_a = &arm_rhs_t[op_o + 1..op_c];
+                            matched_vals = Some(eval_simple_op(op_n, op_a, ty_part, &sub_env, &mut sub_meta, &lhs_vars)?);
+                        }
+                        j += 1;
+                    }
+                } else {
+                    j += 1;
+                }
+            }
+            let vals = matched_vals.ok_or(RunError::Unsupported("non-exhaustive match"))?;
+            for (v, val) in lhs_vars.iter().zip(vals.into_iter()) {
+                env.insert(v.clone(), val);
+            }
+            i = end_idx + 1;
+            continue;
+        }
+
+        if let Some(after_loop) = rhs_t.strip_prefix("loop(") {
+            let l_close = after_loop.rfind(')').ok_or(RunError::Unsupported("bad loop()"))?;
+            let header_parts = split_top_level(&after_loop[..l_close], ',');
+            let count = header_parts[0].trim().parse::<i64>().map_err(|_| RunError::Unsupported("bad loop count"))?;
+            let idx_name = header_parts[1].trim().strip_prefix("idx=").ok_or(RunError::Unsupported("bad loop idx="))?.trim();
+            let state_raw = header_parts[2].trim().strip_prefix("state=").ok_or(RunError::Unsupported("bad loop state="))?.trim();
+            let state_inner = state_raw.strip_prefix('(').and_then(|s| s.strip_suffix(')')).ok_or(RunError::Unsupported("bad state tuple"))?;
+            let mut state_names = Vec::new();
+            let mut state_vals = Vec::new();
+            for pair in split_top_level(state_inner, ',') {
+                let (sn, init_n) = pair.split_once('=').ok_or(RunError::Unsupported("bad state binding"))?;
+                state_names.push(sn.trim().to_string());
+                state_vals.push(env.get(init_n.trim()).cloned().ok_or(RunError::Unsupported("unknown loop init"))?);
+            }
+            let (body_lines, end_idx) = collect_brace_block(lines, i)?;
+            let body_refs: Vec<&str> = body_lines.iter().map(|s| s.as_str()).collect();
+            for iter in 0..count {
+                let mut l_env = env.clone();
+                let mut l_meta = meta.clone();
+                l_env.insert(idx_name.to_string(), RuntimeVal::Int(iter));
+                for (sn, sv) in state_names.iter().zip(state_vals.iter()) {
+                    l_env.insert(sn.clone(), sv.clone());
+                }
+                state_vals = eval_block(&body_refs, &mut l_env, &mut l_meta)?;
+            }
+            for (v, val) in lhs_vars.iter().zip(state_vals.into_iter()) {
+                env.insert(v.clone(), val);
+            }
+            i = end_idx + 1;
+            continue;
+        }
+
+        let op_o = rhs_t.find('(').ok_or(RunError::Unsupported("expected op("))?;
+        let op_c = rhs_t.rfind(')').ok_or(RunError::Unsupported("expected )"))?;
+        let op_name = rhs_t[..op_o].trim();
+        let op_args = &rhs_t[op_o + 1..op_c];
+        let vals = eval_simple_op(op_name, op_args, ty_part, env, meta, &lhs_vars)?;
+        for (v, val) in lhs_vars.iter().zip(vals.into_iter()) {
+            env.insert(v.clone(), val);
+        }
+        i += 1;
+    }
+    Err(RunError::Unsupported("block ended without ret()"))
+}
+
+/// Validates (`check_qexpr`) and executes structured `Qexpr` (`match`/`variant`/`loop`/`tensor_idx`/`rewrite`/`share`).
+pub fn exec_qnl_structured(src: &str, inputs: &[RuntimeVal]) -> Result<Vec<RuntimeVal>, RunError> {
+    check_qexpr(src, DEFAULT_MAX_SOURCE_BYTES)
+        .map_err(|e| RunError::Parse(format!("{}:{}: {}", e.line, e.col, e.message)))?;
+    let lines: Vec<&str> = src.lines().collect();
+    let start = lines
+        .iter()
+        .position(|l| {
+            let t = l.trim();
+            t.starts_with("export fn $") || t.starts_with("fn $")
+        })
+        .ok_or(RunError::Unsupported("no fn found"))?;
+    let mut header = String::new();
+    let mut body_open = start;
+    for (j, l) in lines.iter().enumerate().skip(start) {
+        header.push(' ');
+        header.push_str(l.trim());
+        if l.contains('{') {
+            body_open = j;
+            break;
+        }
+    }
+    let p_open = header.find('(').ok_or(RunError::Unsupported("missing ("))?;
+    let p_close = header.find(')').ok_or(RunError::Unsupported("missing )"))?;
+    let params = split_top_level(&header[p_open + 1..p_close], ',');
+    if params.len() != inputs.len() {
+        return Err(RunError::ArityMismatch {
+            expected: params.len(),
+            got: inputs.len(),
+        });
+    }
+    let mut env = HashMap::new();
+    let mut meta = HashMap::new();
+    for (p, val) in params.iter().zip(inputs.iter()) {
+        let (pname, _) = p.split_once(':').ok_or(RunError::Unsupported("bad param"))?;
+        env.insert(pname.trim().to_string(), val.clone());
+    }
+    let (body_lines, _) = collect_brace_block(&lines, body_open)?;
+    let body_refs: Vec<&str> = body_lines.iter().map(|s| s.as_str()).collect();
+    eval_block(&body_refs, &mut env, &mut meta)
+}
+
+pub fn run_qm_demo() -> Result<String, RunError> {
+    let s2 = std::fs::read_to_string("../examples/02_exact_real_refine_e.qnl")
+        .map_err(|e| RunError::Parse(format!("io: {e}")))?;
+    let r2 = exec_qnl_structured(&s2, &[RuntimeVal::Fuel(5)])?;
+    let s3 = std::fs::read_to_string("../examples/03_tensor_share_loop.qnl")
+        .map_err(|e| RunError::Parse(format!("io: {e}")))?;
+    let vec_in = RuntimeVal::Tensor(vec![
+        RuntimeVal::Scaled(Scaled2::new(1, 4, 24, 64).map_err(RunError::Halt)?),
+        RuntimeVal::Scaled(Scaled2::new(2, 4, 24, 64).map_err(RunError::Halt)?),
+        RuntimeVal::Scaled(Scaled2::new(3, 4, 24, 64).map_err(RunError::Halt)?),
+        RuntimeVal::Scaled(Scaled2::new(4, 4, 24, 64).map_err(RunError::Halt)?),
+    ]);
+    let r3 = exec_qnl_structured(&s3, &[vec_in, RuntimeVal::Fuel(10)])?;
+    Ok(format!("OK qm_demo: ex02={r2:?} ex03={r3:?}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -797,6 +1248,47 @@ export fn $e_gt(%f0 : Fuel) -> (Bool3, Fuel) [site=@(s0), cap=none, fuel=(10,10,
         assert_eq!(
             exec_qir_module(&dec, &[RuntimeVal::Fuel(5)]),
             Ok(vec![RuntimeVal::Bool3(1, 1, 3), RuntimeVal::Fuel(4)])
+        );
+    }
+
+    #[test]
+    fn runs_example02_exact_real_refine_e_from_disk() {
+        let src = std::fs::read_to_string("../examples/02_exact_real_refine_e.qnl").unwrap();
+        assert_eq!(
+            exec_qnl_structured(&src, &[RuntimeVal::Fuel(5)]),
+            Ok(vec![
+                RuntimeVal::Variant {
+                    tag: "Exact".to_string(),
+                    payload: Box::new(RuntimeVal::Bool(true)),
+                },
+                RuntimeVal::Fuel(4),
+            ])
+        );
+        assert_eq!(
+            exec_qnl_structured(&src, &[RuntimeVal::Fuel(0)]),
+            Err(RunError::Halt(EvalHalt::Exhausted("steps")))
+        );
+    }
+
+    #[test]
+    fn runs_example03_tensor_share_loop_from_disk() {
+        let src = std::fs::read_to_string("../examples/03_tensor_share_loop.qnl").unwrap();
+        let vec_in = RuntimeVal::Tensor(vec![
+            RuntimeVal::Scaled(Scaled2::new(1, 4, 24, 64).unwrap()),
+            RuntimeVal::Scaled(Scaled2::new(2, 4, 24, 64).unwrap()),
+            RuntimeVal::Scaled(Scaled2::new(3, 4, 24, 64).unwrap()),
+            RuntimeVal::Scaled(Scaled2::new(4, 4, 24, 64).unwrap()),
+        ]);
+        assert_eq!(
+            exec_qnl_structured(&src, &[vec_in.clone(), RuntimeVal::Fuel(10)]),
+            Ok(vec![
+                RuntimeVal::Scaled(Scaled2::new(10, 4, 24, 64).unwrap()),
+                RuntimeVal::Fuel(6),
+            ])
+        );
+        assert_eq!(
+            exec_qnl_structured(&src, &[vec_in, RuntimeVal::Fuel(2)]),
+            Err(RunError::Halt(EvalHalt::Exhausted("steps")))
         );
     }
 }
