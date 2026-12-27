@@ -236,19 +236,25 @@ fn demo_wtc() -> Vec<u8> {
     encode_wtc_proof(&proof)
 }
 
-pub fn run_expose_full_demo() -> Result<String, String> {
+pub fn run_expose_full_with_receipt(receipt_path: Option<&str>) -> Result<String, String> {
     let src = std::fs::read_to_string("../examples/01_div_qr_exact_int.qnl")
         .map_err(|e| format!("io: {e}"))?;
     let module = extract_exposure(&src)?;
     let wtc = demo_wtc();
-    let st = Stats {
-        min_ms: 0.002,
-        p50_ms: 0.002,
-        p99_ms: 0.002,
-        max_ms: 0.002,
-        var: 0.0,
+    let rcp_doc = match receipt_path {
+        Some(p) => std::fs::read_to_string(p).map_err(|e| format!("io {p}: {e}"))?,
+        None => {
+            let st = Stats {
+                min_ms: 0.002,
+                p50_ms: 0.002,
+                p99_ms: 0.002,
+                max_ms: 0.002,
+                var: 0.0,
+            };
+            let (doc, _tip) = build_receipt_doc(&[("eval_examples_exact", "Val", &st)]);
+            doc
+        }
     };
-    let (rcp_doc, _tip) = build_receipt_doc(&[("eval_examples_exact", "Val", &st)]);
     let mut step_why = HashMap::new();
     step_why.insert(0u32, "Precondition prevents Trap(DivByZero)".to_string());
     // Intentionally leave step 1 and 2 without why= to test exact fallback.
@@ -261,6 +267,10 @@ pub fn run_expose_full_demo() -> Result<String, String> {
     };
     let _ = render_full_summary(&input, &[])?;
     render_full_audit(&input, &[])
+}
+
+pub fn run_expose_full_demo() -> Result<String, String> {
+    run_expose_full_with_receipt(None)
 }
 
 #[cfg(test)]
@@ -342,5 +352,38 @@ mod tests {
         let sum = render_full_summary(&input, &[]).unwrap();
         assert!(sum.contains("NOT extractable to runtime"));
         assert!(sum.contains("No verified empirical receipt attached"));
+    }
+
+    #[test]
+    fn loads_disk_receipt_and_flags_tampered_chain() {
+        let st = Stats {
+            min_ms: 0.010,
+            p50_ms: 0.012,
+            p99_ms: 0.015,
+            max_ms: 0.015,
+            var: 0.000001,
+        };
+        let (rcp_doc, _) = build_receipt_doc(&[("disk_test_op", "Val", &st)]);
+        let dir = std::env::temp_dir();
+        let good_path = dir.join("cdqn_m13b_good.qnl.receipt");
+        let bad_path = dir.join("cdqn_m13b_bad.qnl.receipt");
+        std::fs::write(&good_path, &rcp_doc).unwrap();
+        let tampered = rcp_doc.replace("disk_test_op", "tampered_op");
+        std::fs::write(&bad_path, &tampered).unwrap();
+
+        assert_eq!(
+            run_expose_full_demo().unwrap(),
+            run_expose_full_with_receipt(None).unwrap()
+        );
+        let good_out = run_expose_full_with_receipt(good_path.to_str()).unwrap();
+        assert!(good_out.contains("Receipt chain: verified (records=1)"));
+        assert!(good_out.contains("name=disk_test_op"));
+
+        let bad_out = run_expose_full_with_receipt(bad_path.to_str()).unwrap();
+        assert!(bad_out.contains("Receipt chain: INVALID_CHAIN (records=0)"));
+        assert!(bad_out.contains("No verified empirical receipt attached"));
+
+        let _ = std::fs::remove_file(&good_path);
+        let _ = std::fs::remove_file(&bad_path);
     }
 }

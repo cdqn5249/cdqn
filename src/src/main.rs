@@ -309,13 +309,31 @@ fn main() {
                 std::process::exit(1);
             }
         },
-        Some("expose-full-demo") => match expose_full::run_expose_full_demo() {
-            Ok(sheet) => print!("{sheet}"),
-            Err(err) => {
-                eprintln!("ERR {err}");
-                std::process::exit(1);
+        Some("expose-full-demo") => {
+            let receipt_path = if args.get(2).map(|s| s.as_str()) == Some("--receipt") {
+                let Some(p) = args.get(3) else {
+                    eprintln!("usage: qnlangc-stage0 expose-full-demo [--receipt <path>]");
+                    std::process::exit(2);
+                };
+                Some(p.as_str())
+            } else if args.len() > 2 {
+                eprintln!("usage: qnlangc-stage0 expose-full-demo [--receipt <path>]");
+                std::process::exit(2);
+            } else {
+                None
+            };
+            let res = match receipt_path {
+                None => expose_full::run_expose_full_demo(),
+                Some(_) => expose_full::run_expose_full_with_receipt(receipt_path),
+            };
+            match res {
+                Ok(sheet) => print!("{sheet}"),
+                Err(err) => {
+                    eprintln!("ERR {err}");
+                    std::process::exit(1);
+                }
             }
-        },
+        }
         Some("run") => {
             let Some(path) = args.get(2) else {
                 eprintln!("usage: qnlangc-stage0 run <path.qnl> [int_args...]");
@@ -395,7 +413,7 @@ fn main() {
         }
         _ => {
             println!(
-                "qnlangc-stage0 0.1.0 (use `cargo test`, `bench`, `check <path.qnl>`, `run <path.qnl> [args...]`, `eval-examples`, `receipt`, `expose <path.qnl> [summary|audit]`, `wal-demo`, `cache-demo`, `kernel-demo`, `module-demo`, `qir-demo`, `wtc-demo`, or `expose-full-demo`)"
+                "qnlangc-stage0 0.1.0 (use `cargo test`, `bench`, `check <path.qnl>`, `run <path.qnl> [args...]`, `eval-examples`, `receipt`, `expose <path.qnl> [summary|audit]`, `wal-demo`, `cache-demo`, `kernel-demo`, `module-demo`, `qir-demo`, `wtc-demo`, or `expose-full-demo [--receipt <path>])"
             );
         }
     }
