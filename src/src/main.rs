@@ -12,6 +12,7 @@ mod qir_bin;
 mod runner;
 mod wtc;
 mod expose_full;
+mod mod_pk;
 
 use std::hint::black_box;
 use std::time::Instant;
@@ -341,6 +342,13 @@ fn main() {
                 std::process::exit(1);
             }
         },
+        Some("mod-pk-demo") => match mod_pk::run_mod_pk_demo() {
+            Ok(line) => println!("{line}"),
+            Err(err) => {
+                eprintln!("ERR {err:?}");
+                std::process::exit(1);
+            }
+        },
         Some("run") => {
             let Some(path) = args.get(2) else {
                 eprintln!("usage: qnlangc-stage0 run <path.qnl> [int_args...]");
@@ -420,7 +428,7 @@ fn main() {
         }
         _ => {
             println!(
-                "qnlangc-stage0 0.1.0 (use `cargo test`, `bench`, `check <path.qnl>`, `run <path.qnl> [args...]`, `eval-examples`, `receipt`, `expose <path.qnl> [summary|audit]`, `wal-demo`, `cache-demo`, `kernel-demo`, `module-demo`, `qir-demo`, `wtc-demo`, `expose-full-demo [--receipt <path>]`, or `qm-demo`)"
+                "qnlangc-stage0 0.1.0 (use `cargo test`, `bench`, `check <path.qnl>`, `run <path.qnl> [args...]`, `eval-examples`, `receipt`, `expose <path.qnl> [summary|audit]`, `wal-demo`, `cache-demo`, `kernel-demo`, `module-demo`, `qir-demo`, `wtc-demo`, `expose-full-demo [--receipt <path>]`, `qm-demo`, or `mod-pk-demo`)"
             );
         }
     }
