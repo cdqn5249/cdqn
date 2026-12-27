@@ -46,5 +46,5 @@ Honest Boundaries:
 - Pushed files (only): `src/src/expose_full.rs`, `src/src/main.rs`, `logs/index.md`, `logs/2026-12-27_stage0-m12-full-exposer.md`.
 
 ## Status
-- **Status:** IN_PROGRESS (pending commit)
-- **Commit:** pending
+- **Status:** DONE
+- **Commit:** 72125741eb5ecfd9eb74790f7e0ef33f5e8c03d0
