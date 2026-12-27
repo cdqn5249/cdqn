@@ -77,3 +77,4 @@ Rules:
 | 2026-12-26_stage0-m11-wtc-verifier | 2026-12-26 | stage0-m11-wtc-verifier | DONE | src/src/wtc.rs, src/src/main.rs, logs/ | 341ff80000f3f34ec8437a21af9c5401400a37e8 | logs/2026-12-26_stage0-m11-wtc-verifier.md |
 | 2026-12-26_refresh-chat-boot-v9 | 2026-12-26 | chat-boot-refresh-v9 | DONE | logs/CHAT_BOOT.md (local), logs/ | eea91bcfca221e17088a7395c95509e557f5236d | logs/2026-12-26_refresh-chat-boot-v9.md |
 | 2026-12-27_stage0-m12-full-exposer | 2026-12-27 | stage0-m12-full-exposer | DONE | src/src/expose_full.rs, src/src/main.rs, logs/ | 72125741eb5ecfd9eb74790f7e0ef33f5e8c03d0 | logs/2026-12-27_stage0-m12-full-exposer.md |
+| 2026-12-27_refresh-chat-boot-v10 | 2026-12-27 | chat-boot-refresh-v10 | IN_PROGRESS | logs/CHAT_BOOT.md (local), logs/ | pending | logs/2026-12-27_refresh-chat-boot-v10.md |
