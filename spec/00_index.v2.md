@@ -53,7 +53,7 @@ Every specification file follows:
 | 15_modules_imports_and_packages.v1.md | Hash-pinned import, cap_grant, acyclic modules, QNL:PKG:1, scope/view axes | PUBLIC | ACTIVE | — |
 | 16_qir_binary_and_host_io.v1.md | QNL\0QIR binary payload layout, bounded Bytes<N>, host I/O caps 0x30-0x33 | PUBLIC | ACTIVE | — |
 | 17_opcode_type_signatures.v1.md | Exact qir:v1 opcode type, linear token, cap, and trap signatures | PUBLIC | ACTIVE | — |
-| 18_wtc_proof_terms.v1.md | QNL\0WTC binary proof-term layout, rule_tag table, classical bit, kernel rules | PUBLIC | ACTIVE | — |
+| `18_wtc_proof_terms.v2.md` | QNL\0WTC binary proof-term layout, rule_tag 0x01–0x18 & 0x80–0x82, 0x82 schema | PUBLIC | ACTIVE | 18_wtc_proof_terms.v1.md |
 | `19_qm_mod_pk_and_coupling.v1.md` | Qm Mod[p,k] ring, v_p/|·|_p, Hensel/CRT, (z, p^k) coupling, WTC 0x15–0x18 | PUBLIC | ACTIVE | — |
 
 ## Why We Do It This Way
