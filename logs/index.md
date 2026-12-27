@@ -79,4 +79,4 @@ Rules:
 | 2026-12-27_stage0-m12-full-exposer | 2026-12-27 | stage0-m12-full-exposer | DONE | src/src/expose_full.rs, src/src/main.rs, logs/ | 72125741eb5ecfd9eb74790f7e0ef33f5e8c03d0 | logs/2026-12-27_stage0-m12-full-exposer.md |
 | 2026-12-27_refresh-chat-boot-v10 | 2026-12-27 | chat-boot-refresh-v10 | DONE | logs/CHAT_BOOT.md (local), logs/ | 591adf055fd91d7128a43a0b45d782a347b0d51e | logs/2026-12-27_refresh-chat-boot-v10.md |
 | 2026-12-27_spec-19-qm-mod-pk-and-sync | 2026-12-27 | spec-19-qm-mod-pk-and-sync | DONE | spec/19_qm_mod_pk_and_coupling.v1.md, spec/00_index.v2.md, docs/BOC_CONTEXT.md, README.md, logs/ | 81cb2364f20db3a3490b36edcb8691c1c575febf | logs/2026-12-27_spec-19-qm-mod-pk-and-sync.md |
-| 2026-12-27_proofs-qn-qm-mod-pk | 2026-12-27 | proofs-qn-qm-mod-pk | IN_PROGRESS | proofs/qn_qm_mod_pk.lean, logs/ | pending | logs/2026-12-27_proofs-qn-qm-mod-pk.md |
+| 2026-12-27_proofs-qn-qm-mod-pk | 2026-12-27 | proofs-qn-qm-mod-pk | DONE | proofs/qn_qm_mod_pk.lean, logs/ | 8b7a2a8480b7384fc583c012c4b8c95128c64bd1 | logs/2026-12-27_proofs-qn-qm-mod-pk.md |
