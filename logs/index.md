@@ -82,4 +82,4 @@ Rules:
 | 2026-12-27_proofs-qn-qm-mod-pk | 2026-12-27 | proofs-qn-qm-mod-pk | DONE | proofs/qn_qm_mod_pk.lean, logs/ | 8b7a2a8480b7384fc583c012c4b8c95128c64bd1 | logs/2026-12-27_proofs-qn-qm-mod-pk.md |
 | 2026-12-27_spec-18-wtc-proof-terms-v2 | 2026-12-27 | spec-18-wtc-proof-terms-v2 | DONE | spec/18_wtc_proof_terms.v2.md, spec/00_index.v2.md, logs/ | 3d0dcfd00002a78cd91bd3ccc9baf43e78f58960 | logs/2026-12-27_spec-18-wtc-proof-terms-v2.md |
 | 2026-12-27_stage0-m13a-wtc-spec18-v2 | 2026-12-27 | stage0-m13a-wtc-spec18-v2 | DONE | src/src/wtc.rs, src/src/expose_full.rs, logs/ | 699c72e3127a098a6a9c0ab987eed166a71bbebe | logs/2026-12-27_stage0-m13a-wtc-spec18-v2.md |
-| 2026-12-27_stage0-m13b-expose-receipt | 2026-12-27 | stage0-m13b-expose-receipt | IN_PROGRESS | src/src/expose_full.rs, src/src/main.rs, logs/ | pending | logs/2026-12-27_stage0-m13b-expose-receipt.md |
+| 2026-12-27_stage0-m13b-expose-receipt | 2026-12-27 | stage0-m13b-expose-receipt | DONE | src/src/expose_full.rs, src/src/main.rs, logs/ | 0d941963d30aeff2b7d97421b4007ddce480006d | logs/2026-12-27_stage0-m13b-expose-receipt.md |
