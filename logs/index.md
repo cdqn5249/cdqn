@@ -84,4 +84,4 @@ Rules:
 | 2026-12-27_stage0-m13a-wtc-spec18-v2 | 2026-12-27 | stage0-m13a-wtc-spec18-v2 | DONE | src/src/wtc.rs, src/src/expose_full.rs, logs/ | 699c72e3127a098a6a9c0ab987eed166a71bbebe | logs/2026-12-27_stage0-m13a-wtc-spec18-v2.md |
 | 2026-12-27_stage0-m13b-expose-receipt | 2026-12-27 | stage0-m13b-expose-receipt | DONE | src/src/expose_full.rs, src/src/main.rs, logs/ | 0d941963d30aeff2b7d97421b4007ddce480006d | logs/2026-12-27_stage0-m13b-expose-receipt.md |
 | 2026-12-27_stage0-m13c-runner-structured | 2026-12-27 | stage0-m13c-runner-structured | DONE | src/src/runner.rs, src/src/main.rs, logs/ | 264731bd7e5696e3384b26cf6c42e2e345e10cb5 | logs/2026-12-27_stage0-m13c-runner-structured.md |
-| 2026-12-27_stage0-m14-mod-pk | 2026-12-27 | stage0-m14-mod-pk | IN_PROGRESS | src/src/mod_pk.rs, src/src/main.rs, logs/ | pending | logs/2026-12-27_stage0-m14-mod-pk.md |
+| 2026-12-27_stage0-m14-mod-pk | 2026-12-27 | stage0-m14-mod-pk | DONE | src/src/mod_pk.rs, src/src/main.rs, logs/ | 73a332e6c429cdc83d15dbeb297f6eb23fd30d9a | logs/2026-12-27_stage0-m14-mod-pk.md |
