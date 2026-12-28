@@ -19,3 +19,10 @@ Read this file and the target list below **before** executing any task in `C:\cd
 ## Closeout Checklist
 1. Write `logs/<task-id>.md`: Goal, Scope, Files Changed, Push Method, Commit SHA (or error), Status (`DONE` | `BLOCKED`).
 2. Update the row in `logs/index.md` with final Status and Commit SHA.
+
+## Verbatim Monitoring & Anti-Sycophancy Guards (Added 2026-12-28)
+- **Specs `00`–`20` frozen:** Do not create new `spec/*.md` files unless the maintainer explicitly writes `OVERRIDE_SPEC`.
+- **`exec_qnl_structured` frozen:** Do not add new features to the text interpreter in `runner.rs`; converge runtime work onto `Qexpr -> QNL\0QIR -> validate_module -> exec_qir_module`.
+- **Never hide compiler/runtime diagnostics:** Paste raw stdout, stderr, warnings, errors, and exact process exit codes verbatim. Never alter code merely to silence a diagnostic with `#[allow(...)]` or fake output.
+- **No pass-only expectations:** Treat non-zero exits, traps, warnings, and rejected inputs as valuable monitoring signals, not failures to conceal.
+- **Workflow metrics over unit-test count:** Prioritize end-to-end CLI workflow runs with explicit counters (`bytes`, `nodes`, `steps_spent`, `caps_checked`, `duration_ms`, `outcome`, `reject_code`, `receipt_tip`) recorded in task logs and receipts.
