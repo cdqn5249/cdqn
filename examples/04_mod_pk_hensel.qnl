@@ -1,0 +1,17 @@
+QNL:SRC:1
+# Example 04 (v4): Spec 19 Mod[p,k] ops, Hensel lift x^2 - 2 (mod 7 -> 49), and balanced lift
+
+template $mod_s0 [site=@(s0), cap=none, fuel=(2,2,2,0,128,0)]
+
+export fn $hensel_sqrt2_and_bal(%r0 : Int<64>, %x_signed : Int<64>, %f0 : Fuel) -> (Mod<7,2>, Int<64>, Fuel)
+  [site=@(s0), cap=none, fuel=(16,16,16,0,128,0),
+   why="Computes f(r)=r*r-2 and df(r)=2*r, lifts root mod 7->49, checks balanced lift mod 11^2"] {
+  %two    : Int<64>  = lit(2)                                  [use=$mod_s0]
+  %r_sq   : Int<64>  = mul_chk(%r0, %r0)                       [use=$mod_s0]
+  %f_val  : Int<64>  = sub_chk(%r_sq, %two)                    [use=$mod_s0]
+  %df_val : Int<64>  = mul_chk(%two, %r0)                      [use=$mod_s0]
+  %lifted : Mod<7,2> = hensel_step(7, 1, %r0, %f_val, %df_val) [use=$mod_s0]
+  %b_res  : Int<64>  = bal(11, 2, %x_signed)                   [use=$mod_s0]
+  %f1     : Fuel     = sub_chk(%f0, 2)                         [use=$mod_s0]
+  ret(%lifted, %b_res, %f1)                                    [use=$mod_s0]
+}

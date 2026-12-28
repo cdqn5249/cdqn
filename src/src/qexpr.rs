@@ -347,6 +347,7 @@ mod tests {
             "../examples/01_div_qr_exact_int.qnl",
             "../examples/02_exact_real_refine_e.qnl",
             "../examples/03_tensor_share_loop.qnl",
+            "../examples/04_mod_pk_hensel.qnl",
         ] {
             let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{path}: {e}"));
             let res = check_qexpr(&text, DEFAULT_MAX_SOURCE_BYTES);

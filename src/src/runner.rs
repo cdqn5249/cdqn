@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 
 use crate::eval::{e_enclosure, EvalHalt, Rat, Scaled2};
+use crate::mod_pk::{crt_recon, ModPkError, ModPkRing};
 use crate::qexpr::{check_qexpr, DEFAULT_MAX_SOURCE_BYTES};
 use crate::qir_bin::{
     decode_module_qir, encode_module_qir, validate_module, ArgRef, ConstEntry, FnRec, NodeRec,
@@ -40,6 +41,7 @@ pub enum RuntimeVal {
     Tuple(Vec<RuntimeVal>),
     Variant { tag: String, payload: Box<RuntimeVal> },
     Tensor(Vec<RuntimeVal>),
+    ModPk { p: u64, k: u32, r: u128 },
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -47,6 +49,7 @@ pub enum RunError {
     Parse(String),
     Bin(QirBinError),
     Halt(EvalHalt),
+    ModPk(ModPkError),
     Unsupported(&'static str),
     ArityMismatch { expected: usize, got: usize },
 }
@@ -775,6 +778,36 @@ fn collect_brace_block(lines: &[&str], open_idx: usize) -> Result<(Vec<String>, 
     Err(RunError::Unsupported("unclosed { block"))
 }
 
+fn parse_ring_and_arg(
+    ring_p: &RuntimeVal,
+    ring_k: &RuntimeVal,
+) -> Result<ModPkRing, RunError> {
+    let p = match ring_p {
+        RuntimeVal::Int(x) if *x >= 0 => *x as u64,
+        _ => return Err(RunError::Unsupported("Mod[p,k] expects non-negative Int p")),
+    };
+    let k = match ring_k {
+        RuntimeVal::Int(x) if *x >= 0 => {
+            u32::try_from(*x).map_err(|_| RunError::Unsupported("Mod[p,k] bad k"))?
+        }
+        _ => return Err(RunError::Unsupported("Mod[p,k] expects non-negative Int k")),
+    };
+    ModPkRing::new(p, k).map_err(RunError::ModPk)
+}
+
+fn mod_residue_strict(ring: &ModPkRing, v: &RuntimeVal) -> Result<u128, RunError> {
+    match v {
+        RuntimeVal::ModPk { p, k, r } => {
+            if *p != ring.p || *k != ring.k {
+                return Err(RunError::Unsupported("cross-ring Mod[p,k] mismatch"));
+            }
+            Ok(*r % ring.m)
+        }
+        RuntimeVal::Int(n) => Ok(ring.canon(*n as i128)),
+        _ => Err(RunError::Unsupported("Mod[p,k] op expects Int or matching ModPk")),
+    }
+}
+
 fn eval_simple_op(
     op_name: &str,
     args_str: &str,
@@ -966,6 +999,80 @@ fn eval_simple_op(
                 return Err(RunError::Unsupported("unknown rewrite rule"));
             }
             Ok(vec![read_val(&args[2])?])
+        }
+        "mod_add" | "mod_sub" | "mod_mul" => {
+            let ring = parse_ring_and_arg(&read_val(&args[0])?, &read_val(&args[1])?)?;
+            let a = mod_residue_strict(&ring, &read_val(&args[2])?)?;
+            let b = mod_residue_strict(&ring, &read_val(&args[3])?)?;
+            let r = match op_name {
+                "mod_add" => ring.mod_add(a, b),
+                "mod_sub" => ring.mod_sub(a, b),
+                _ => ring.mod_mul(a, b),
+            };
+            Ok(vec![RuntimeVal::ModPk { p: ring.p, k: ring.k, r }])
+        }
+        "mod_neg" | "mod_inv" => {
+            let ring = parse_ring_and_arg(&read_val(&args[0])?, &read_val(&args[1])?)?;
+            let a = mod_residue_strict(&ring, &read_val(&args[2])?)?;
+            let r = if op_name == "mod_neg" {
+                ring.mod_neg(a)
+            } else {
+                ring.mod_inv(a).map_err(RunError::ModPk)?
+            };
+            Ok(vec![RuntimeVal::ModPk { p: ring.p, k: ring.k, r }])
+        }
+        "mod_pow" => {
+            let ring = parse_ring_and_arg(&read_val(&args[0])?, &read_val(&args[1])?)?;
+            let a = mod_residue_strict(&ring, &read_val(&args[2])?)?;
+            let exp = match read_val(&args[3])? {
+                RuntimeVal::Int(e) if e >= 0 => e as u64,
+                _ => return Err(RunError::Unsupported("mod_pow expects non-negative Int exp")),
+            };
+            let fuel = match read_val(&args[4])? {
+                RuntimeVal::Fuel(f) => f,
+                _ => return Err(RunError::Unsupported("mod_pow expects Fuel")),
+            };
+            let (r, rem) = ring.mod_pow(a, exp, fuel).map_err(RunError::ModPk)?;
+            Ok(vec![
+                RuntimeVal::ModPk { p: ring.p, k: ring.k, r },
+                RuntimeVal::Fuel(rem),
+            ])
+        }
+        "bal" => {
+            let ring = parse_ring_and_arg(&read_val(&args[0])?, &read_val(&args[1])?)?;
+            let a = mod_residue_strict(&ring, &read_val(&args[2])?)?;
+            let v = ring.bal(a).map_err(RunError::ModPk)?;
+            let out = i64::try_from(v).map_err(|_| RunError::Halt(EvalHalt::TrapOverflow))?;
+            Ok(vec![RuntimeVal::Int(out)])
+        }
+        "vp_k" => {
+            let ring = parse_ring_and_arg(&read_val(&args[0])?, &read_val(&args[1])?)?;
+            let a = mod_residue_strict(&ring, &read_val(&args[2])?)?;
+            Ok(vec![RuntimeVal::Int(ring.vp_k(a) as i64)])
+        }
+        "hensel_step" => {
+            let ring = parse_ring_and_arg(&read_val(&args[0])?, &read_val(&args[1])?)?;
+            let r = mod_residue_strict(&ring, &read_val(&args[2])?)?;
+            let f_r = match read_val(&args[3])? {
+                RuntimeVal::Int(x) => x as i128,
+                _ => return Err(RunError::Unsupported("hensel_step expects Int f_r")),
+            };
+            let df_r = match read_val(&args[4])? {
+                RuntimeVal::Int(x) => x as i128,
+                _ => return Err(RunError::Unsupported("hensel_step expects Int df_r")),
+            };
+            let (next, r_next) = ring.hensel_step(r, f_r, df_r).map_err(RunError::ModPk)?;
+            Ok(vec![RuntimeVal::ModPk { p: next.p, k: next.k, r: r_next }])
+        }
+        "crt_pair" => {
+            let r1_ring = parse_ring_and_arg(&read_val(&args[0])?, &read_val(&args[1])?)?;
+            let v1 = mod_residue_strict(&r1_ring, &read_val(&args[2])?)?;
+            let r2_ring = parse_ring_and_arg(&read_val(&args[3])?, &read_val(&args[4])?)?;
+            let v2 = mod_residue_strict(&r2_ring, &read_val(&args[5])?)?;
+            let (r, m) = crt_recon(&[(r1_ring, v1), (r2_ring, v2)]).map_err(RunError::ModPk)?;
+            let r_i = i64::try_from(r).map_err(|_| RunError::Halt(EvalHalt::TrapOverflow))?;
+            let m_i = i64::try_from(m).map_err(|_| RunError::Halt(EvalHalt::TrapOverflow))?;
+            Ok(vec![RuntimeVal::Int(r_i), RuntimeVal::Int(m_i)])
         }
         "share" => Ok(vec![read_val(&args[0])?]),
         _ => Err(RunError::Unsupported("unsupported op in structured runner")),
@@ -1166,7 +1273,13 @@ pub fn run_qm_demo() -> Result<String, RunError> {
         RuntimeVal::Scaled(Scaled2::new(4, 4, 24, 64).map_err(RunError::Halt)?),
     ]);
     let r3 = exec_qnl_structured(&s3, &[vec_in, RuntimeVal::Fuel(10)])?;
-    Ok(format!("OK qm_demo: ex02={r2:?} ex03={r3:?}"))
+    let s4 = std::fs::read_to_string("../examples/04_mod_pk_hensel.qnl")
+        .map_err(|e| RunError::Parse(format!("io: {e}")))?;
+    let r4 = exec_qnl_structured(
+        &s4,
+        &[RuntimeVal::Int(3), RuntimeVal::Int(-5), RuntimeVal::Fuel(10)],
+    )?;
+    Ok(format!("OK qm_demo: ex02={r2:?} ex03={r3:?} ex04={r4:?}"))
 }
 
 #[cfg(test)]
@@ -1289,6 +1402,79 @@ export fn $e_gt(%f0 : Fuel) -> (Bool3, Fuel) [site=@(s0), cap=none, fuel=(10,10,
         assert_eq!(
             exec_qnl_structured(&src, &[vec_in, RuntimeVal::Fuel(2)]),
             Err(RunError::Halt(EvalHalt::Exhausted("steps")))
+        );
+    }
+
+    #[test]
+    fn runs_example04_mod_pk_hensel_from_disk() {
+        let src = std::fs::read_to_string("../examples/04_mod_pk_hensel.qnl").unwrap();
+        assert_eq!(
+            exec_qnl_structured(
+                &src,
+                &[RuntimeVal::Int(3), RuntimeVal::Int(-5), RuntimeVal::Fuel(10)]
+            ),
+            Ok(vec![
+                RuntimeVal::ModPk { p: 7, k: 2, r: 10 },
+                RuntimeVal::Int(-5),
+                RuntimeVal::Fuel(8),
+            ])
+        );
+        assert_eq!(
+            exec_qnl_structured(
+                &src,
+                &[RuntimeVal::Int(1), RuntimeVal::Int(-5), RuntimeVal::Fuel(10)]
+            ),
+            Err(RunError::ModPk(ModPkError::NotARoot))
+        );
+        assert_eq!(
+            exec_qnl_structured(
+                &src,
+                &[RuntimeVal::Int(3), RuntimeVal::Int(-5), RuntimeVal::Fuel(1)]
+            ),
+            Err(RunError::Halt(EvalHalt::Exhausted("steps")))
+        );
+    }
+
+    #[test]
+    fn mod_pk_qexpr_ops_and_cross_ring_reject() {
+        let qnl = "\
+QNL:SRC:1
+template $t [site=@(s0), cap=none, fuel=(2,2,2,0,64,0)]
+export fn $m(%f0 : Fuel) -> (Mod<7,2>, Int<64>, Int<64>, Int<64>, Fuel) [site=@(s0), cap=none, fuel=(10,10,10,0,64,0)] {
+  %a : Mod<7,2> = mod_add(7, 2, 40, 20) [use=$t]
+  %b : Mod<7,2> = mod_neg(7, 2, %a) [use=$t]
+  %c : Mod<7,2> = mod_inv(7, 2, 6) [use=$t]
+  %d : Mod<7,2> = mod_mul(7, 2, %c, 6) [use=$t]
+  %e,%f1 : Mod<7,2>, Fuel = mod_pow(7, 2, 3, 4, %f0) [use=$t]
+  %v : Int<64> = vp_k(7, 2, 14) [use=$t]
+  %cr,%cm : Int<64>, Int<64> = crt_pair(3, 1, 2, 5, 1, 3) [use=$t]
+  %s : Mod<7,2> = mod_sub(7, 2, %e, %b) [use=$t]
+  %z : Mod<7,2> = mod_mul(7, 2, %s, %d) [use=$t]
+  ret(%z, %v, %cr, %cm, %f1) [use=$t]
+}
+";
+        assert_eq!(
+            exec_qnl_structured(qnl, &[RuntimeVal::Fuel(10)]),
+            Ok(vec![
+                RuntimeVal::ModPk { p: 7, k: 2, r: 43 },
+                RuntimeVal::Int(1),
+                RuntimeVal::Int(8),
+                RuntimeVal::Int(15),
+                RuntimeVal::Fuel(7),
+            ])
+        );
+        let bad = "\
+QNL:SRC:1
+template $t [site=@(s0), cap=none, fuel=(2,2,2,0,64,0)]
+export fn $x() -> (Mod<5,1>) [site=@(s0), cap=none, fuel=(4,4,4,0,64,0)] {
+  %a : Mod<7,1> = mod_add(7, 1, 1, 2) [use=$t]
+  %b : Mod<5,1> = mod_add(5, 1, %a, 1) [use=$t]
+  ret(%b) [use=$t]
+}
+";
+        assert_eq!(
+            exec_qnl_structured(bad, &[]),
+            Err(RunError::Unsupported("cross-ring Mod[p,k] mismatch"))
         );
     }
 }
