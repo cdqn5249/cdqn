@@ -92,3 +92,4 @@ Rules:
 | 2026-12-28_spec-11-16-17-convergence | 2026-12-28 | spec-11-16-17-convergence | DONE | spec/11.v3, spec/16.v2, spec/17.v2, spec/00_index.v2.md, logs/ | d3cac0abb3e8c40a409fb5d8fbd4a2c419e91c81 | logs/2026-12-28_spec-11-16-17-convergence.md |
 | 2026-12-28_stage0-m18-qir-bin-spec11-v3 | 2026-12-28 | stage0-m18-qir-bin-spec11-v3 | DONE | src/src/qir_bin.rs, src/src/runner.rs, logs/ | d7b41df84eefc8386742653867c5f27f2e26b6ff | logs/2026-12-28_stage0-m18-qir-bin-spec11-v3.md |
 | 2026-12-28_spec-20-non-replayable-temporal-fuel | 2026-12-28 | spec-20-non-replayable-temporal-fuel | DONE | spec/20_non_replayable_temporal_fuel.v1.md, spec/00_index.v2.md, logs/ | 413b2527ae143ab3144dbfb20e10baec544107ed | logs/2026-12-28_spec-20-non-replayable-temporal-fuel.md |
+| 2026-12-28_context-checkpoint-v12 | 2026-12-28 | context-checkpoint-v12 | IN_PROGRESS | docs/BOC_CONTEXT.md, README.md, logs/ | pending | logs/2026-12-28_context-checkpoint-v12.md |

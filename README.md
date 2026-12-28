@@ -2,13 +2,13 @@
 
 Research repository and tooling for **cdqn** (`Qn` carrier and `Qm` formal mathematics/code unification).
 
-> **Status:** Public specification baseline (`00`–`19`, with `08` local-only) in [`spec/`](./spec/), pure-`Init` Lean 4 sanity checks in [`proofs/`](./proofs/), reference fixtures in [`examples/`](./examples/), and dependency-free Stage-0 Rust prototype in [`src/`](./src/) (`42/42` tests passing).
+> **Status:** Public specification baseline (`00`–`20`, with `08` local-only) in [`spec/`](./spec/), pure-`Init` Lean 4 sanity checks in [`proofs/`](./proofs/), reference fixtures (`01`–`04`) in [`examples/`](./examples/), and dependency-free Stage-0 Rust prototype in [`src/`](./src/) (`57/57` tests passing).
 
 ## Repository Layout
 
 - [`spec/`](./spec/) — Baseline specifications and versioning rules (start at [`spec/00_index.v2.md`](./spec/00_index.v2.md))
 - [`docs/BOC_CONTEXT.md`](./docs/BOC_CONTEXT.md) — `BOC` decision policy, verified `Qn` roots, and project context complement
-- [`src/`](./src/) — Dependency-free Stage-0 Rust prototype (`qnlangc-stage0`: `Qexpr` checker, exact eval, `SHA3-256` receipts, exposer, WAL, `Up_dep` cache, witness kernel, modules, `QNL\0QIR` codec/runner, `QNL\0WTC` verifier, full exposer)
+- [`src/`](./src/) — Dependency-free Stage-0 Rust prototype (`qnlangc-stage0`: `Qexpr` checker, exact eval, `Mod[p,k]`, `SHA3-256` receipts, exposer with offline `guide`/`op-sig`, WAL, `Up_dep` cache, witness kernel, modules, `QNL\0QIR` codec/runner, `QNL\0WTC` verifier, full exposer)
 - [`examples/`](./examples/) — Reference `*.qnl` (`Qexpr`) fixtures
 - [`proofs/`](./proofs/) — Standalone pure-`Init` Lean 4 core invariant checks
 - [`profiles/`](./profiles/) — Environment and calibration profiles *(local-only, gitignored)*

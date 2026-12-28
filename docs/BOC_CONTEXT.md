@@ -19,12 +19,12 @@ When choosing between valid implementation or specification options:
 
 ## 3. Architectural & Terminology Decisions
 - **`Anchor` = `A7` only:** Data-dependency dominance node (`Down_dep(%a)`, `|Down_dep(%a)| ≥ m ≥ 2`, `Spec 04 v3` §2.A.2). Competing `anchor` term discarded for future `Qnn`.
-- **Human UI deferred (pure `qnlang` only):** No HTML/JS/browser renderer. When `qnlangc` matures, UI layout/formatting/rendering will be pure `Qn → Qn` code; only a minimal `Caps`-gated sink (`Spec 16` host I/O `0x30–0x33`) touches TTY/framebuffer.
-- **Built-in agent docs target:** Belongs inside `exposer` (not `checker`, no new `archivist` tool) as offline `guide` / `op-sig` plain text derived from real opcode/rule tables.
+- **Human UI deferred (pure `qnlang` only):** No HTML/JS/browser renderer. Once `qnlangc` matures, UI layout/rendering will be pure `Qn → Qn` code; only a minimal `Caps`-gated sink (`Spec 16 v2` host I/O `0x30–0x33`) touches TTY/framebuffer.
+- **Built-in agent docs in `exposer`:** Offline `guide` and `op-sig [name]` plain text live in `exposer.rs` (not `checker`, no separate `archivist` tool).
+- **Non-replayable `(τ, steps, W, T)` (`Spec 20 v1`):** Security target is unforgeable monotonic accounting and anti-replay freshness—not deterministic aperiodicity as crypto. Silicon timing/cache/DVFS leaks stay empirical via `*.qnl.receipt` (`A2`/`A3` `[HYPOTHESIS]`, `A9b` `[ASSUMPTION]`).
 - **`qir` & `qnlangc` maturity:** Neither frozen nor self-bootstrapping yet (Stage-0 is Rust `1.100.0`, zero external crates, `#![forbid(unsafe_code)]`).
-- **Immutability & caps:** Never edit published `spec/*.v<M>.md` in place; supersede with `.v<M+1>.md` and update `spec/00_index.v2.md`. Every `spec/` file stays `≤ 1,500` tokens (`≤ 6,000` chars and `≤ 180` lines).
-- **Visibility:** Never add normative `PUBLIC → LOCAL` dependencies (`spec/08*`, `profiles/`, `receipts/`, `review/`, `logs/CHAT_BOOT.md` are local-only/gitignored).
-- **Known stale `Depends On` pins (tracked for future v-bumps):** `spec/02.v4` (`10.v1`→`v2`), `spec/03.v2` (`02.v2`→`v4`), `spec/13.v1` (`04.v2`/`10.v1`→`v3`/`v2`).
+- **Immutability, caps & visibility:** Never edit published `spec/*.v<M>.md` in place; supersede with `.v<M+1>.md` and update `spec/00_index.v2.md`. Every `spec/` file stays `≤ 1,500` tokens (`≤ 6,000` chars / `≤ 180` lines). Never add normative `PUBLIC → LOCAL` dependencies.
+- **Known stale `Depends On` pins (future v-bumps):** `spec/02.v4` (`10.v1`→`v2`), `spec/03.v2` (`02.v2`→`v4`), `spec/13.v1` (`04.v2`/`10.v1`→`v3`/`v2`).
 
 ## 4. Compute-Efficiency Principles (Real Measurements Only)
 1. **Amortize data movement & sharing** (`γ(A)`, `Up_dep` cache reuse, link floor `W(e) ≥ H(X)·d(e)`) before micro-optimizing scalar ops.
@@ -32,11 +32,19 @@ When choosing between valid implementation or specification options:
 3. **Approximate/modular work → exact O(k) recovery** (`ExactReal` zoom, CRT, Hensel lift, `lin_arith_cert`) measured on real hardware via `*.qnl.receipt`, not unverified asymptotic exponents.
 
 ## 5. Current Verified Baseline (as of `2026-12-28`)
-- **Specs:** `00`–`19` active (`08` local-only), including `18_wtc_proof_terms.v2.md` (`3d0dcfd`, `0x01–0x18`, `0x82` schema check) and `19_qm_mod_pk_and_coupling.v1.md` (`81cb236`).
-- **Lean 4 (`proofs/`):** `qn_axioms_check.lean`, `qn_core_theorems_part1.lean`, `qn_core_theorems_part2.lean`, `qn_qm_mod_pk.lean` (`8b7a2a8`, 6 theorems verified clean on `live.lean-lang.org`; CRT/full Hensel existence/primality not yet Lean-proved).
-- **Stage-0 `src/` (`51/51` tests pass, `0 warnings` test & release):**
+- **Specs:** `00`–`20` active (`08` local-only), including:
+  - `11_qir_opcodes_and_widths.v3.md`, `16_qir_binary_and_host_io.v2.md`, `17_opcode_type_signatures.v2.md` (`d3cac0a`, codifying `0x15 proj`, `0x22–0x2B Mod[p,k]`, `div_qr` `Overflow`, `Mod` `const_pool` prime ref, non-replay parity).
+  - `18_wtc_proof_terms.v2.md` (`3d0dcfd`, `0x01–0x18`, `0x82` schema check).
+  - `19_qm_mod_pk_and_coupling.v1.md` (`81cb236`).
+  - `20_non_replayable_temporal_fuel.v1.md` (`413b252`).
+- **Lean 4 (`proofs/`):** `qn_axioms_check.lean`, `qn_core_theorems_part1.lean`, `qn_core_theorems_part2.lean`, `qn_qm_mod_pk.lean` (`8b7a2a8`, 6 theorems verified clean on `live.lean-lang.org`; general CRT/full Hensel existence/primality not yet Lean-proved).
+- **Stage-0 `src/` (`57/57` tests pass, `0 warnings` test & release):**
   - `M13a` (`699c72e`): `wtc.rs` + `expose_full.rs` synced to `Spec 18 v2`.
-  - `M13b` (`0d94196`): `expose-full-demo [--receipt <path>]` reads & verifies disk receipt chains.
-  - `M13c` (`264731b`): `runner.rs` `exec_qnl_structured` + `qm-demo` runs `examples/02` and `03` directly from disk.
-  - `M14` (`73a332e`): `mod_pk.rs` + `mod-pk-demo` implements `Spec 19` (`Mod[p,k]`, `bal`, `v_p^k`, Hensel lift, CRT, `(z, p^k)` transfer checks).
-- **Next candidates:** `exposer guide`/`op-sig`, wire `Mod[p,k]` ops into `qexpr.rs`/`runner.rs`, CRT/full Hensel Lean proofs, Stage-1 self-hosting prep.
+  - `M13b` (`0d94196`): `expose-full-demo [--receipt <path>]` disk receipt verification.
+  - `M13c` (`264731b`): `runner.rs` `exec_qnl_structured` + `qm-demo` runs `examples/02` and `03` from disk.
+  - `M14` (`73a332e`): `mod_pk.rs` + `mod-pk-demo` (`Spec 19` exact ops, Hensel, CRT, coupling checks).
+  - `M15` (`6815d67`): `examples/04_mod_pk_hensel.qnl` wired through `runner.rs` via `crate::mod_pk` (`qm-demo` runs `ex02`–`ex04`).
+  - `M16` (`55da29d`): offline `guide` (12 lines) and `op-sig [name]` inside `exposer.rs`.
+  - `M17` (`982a9c9`): soundness fixes (`div_qr` `MIN/-1` `Trap::Overflow`, safe `eval_const`, `0 <= z <= 24`, `examples/03` `lit(16, z=4)`, checked `mul_one_scaled` equality).
+  - `M18` (`d7b41df`): hardened `qir_bin.rs` (`Spec 11.v3/16.v2/17.v2`, `checked_count` OOM DoS cap, `MAX_REGION_DEPTH=32`, `Mod<p,k>` prime check, `OP_LOOP` `sub_region` validation).
+- **Next candidates:** `M19` (`Spec 20` enforcement: `rule_revoked` + `cap=`/`fuel=`/`match` debit in `runner.rs`), Stage-1 `Bytes<N>` + `0x30–0x33` runtime ops, Lean CRT/full Hensel/Machin `π` proofs.
