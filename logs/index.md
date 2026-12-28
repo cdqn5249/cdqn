@@ -94,4 +94,4 @@ Rules:
 | 2026-12-28_spec-20-non-replayable-temporal-fuel | 2026-12-28 | spec-20-non-replayable-temporal-fuel | DONE | spec/20_non_replayable_temporal_fuel.v1.md, spec/00_index.v2.md, logs/ | 413b2527ae143ab3144dbfb20e10baec544107ed | logs/2026-12-28_spec-20-non-replayable-temporal-fuel.md |
 | 2026-12-28_context-checkpoint-v12 | 2026-12-28 | context-checkpoint-v12 | DONE | docs/BOC_CONTEXT.md, README.md, logs/ | c0031382640cccda95fe89d81f98501304ca4ce4 | logs/2026-12-28_context-checkpoint-v12.md |
 | 2026-12-28_stage0-m19-spec20-enforcement | 2026-12-28 | stage0-m19-spec20-enforcement | DONE | src/src/runner.rs, logs/ | f4a76486a114401b4942ed5538f25583aa03c441 | logs/2026-12-28_stage0-m19-spec20-enforcement.md |
-| 2026-12-28_process-hardening-m20 | 2026-12-28 | process-hardening-m20 | IN_PROGRESS | logs/PREAMBLE.md, logs/ | pending | logs/2026-12-28_process-hardening-m20.md |
+| 2026-12-28_process-hardening-m20 | 2026-12-28 | process-hardening-m20 | DONE | logs/PREAMBLE.md, logs/ | 09e984ba699e0ec0fa7236aa0a59fd99df00ea19 | logs/2026-12-28_process-hardening-m20.md |
