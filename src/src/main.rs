@@ -349,6 +349,14 @@ fn main() {
                 std::process::exit(1);
             }
         },
+        Some("guide") => print!("{}", exposer::render_guide()),
+        Some("op-sig") => match exposer::render_op_sig(args.get(2).map(|s| s.as_str())) {
+            Ok(out) => print!("{out}"),
+            Err(err) => {
+                eprintln!("ERR {err}");
+                std::process::exit(1);
+            }
+        },
         Some("run") => {
             let Some(path) = args.get(2) else {
                 eprintln!("usage: qnlangc-stage0 run <path.qnl> [int_args...]");
@@ -428,7 +436,7 @@ fn main() {
         }
         _ => {
             println!(
-                "qnlangc-stage0 0.1.0 (use `cargo test`, `bench`, `check <path.qnl>`, `run <path.qnl> [args...]`, `eval-examples`, `receipt`, `expose <path.qnl> [summary|audit]`, `wal-demo`, `cache-demo`, `kernel-demo`, `module-demo`, `qir-demo`, `wtc-demo`, `expose-full-demo [--receipt <path>]`, `qm-demo`, or `mod-pk-demo`)"
+                "qnlangc-stage0 0.1.0 (use `cargo test`, `bench`, `check <path.qnl>`, `run <path.qnl> [args...]`, `eval-examples`, `receipt`, `expose <path.qnl> [summary|audit]`, `wal-demo`, `cache-demo`, `kernel-demo`, `module-demo`, `qir-demo`, `wtc-demo`, `expose-full-demo [--receipt <path>]`, `qm-demo`, `mod-pk-demo`, `guide`, or `op-sig [name]`)"
             );
         }
     }

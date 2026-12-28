@@ -320,6 +320,91 @@ pub fn render_audit(exp: &ModuleExposure) -> String {
     out
 }
 
+const OP_SIGS: &[(&str, &str, &str)] = &[
+    // Core Qexpr (Spec 02 v4 / Spec 03 v2 / Spec 12 v1)
+    ("lit", "lit(val[, z=N]) -> Int<64> | Rat | Scaled<2,z> | ExactReal", "qexpr"),
+    ("add_chk", "add_chk(a, b) -> Int<64> | Scaled<2,z> (trap on overflow)", "qexpr"),
+    ("add_wrap", "add_wrap(a, b) -> Int<64> (two's-complement wrap)", "qexpr"),
+    ("add_sat", "add_sat(a, b) -> Int<64> (saturating)", "qexpr"),
+    ("sub_chk", "sub_chk(a, b) -> Int<64> | Fuel | ExactReal (trap on overflow/exhaust)", "qexpr"),
+    ("sub_wrap", "sub_wrap(a, b) -> Int<64> (two's-complement wrap)", "qexpr"),
+    ("sub_sat", "sub_sat(a, b) -> Int<64> (saturating)", "qexpr"),
+    ("mul_chk", "mul_chk(a, b) -> Int<64> | Scaled<2,z> (trap on overflow)", "qexpr"),
+    ("mul_wrap", "mul_wrap(a, b) -> Int<64> (two's-complement wrap)", "qexpr"),
+    ("mul_sat", "mul_sat(a, b) -> Int<64> (saturating)", "qexpr"),
+    ("div_qr", "div_qr(num:Int<64>, den:Int<64>) -> (Int<64>, Int<64>) (TrapDivByZero if den=0)", "qexpr"),
+    ("cmp_eq", "cmp_eq(a, b) -> Bool", "qexpr"),
+    ("cmp_lt", "cmp_lt(a, b) -> Bool", "qexpr"),
+    ("cmp_gt", "cmp_gt(a, b) -> Bool | Bool3 (ExactReal returns Bool3)", "qexpr"),
+    ("to_rat", "to_rat(a:Int<64>|Rat) -> Rat", "qexpr"),
+    ("to_real", "to_real(r:Rat, z=N) -> ExactReal (width <= 2*2^-z)", "qexpr"),
+    ("refine", "refine(x:ExactReal, target_z:Int, f:Fuel) -> (ExactReal, Fuel)", "qexpr"),
+    ("variant", "variant(Tag, val) -> Variant<...>", "qexpr"),
+    ("match", "match(scr:Bool3) { True(%b)=>..., False(%b)=>..., Indeterminate(%_)=>... }", "qexpr"),
+    ("loop", "loop(N, idx=%i, state=(%s=%init,...)) { ... ret(...) }", "qexpr"),
+    ("tensor_idx", "tensor_idx(vec:Tensor<T,N>, idx:Int) -> T (bounds checked)", "qexpr"),
+    ("rewrite", "rewrite(rule_id, %old, %new) -> T (Qbypass; mul_one_scaled in Stage-0)", "qexpr"),
+    ("share", "share(val, @(s0,...)) -> T (requires cap=share; Spec 04 A4)", "qexpr"),
+    ("ret", "ret(vals...)", "qexpr"),
+    // Spec 19 Mod[p,k] (Z / p^k Z; no implicit cross-ring casts)
+    ("mod_add", "mod_add(p, k, a, b) -> Mod<p,k>", "mod_pk"),
+    ("mod_sub", "mod_sub(p, k, a, b) -> Mod<p,k>", "mod_pk"),
+    ("mod_mul", "mod_mul(p, k, a, b) -> Mod<p,k>", "mod_pk"),
+    ("mod_neg", "mod_neg(p, k, a) -> Mod<p,k>", "mod_pk"),
+    ("mod_inv", "mod_inv(p, k, a) -> Mod<p,k> (NonInvertible(p) if gcd(a,p)!=1)", "mod_pk"),
+    ("mod_pow", "mod_pow(p, k, a, exp, f:Fuel) -> (Mod<p,k>, Fuel)", "mod_pk"),
+    ("bal", "bal(p, k, a) -> Int<64> (exact lift iff 2|n| < p^k)", "mod_pk"),
+    ("vp_k", "vp_k(p, k, a) -> Int<64> (min(v_p(a), k); 0 -> k)", "mod_pk"),
+    ("hensel_step", "hensel_step(p, k, r, f_r, df_r) -> Mod<p,k+1> (NotARoot / SingularLift)", "mod_pk"),
+    ("crt_pair", "crt_pair(p1, k1, r1, p2, k2, r2) -> (Int<64>, Int<64>) (NotCoprime if p1=p2)", "mod_pk"),
+    // Spec 18 v2 WTC rule_tag_u8 (0x01-0x18 constructive, 0x80-0x82 [classical])
+    ("wtc:0x01-0x14", "hyp_ref,refl,cong_subst,imp_*,and_*,or_*,forall_*,exists_*,nat_ind,finite_exhaust,lin_arith_cert,rewrite_qbypass,apply_lemma,quot_eq,limit_modulus", "wtc"),
+    ("wtc:0x15", "mod_ring_eq (constructive; Spec 19 Z/p^kZ equality)", "wtc"),
+    ("wtc:0x16", "hensel_lift (constructive; Spec 19 simple-root lift)", "wtc"),
+    ("wtc:0x17", "crt_recon (constructive; Spec 19 pairwise-coprime CRT)", "wtc"),
+    ("wtc:0x18", "vp_ultrametric (constructive; Spec 19 v_p^k / |.|_p bound)", "wtc"),
+    ("wtc:0x80-0x81", "lem, by_contra ([classical]; pure Prop only, no runtime extract)", "wtc"),
+    ("wtc:0x82", "choice_duality ([classical]; aux[0]=0x01|0x02|0x03, prem_count>=1)", "wtc"),
+];
+
+/// Offline 1-screen plain-text language guide for AI agents and humans (Spec 02 v4 / 10 v2).
+pub fn render_guide() -> String {
+    let mut out = String::new();
+    out.push_str("=== qnlangc-stage0 guide (offline, Spec 02 v4 / 03 v2 / 18 v2 / 19 v1) ===\n");
+    out.push_str("Header: QNL:SRC:1 (max_source_bytes=1MiB). NEVER write ev= or ev: in source.\n");
+    out.push_str("Zero synonyms: use lit(...) (never const(...) or const_rat(...)).\n");
+    out.push_str("Sigils (1:1, no overloading):\n");
+    out.push_str("  %v SSA val | $f fn/tpl/lemma | @s0 site | <T> type param | [k=v] card\n");
+    out.push_str("  {..} body  | (..) args/tuple | : type   | = bind/kv    | -> ret | => arm | # comment\n");
+    out.push_str("Cards: site=@(s0), cap=none|share, fuel=(steps,W,T,rec,b_max,z_max), use=$tpl, why=\"...\"\n");
+    out.push_str("Halting: DivByZero, Exhausted, Indeterminate(Bool3), NonInvertible(p), SingularLift(p).\n");
+    out.push_str("No implicit casts across Int / Scaled / Rat / ExactReal / Mod<p,k>.\n");
+    out.push_str("CLI: check <p> | run <p> [args] | qm-demo | mod-pk-demo | wtc-demo\n");
+    out.push_str("     expose <p> [summary|audit] | expose-full-demo [--receipt <p>] | guide | op-sig [name]\n");
+    out.push_str("Note: guide/op-sig cover language rules only; follow repo logs/PREAMBLE.md for workflow.\n");
+    out
+}
+
+/// Offline signature lookup across core Qexpr, Spec 19 Mod[p,k], and Spec 18 v2 WTC rules.
+pub fn render_op_sig(filter: Option<&str>) -> Result<String, String> {
+    let mut out = String::new();
+    let mut matched = 0usize;
+    for &(name, sig, group) in OP_SIGS {
+        let hit = match filter {
+            None => true,
+            Some(q) => name == q || group == q || name.contains(q),
+        };
+        if hit {
+            out.push_str(&format!("[{group}] {name}: {sig}\n"));
+            matched += 1;
+        }
+    }
+    if matched == 0 {
+        return Err(format!("unknown op or group: {}", filter.unwrap_or("")));
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -363,5 +448,28 @@ mod tests {
         let ea = extract_exposure(&a).unwrap();
         let eb = extract_exposure(&b).unwrap();
         assert_ne!(ea.cards[2].card_hash, eb.cards[2].card_hash);
+    }
+
+    #[test]
+    fn guide_and_op_sig_cover_spec18_v2_and_spec19() {
+        let g = render_guide();
+        assert!(g.contains("QNL:SRC:1"));
+        assert!(g.contains("NonInvertible(p)"));
+        assert!(g.lines().count() <= 16);
+
+        let all = render_op_sig(None).unwrap();
+        assert!(all.contains("hensel_step"));
+        assert!(all.contains("wtc:0x16"));
+        assert!(all.contains("wtc:0x82"));
+
+        let one = render_op_sig(Some("hensel_step")).unwrap();
+        assert!(one.contains("[mod_pk] hensel_step:"));
+        assert!(one.lines().count() == 1);
+
+        let grp = render_op_sig(Some("mod_pk")).unwrap();
+        assert!(grp.contains("crt_pair"));
+        assert!(!grp.contains("div_qr"));
+
+        assert!(render_op_sig(Some("no_such_op")).is_err());
     }
 }
