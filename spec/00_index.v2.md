@@ -46,13 +46,13 @@ Every specification file follows:
 | 08_security_and_wire.v2.md | Optional wire/QCC extension (quorum fix, transcript KDF, allowlist) | LOCAL | ACTIVE (LOCAL) | 08_security_and_wire.v1.md |
 | 09_qir_primitives_and_explicitness.v1.md | 4 qir:v1 primitives, zero-implicity rule, open Qbypass/Qreuse contracts | PUBLIC | ACTIVE | — |
 | 10_exposer_contract.v2.md | Deterministic exposer, per-Qn card metric persistence, hash framing | PUBLIC | ACTIVE | 10_exposer_contract.v1.md |
-| 11_qir_opcodes_and_widths.v2.md | qir:v1 opcodes, widths, alg_id, explicit revocation/replacement, vectors | PUBLIC | ACTIVE | 11_qir_opcodes_and_widths.v1.md |
+| `11_qir_opcodes_and_widths.v3.md` | qir:v1 opcodes (0x01–0x15, 0x20–0x2B, 0x30–0x33, 0xF0–0xF5), alg_id, revocation, vectors | PUBLIC | ACTIVE | 11_qir_opcodes_and_widths.v1.md, 11_qir_opcodes_and_widths.v2.md |
 | 12_symexpr_and_constructive_reals.v1.md | Closed SymExpr AST, proved e/pi/sqrt bounds, safe interval ops, refine | PUBLIC | ACTIVE | — |
 | 13_spec_logic_and_qm_rules.v1.md | Constructive/classical Spec logic, limits, prime conventions, Qm phi laws | PUBLIC | ACTIVE | — |
 | 14_qfootprint_and_proof_metrics.v2.md | Domain-general Qfootprint (workflows/SoC/Qnn/proofs) & proof-path metrics | PUBLIC | ACTIVE | 14_qfootprint_and_proof_metrics.v1.md |
 | 15_modules_imports_and_packages.v1.md | Hash-pinned import, cap_grant, acyclic modules, QNL:PKG:1, scope/view axes | PUBLIC | ACTIVE | — |
-| 16_qir_binary_and_host_io.v1.md | QNL\0QIR binary payload layout, bounded Bytes<N>, host I/O caps 0x30-0x33 | PUBLIC | ACTIVE | — |
-| 17_opcode_type_signatures.v1.md | Exact qir:v1 opcode type, linear token, cap, and trap signatures | PUBLIC | ACTIVE | — |
+| `16_qir_binary_and_host_io.v2.md` | QNL\0QIR binary layout, Mod pool encoding, Bytes<N>, host I/O 0x30–0x33, non-replay rule | PUBLIC | ACTIVE | 16_qir_binary_and_host_io.v1.md |
+| `17_opcode_type_signatures.v2.md` | Exact qir:v1 signatures (incl. proj, Mod[p,k] 0x22–0x2B), linearity, dual-path parity | PUBLIC | ACTIVE | 17_opcode_type_signatures.v1.md |
 | `18_wtc_proof_terms.v2.md` | QNL\0WTC binary proof-term layout, rule_tag 0x01–0x18 & 0x80–0x82, 0x82 schema | PUBLIC | ACTIVE | 18_wtc_proof_terms.v1.md |
 | `19_qm_mod_pk_and_coupling.v1.md` | Qm Mod[p,k] ring, v_p/|·|_p, Hensel/CRT, (z, p^k) coupling, WTC 0x15–0x18 | PUBLIC | ACTIVE | — |
 

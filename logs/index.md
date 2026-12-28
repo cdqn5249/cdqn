@@ -89,3 +89,4 @@ Rules:
 | 2026-12-28_stage0-m15-mod-pk-qexpr | 2026-12-28 | stage0-m15-mod-pk-qexpr | DONE | examples/04_mod_pk_hensel.qnl, examples/README.md, src/src/qexpr.rs, src/src/runner.rs, logs/ | 6815d67075ba503bf7b630c0a2ab1b65d19db4d0 | logs/2026-12-28_stage0-m15-mod-pk-qexpr.md |
 | 2026-12-28_stage0-m16-exposer-docs | 2026-12-28 | stage0-m16-exposer-docs | DONE | src/src/exposer.rs, src/src/main.rs, logs/ | 55da29d0fa83689c8739fa6bfc3179152fad9035 | logs/2026-12-28_stage0-m16-exposer-docs.md |
 | 2026-12-28_stage0-m17-soundness-fixes | 2026-12-28 | stage0-m17-soundness-fixes | DONE | src/src/main.rs, examples/03_tensor_share_loop.qnl, src/src/runner.rs, logs/ | 982a9c9238a1afea59bb0e5b5ea0240060197f8f | logs/2026-12-28_stage0-m17-soundness-fixes.md |
+| 2026-12-28_spec-11-16-17-convergence | 2026-12-28 | spec-11-16-17-convergence | IN_PROGRESS | spec/11.v3, spec/16.v2, spec/17.v2, spec/00_index.v2.md, logs/ | pending | logs/2026-12-28_spec-11-16-17-convergence.md |
