@@ -55,6 +55,7 @@ Every specification file follows:
 | `17_opcode_type_signatures.v2.md` | Exact qir:v1 signatures (incl. proj, Mod[p,k] 0x22–0x2B), linearity, dual-path parity | PUBLIC | ACTIVE | 17_opcode_type_signatures.v1.md |
 | `18_wtc_proof_terms.v2.md` | QNL\0WTC binary proof-term layout, rule_tag 0x01–0x18 & 0x80–0x82, 0x82 schema | PUBLIC | ACTIVE | 18_wtc_proof_terms.v1.md |
 | `19_qm_mod_pk_and_coupling.v1.md` | Qm Mod[p,k] ring, v_p/|·|_p, Hensel/CRT, (z, p^k) coupling, WTC 0x15–0x18 | PUBLIC | ACTIVE | — |
+| `20_non_replayable_temporal_fuel.v1.md` | Non-replayable τ, monotonic Fuel/F_spent, anti-replay receipts, timing boundary | PUBLIC | ACTIVE | — |
 
 ## Why We Do It This Way
 - **Never edit superseded `.v<M>.md` headers (`v2` fix):** In-place edits to mark `ARCHIVED` mutate historical content hashes and break audit/proof references. Keeping archive state strictly inside `00_index` preserves true file immutability.
