@@ -85,3 +85,4 @@ Rules:
 | 2026-12-27_stage0-m13b-expose-receipt | 2026-12-27 | stage0-m13b-expose-receipt | DONE | src/src/expose_full.rs, src/src/main.rs, logs/ | 0d941963d30aeff2b7d97421b4007ddce480006d | logs/2026-12-27_stage0-m13b-expose-receipt.md |
 | 2026-12-27_stage0-m13c-runner-structured | 2026-12-27 | stage0-m13c-runner-structured | DONE | src/src/runner.rs, src/src/main.rs, logs/ | 264731bd7e5696e3384b26cf6c42e2e345e10cb5 | logs/2026-12-27_stage0-m13c-runner-structured.md |
 | 2026-12-27_stage0-m14-mod-pk | 2026-12-27 | stage0-m14-mod-pk | DONE | src/src/mod_pk.rs, src/src/main.rs, logs/ | 73a332e6c429cdc83d15dbeb297f6eb23fd30d9a | logs/2026-12-27_stage0-m14-mod-pk.md |
+| 2026-12-28_context-checkpoint-v11 | 2026-12-28 | context-checkpoint-v11 | IN_PROGRESS | docs/BOC_CONTEXT.md, logs/ | pending | logs/2026-12-28_context-checkpoint-v11.md |
