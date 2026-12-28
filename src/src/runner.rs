@@ -42,6 +42,8 @@ pub enum RunError {
     Bin(QirBinError),
     Halt(EvalHalt),
     ModPk(ModPkError),
+    RevokedRule(String),
+    CapDenied(&'static str),
     Unsupported(&'static str),
     ArityMismatch { expected: usize, got: usize },
 }
@@ -845,6 +847,50 @@ fn scaled2_eq_exact(a: Scaled2, b: Scaled2) -> bool {
     sa == sb
 }
 
+fn extract_card_str(raw: &str) -> &str {
+    let no_comment = raw.split('#').next().unwrap_or(raw);
+    if let Some(open) = no_comment.rfind('[') {
+        if let Some(close) = no_comment[open..].find(']') {
+            return &no_comment[open..open + close + 1];
+        }
+    }
+    ""
+}
+
+fn card_field<'a>(card: &'a str, key: &str) -> Option<&'a str> {
+    let pat = format!("{key}=");
+    let start = card.find(&pat)? + pat.len();
+    let rest = &card[start..];
+    if let Some(stripped) = rest.strip_prefix('(') {
+        let end = stripped.find(')')?;
+        return Some(&stripped[..end]);
+    }
+    let end = rest
+        .find(|c: char| c == ',' || c == ']')
+        .unwrap_or(rest.len());
+    Some(rest[..end].trim())
+}
+
+fn card_has_cap(cap_val: Option<&str>, needed: &str) -> bool {
+    match cap_val {
+        Some(v) => v.split('|').any(|p| p.trim() == needed),
+        None => false,
+    }
+}
+
+fn card_fuel_steps(card: &str) -> Option<u64> {
+    let tuple = card_field(card, "fuel")?;
+    let first = tuple.split(',').next()?.trim();
+    first.parse::<u64>().ok()
+}
+
+struct ExecCtx<'a> {
+    rule_revoked: &'a [&'a str],
+    tpl_caps: &'a HashMap<String, String>,
+    fn_cap: Option<&'a str>,
+    steps_budget: u64,
+}
+
 fn eval_simple_op(
     op_name: &str,
     args_str: &str,
@@ -852,6 +898,8 @@ fn eval_simple_op(
     env: &HashMap<String, RuntimeVal>,
     meta: &mut HashMap<String, ExactMeta>,
     out_vars: &[String],
+    node_card: &str,
+    ctx: &ExecCtx<'_>,
 ) -> Result<Vec<RuntimeVal>, RunError> {
     let read_val = |tok: &str| -> Result<RuntimeVal, RunError> {
         let t = tok.trim();
@@ -1032,6 +1080,9 @@ fn eval_simple_op(
         }
         "rewrite" => {
             let rule_id = args[0].trim();
+            if ctx.rule_revoked.contains(&rule_id) {
+                return Err(RunError::RevokedRule(rule_id.to_string()));
+            }
             if rule_id != "mul_one_scaled" {
                 return Err(RunError::Unsupported("unknown rewrite rule"));
             }
@@ -1120,7 +1171,15 @@ fn eval_simple_op(
             let m_i = i64::try_from(m).map_err(|_| RunError::Halt(EvalHalt::TrapOverflow))?;
             Ok(vec![RuntimeVal::Int(r_i), RuntimeVal::Int(m_i)])
         }
-        "share" => Ok(vec![read_val(&args[0])?]),
+        "share" => {
+            let node_cap = card_field(node_card, "cap").or_else(|| {
+                card_field(node_card, "use").and_then(|u| ctx.tpl_caps.get(u).map(|s| s.as_str()))
+            });
+            if !card_has_cap(node_cap, "share") || !card_has_cap(ctx.fn_cap, "share") {
+                return Err(RunError::CapDenied("share"));
+            }
+            Ok(vec![read_val(&args[0])?])
+        }
         _ => Err(RunError::Unsupported("unsupported op in structured runner")),
     }
 }
@@ -1129,10 +1188,12 @@ fn eval_block(
     lines: &[&str],
     env: &mut HashMap<String, RuntimeVal>,
     meta: &mut HashMap<String, ExactMeta>,
+    ctx: &mut ExecCtx<'_>,
 ) -> Result<Vec<RuntimeVal>, RunError> {
     let mut i = 0usize;
     while i < lines.len() {
         let code = strip_comment_and_card(lines[i]);
+        let node_card = extract_card_str(lines[i]);
         if code.is_empty() || code == "}" {
             i += 1;
             continue;
@@ -1155,6 +1216,10 @@ fn eval_block(
             let p_close = after_match.find(')').ok_or(RunError::Unsupported("bad match()"))?;
             let scr_name = after_match[..p_close].trim();
             let scr = env.get(scr_name).cloned().ok_or(RunError::Unsupported("unknown match scrutinee"))?;
+            ctx.steps_budget = ctx
+                .steps_budget
+                .checked_sub(1)
+                .ok_or(RunError::Halt(EvalHalt::Exhausted("steps")))?;
             let (arm_tag, arm_payload) = match scr {
                 RuntimeVal::Bool3(1, _, _) => ("True", RuntimeVal::Bool(true)),
                 RuntimeVal::Bool3(0, _, _) => ("False", RuntimeVal::Bool(false)),
@@ -1186,7 +1251,7 @@ fn eval_block(
                                 }
                             }
                             let sub_refs: Vec<&str> = sub_lines.iter().map(|s| s.as_str()).collect();
-                            matched_vals = Some(eval_block(&sub_refs, &mut sub_env, &mut sub_meta)?);
+                            matched_vals = Some(eval_block(&sub_refs, &mut sub_env, &mut sub_meta, ctx)?);
                         }
                         j = sub_end + 1;
                     } else {
@@ -1203,7 +1268,7 @@ fn eval_block(
                             let op_c = arm_rhs_t.rfind(')').ok_or(RunError::Unsupported("bad inline arm"))?;
                             let op_n = arm_rhs_t[..op_o].trim();
                             let op_a = &arm_rhs_t[op_o + 1..op_c];
-                            matched_vals = Some(eval_simple_op(op_n, op_a, ty_part, &sub_env, &mut sub_meta, &lhs_vars)?);
+                            matched_vals = Some(eval_simple_op(op_n, op_a, ty_part, &sub_env, &mut sub_meta, &lhs_vars, extract_card_str(body_refs[j]), ctx)?);
                         }
                         j += 1;
                     }
@@ -1236,13 +1301,17 @@ fn eval_block(
             let (body_lines, end_idx) = collect_brace_block(lines, i)?;
             let body_refs: Vec<&str> = body_lines.iter().map(|s| s.as_str()).collect();
             for iter in 0..count {
+                ctx.steps_budget = ctx
+                    .steps_budget
+                    .checked_sub(1)
+                    .ok_or(RunError::Halt(EvalHalt::Exhausted("steps")))?;
                 let mut l_env = env.clone();
                 let mut l_meta = meta.clone();
                 l_env.insert(idx_name.to_string(), RuntimeVal::Int(iter));
                 for (sn, sv) in state_names.iter().zip(state_vals.iter()) {
                     l_env.insert(sn.clone(), sv.clone());
                 }
-                state_vals = eval_block(&body_refs, &mut l_env, &mut l_meta)?;
+                state_vals = eval_block(&body_refs, &mut l_env, &mut l_meta, ctx)?;
             }
             for (v, val) in lhs_vars.iter().zip(state_vals.into_iter()) {
                 env.insert(v.clone(), val);
@@ -1255,7 +1324,7 @@ fn eval_block(
         let op_c = rhs_t.rfind(')').ok_or(RunError::Unsupported("expected )"))?;
         let op_name = rhs_t[..op_o].trim();
         let op_args = &rhs_t[op_o + 1..op_c];
-        let vals = eval_simple_op(op_name, op_args, ty_part, env, meta, &lhs_vars)?;
+        let vals = eval_simple_op(op_name, op_args, ty_part, env, meta, &lhs_vars, node_card, ctx)?;
         for (v, val) in lhs_vars.iter().zip(vals.into_iter()) {
             env.insert(v.clone(), val);
         }
@@ -1264,11 +1333,32 @@ fn eval_block(
     Err(RunError::Unsupported("block ended without ret()"))
 }
 
-/// Validates (`check_qexpr`) and executes structured `Qexpr` (`match`/`variant`/`loop`/`tensor_idx`/`rewrite`/`share`).
-pub fn exec_qnl_structured(src: &str, inputs: &[RuntimeVal]) -> Result<Vec<RuntimeVal>, RunError> {
+/// Validates (`check_qexpr`) and executes structured `Qexpr` with explicit `Spec 20`
+/// policy enforcement (`rule_revoked`, `cap=share`, and `fn` `fuel` debit on `match`/`loop`).
+pub fn exec_qnl_structured_with_policy(
+    src: &str,
+    inputs: &[RuntimeVal],
+    rule_revoked: &[&str],
+) -> Result<Vec<RuntimeVal>, RunError> {
     check_qexpr(src, DEFAULT_MAX_SOURCE_BYTES)
         .map_err(|e| RunError::Parse(format!("{}:{}: {}", e.line, e.col, e.message)))?;
     let lines: Vec<&str> = src.lines().collect();
+
+    let mut tpl_caps: HashMap<String, String> = HashMap::new();
+    for &l in &lines {
+        let t = l.trim();
+        if let Some(rest) = t.strip_prefix("template $") {
+            let end = rest
+                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                .unwrap_or(rest.len());
+            let name = format!("${}", &rest[..end]);
+            let card = extract_card_str(t);
+            if let Some(cap) = card_field(card, "cap") {
+                tpl_caps.insert(name, cap.to_string());
+            }
+        }
+    }
+
     let start = lines
         .iter()
         .position(|l| {
@@ -1286,6 +1376,11 @@ pub fn exec_qnl_structured(src: &str, inputs: &[RuntimeVal]) -> Result<Vec<Runti
             break;
         }
     }
+    let fn_card = extract_card_str(&header);
+    let fn_cap = card_field(fn_card, "cap");
+    let steps_budget = card_fuel_steps(fn_card)
+        .ok_or(RunError::Unsupported("fn missing fuel=(steps,...) card"))?;
+
     let p_open = header.find('(').ok_or(RunError::Unsupported("missing ("))?;
     let p_close = header.find(')').ok_or(RunError::Unsupported("missing )"))?;
     let params = split_top_level(&header[p_open + 1..p_close], ',');
@@ -1301,9 +1396,19 @@ pub fn exec_qnl_structured(src: &str, inputs: &[RuntimeVal]) -> Result<Vec<Runti
         let (pname, _) = p.split_once(':').ok_or(RunError::Unsupported("bad param"))?;
         env.insert(pname.trim().to_string(), val.clone());
     }
+    let mut ctx = ExecCtx {
+        rule_revoked,
+        tpl_caps: &tpl_caps,
+        fn_cap,
+        steps_budget,
+    };
     let (body_lines, _) = collect_brace_block(&lines, body_open)?;
     let body_refs: Vec<&str> = body_lines.iter().map(|s| s.as_str()).collect();
-    eval_block(&body_refs, &mut env, &mut meta)
+    eval_block(&body_refs, &mut env, &mut meta, &mut ctx)
+}
+
+pub fn exec_qnl_structured(src: &str, inputs: &[RuntimeVal]) -> Result<Vec<RuntimeVal>, RunError> {
+    exec_qnl_structured_with_policy(src, inputs, &[])
 }
 
 pub fn run_qm_demo() -> Result<String, RunError> {
@@ -1577,6 +1682,63 @@ export fn $d(%a : Int<64>, %b : Int<64>) -> (Int<64>, Int<64>) [site=@(s0), cap=
         assert_eq!(
             exec_qir_module(&dec, &[RuntimeVal::Int(i64::MIN), RuntimeVal::Int(-1)]),
             Err(RunError::Halt(EvalHalt::TrapOverflow))
+        );
+    }
+
+    #[test]
+    fn m19_spec20_rule_revoked_cap_share_and_match_fuel() {
+        // 1. Revoked rewrite rule rejected on real Example 03.
+        let s3 = std::fs::read_to_string("../examples/03_tensor_share_loop.qnl").unwrap();
+        let vec_in = RuntimeVal::Tensor(vec![
+            RuntimeVal::Scaled(Scaled2::new(1, 4, 24, 64).unwrap()),
+            RuntimeVal::Scaled(Scaled2::new(2, 4, 24, 64).unwrap()),
+            RuntimeVal::Scaled(Scaled2::new(3, 4, 24, 64).unwrap()),
+            RuntimeVal::Scaled(Scaled2::new(4, 4, 24, 64).unwrap()),
+        ]);
+        assert_eq!(
+            exec_qnl_structured_with_policy(
+                &s3,
+                &[vec_in, RuntimeVal::Fuel(10)],
+                &["mul_one_scaled"]
+            ),
+            Err(RunError::RevokedRule("mul_one_scaled".to_string()))
+        );
+
+        // 2. share denied when node card lacks cap=share.
+        let no_node_cap = "\
+QNL:SRC:1
+template $t [site=@(s0), cap=none, fuel=(1,1,1,0,64,0)]
+export fn $s(%x : Int<64>) -> (Int<64>) [site=@(s0), cap=share, fuel=(4,4,4,0,64,0)] {
+  %y : Int<64> = share(%x, @(s0,s1)) [use=$t]
+  ret(%y) [use=$t]
+}
+";
+        assert_eq!(
+            exec_qnl_structured(no_node_cap, &[RuntimeVal::Int(7)]),
+            Err(RunError::CapDenied("share"))
+        );
+
+        // 3. share denied when fn card lacks cap=share (no cap escalation).
+        let no_fn_cap = "\
+QNL:SRC:1
+template $t [site=@(s0), cap=share, fuel=(1,1,1,0,64,0)]
+export fn $s(%x : Int<64>) -> (Int<64>) [site=@(s0), cap=none, fuel=(4,4,4,0,64,0)] {
+  %y : Int<64> = share(%x, @(s0,s1)) [use=$t]
+  ret(%y) [use=$t]
+}
+";
+        assert_eq!(
+            exec_qnl_structured(no_fn_cap, &[RuntimeVal::Int(7)]),
+            Err(RunError::CapDenied("share"))
+        );
+
+        // 4. match dispatch debits fn fuel=(steps,...) budget deterministically.
+        let zero_match_fuel = std::fs::read_to_string("../examples/02_exact_real_refine_e.qnl")
+            .unwrap()
+            .replace("fuel=(24,24,24,0,1024,24)", "fuel=(1,24,24,0,1024,24)");
+        assert_eq!(
+            exec_qnl_structured(&zero_match_fuel, &[RuntimeVal::Fuel(5)]),
+            Err(RunError::Halt(EvalHalt::Exhausted("steps")))
         );
     }
 }
