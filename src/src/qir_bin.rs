@@ -1,18 +1,30 @@
-//! `QNL\0QIR` binary payload codec (Spec 16 v1) + Spec 17 static opcode,
+//! `QNL\0QIR` binary payload codec (Spec 16 v2) + Spec 17 v2 static opcode,
 //! capability, mode, DAG-order, and linear-token validator.
 //! Pure Rust std, zero external crates, zero unsafe code.
 
 use std::collections::HashSet;
 
 use crate::{encode_qir_header, parse_and_check_qir, LoadError, DEFAULT_ALG_ALLOWLIST};
+use crate::mod_pk::is_prime_u64;
 
 pub const ALG_SHA3_256: u8 = 0x02;
+const MAX_REGION_DEPTH: u32 = 32;
 
-// Type tags (Spec 16 v1 §1)
+// Type tags (Spec 16 v2 §1)
+pub const TY_BIT: u8 = 0x01;
+pub const TY_UINT: u8 = 0x02;
 pub const TY_INT: u8 = 0x03;
+pub const TY_SCALED: u8 = 0x04;
+pub const TY_RAT: u8 = 0x05;
+pub const TY_EXACT_REAL: u8 = 0x06;
 pub const TY_BOOL: u8 = 0x07;
+pub const TY_BOOL3: u8 = 0x08;
 pub const TY_FUEL: u8 = 0x09;
+pub const TY_MOD_PK: u8 = 0x0A;
+pub const TY_TENSOR: u8 = 0x0B;
+pub const TY_VARIANT: u8 = 0x0C;
 pub const TY_TUPLE: u8 = 0x0D;
+pub const TY_BYTES: u8 = 0x0E;
 pub const TY_DEV_TOK: u8 = 0x0F;
 pub const TY_IO_TOK: u8 = 0x10;
 
@@ -27,7 +39,7 @@ pub const CAP_FS_RO: u32 = 1 << 5;
 pub const CAP_FS_RW: u32 = 1 << 6;
 pub const CAP_STDIO: u32 = 1 << 7;
 
-// Mode bytes (Spec 17 v1 §1)
+// Mode bytes (Spec 17 v2 §1)
 pub const MODE_NONE: u8 = 0x00;
 pub const MODE_WRAP: u8 = 0x01;
 pub const MODE_SAT: u8 = 0x02;
@@ -40,17 +52,41 @@ pub const MODE_MMIO_WO: u8 = 0x11;
 pub const MODE_MMIO_RW: u8 = 0x12;
 pub const MODE_MMIO_W1C: u8 = 0x13;
 
-// Core / host / target opcodes (Spec 11 v2 & Spec 16 v1)
+// Core / Mod[p,k] / host / target opcodes (Spec 11 v3 & Spec 16 v2)
 pub const OP_CONST: u8 = 0x01;
+pub const OP_TO_RAT: u8 = 0x02;
+pub const OP_TO_REAL: u8 = 0x03;
+pub const OP_REFINE: u8 = 0x04;
+pub const OP_UNIT_I: u8 = 0x05;
 pub const OP_ADD: u8 = 0x06;
 pub const OP_SUB: u8 = 0x07;
 pub const OP_MUL: u8 = 0x08;
 pub const OP_DIV_QR: u8 = 0x09;
 pub const OP_CMP: u8 = 0x0A;
+pub const OP_VARIANT: u8 = 0x0B;
 pub const OP_MATCH: u8 = 0x0C;
+pub const OP_FN: u8 = 0x0D;
+pub const OP_CALL: u8 = 0x0E;
 pub const OP_LOOP: u8 = 0x0F;
 pub const OP_RET: u8 = 0x10;
+pub const OP_TENSOR_MK: u8 = 0x11;
+pub const OP_TENSOR_IDX: u8 = 0x12;
+pub const OP_TENSOR_CONTRACT: u8 = 0x13;
 pub const OP_SHARE: u8 = 0x14;
+pub const OP_PROJ: u8 = 0x15;
+pub const OP_REWRITE: u8 = 0x20;
+pub const OP_APPLY_LEMMA: u8 = 0x21;
+pub const OP_MOD_ADD: u8 = 0x22;
+pub const OP_MOD_SUB: u8 = 0x23;
+pub const OP_MOD_MUL: u8 = 0x24;
+pub const OP_MOD_NEG: u8 = 0x25;
+pub const OP_MOD_INV: u8 = 0x26;
+pub const OP_MOD_POW: u8 = 0x27;
+pub const OP_BAL: u8 = 0x28;
+pub const OP_VP_K: u8 = 0x29;
+pub const OP_HENSEL_STEP: u8 = 0x2A;
+pub const OP_CRT_PAIR: u8 = 0x2B;
+pub const OP_BYTES_SLICE: u8 = 0x30;
 pub const OP_IO_READ: u8 = 0x31;
 pub const OP_IO_WRITE: u8 = 0x32;
 pub const OP_IO_PRINT: u8 = 0x33;
@@ -71,6 +107,7 @@ pub enum QirBinError {
     InvalidModeForOpcode(u8, u8),
     CapDenied(u32),
     ArgOutOfBounds(u32),
+    UnknownOpcode(u8),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -144,6 +181,16 @@ impl<'a> Reader<'a> {
     fn new(buf: &'a [u8]) -> Self {
         Self { buf, pos: 0 }
     }
+    fn remaining(&self) -> usize {
+        self.buf.len().saturating_sub(self.pos)
+    }
+    fn checked_count(&self, count: usize, min_entry_bytes: usize) -> Result<usize, QirBinError> {
+        let needed = count.checked_mul(min_entry_bytes).ok_or(QirBinError::Eof)?;
+        if needed > self.remaining() {
+            return Err(QirBinError::Eof);
+        }
+        Ok(count)
+    }
     fn take(&mut self, n: usize) -> Result<&'a [u8], QirBinError> {
         let end = self.pos.checked_add(n).ok_or(QirBinError::Eof)?;
         if end > self.buf.len() {
@@ -200,24 +247,7 @@ pub fn encode_module_qir(m: &QirModule) -> Vec<u8> {
         p.extend_from_slice(&f.up_dep_bytes);
         put_u32(&mut p, f.nodes.len() as u32);
         for n in &f.nodes {
-            p.push(n.out_ty_ids.len() as u8);
-            for &oid in &n.out_ty_ids {
-                put_u32(&mut p, oid);
-            }
-            p.push(n.opcode);
-            p.push(n.mode);
-            put_u16(&mut p, n.args.len() as u16);
-            for a in &n.args {
-                p.push(a.is_node);
-                put_u32(&mut p, a.idx);
-            }
-            put_u32(&mut p, n.site_const);
-            put_u32(&mut p, n.cap_mask);
-            for &fv in &n.fuel {
-                put_u64(&mut p, fv);
-            }
-            put_u32(&mut p, n.sub_region.len() as u32);
-            p.extend_from_slice(&n.sub_region);
+            encode_node(&mut p, n);
         }
     }
     encode_qir_header(ALG_SHA3_256, &[], &p)
@@ -228,7 +258,8 @@ pub fn decode_module_qir(bytes: &[u8], revoked_opcodes: &[u8]) -> Result<QirModu
         .map_err(QirBinError::Load)?;
     let mut r = Reader::new(hdr.payload);
 
-    let c_cnt = r.u32()? as usize;
+    let c_raw = r.u32()? as usize;
+    let c_cnt = r.checked_count(c_raw, 5)?;
     let mut const_pool = Vec::with_capacity(c_cnt);
     for _ in 0..c_cnt {
         let kind = r.u8()?;
@@ -237,7 +268,8 @@ pub fn decode_module_qir(bytes: &[u8], revoked_opcodes: &[u8]) -> Result<QirModu
         const_pool.push(ConstEntry { kind, data });
     }
 
-    let t_cnt = r.u32()? as usize;
+    let t_raw = r.u32()? as usize;
+    let t_cnt = r.checked_count(t_raw, 9)?;
     let mut type_pool = Vec::with_capacity(t_cnt);
     for _ in 0..t_cnt {
         let tag = r.u8()?;
@@ -246,12 +278,14 @@ pub fn decode_module_qir(bytes: &[u8], revoked_opcodes: &[u8]) -> Result<QirModu
         type_pool.push(TypeEntry { tag, arg0, arg1 });
     }
 
-    let f_cnt = r.u32()? as usize;
+    let f_raw = r.u32()? as usize;
+    let f_cnt = r.checked_count(f_raw, 74)?;
     let mut fn_pool = Vec::with_capacity(f_cnt);
     for _ in 0..f_cnt {
         let name_const = r.u32()?;
         let export_flag = r.u8()?;
-        let p_cnt = r.u16()? as usize;
+        let p_raw = r.u16()? as usize;
+        let p_cnt = r.checked_count(p_raw, 4)?;
         let mut param_ty_ids = Vec::with_capacity(p_cnt);
         for _ in 0..p_cnt {
             param_ty_ids.push(r.u32()?);
@@ -267,44 +301,11 @@ pub fn decode_module_qir(bytes: &[u8], revoked_opcodes: &[u8]) -> Result<QirModu
         let up_len = r.u16()? as usize;
         let up_dep_bytes = r.take(up_len)?.to_vec();
 
-        let n_cnt = r.u32()? as usize;
+        let n_raw = r.u32()? as usize;
+        let n_cnt = r.checked_count(n_raw, 65)?;
         let mut nodes = Vec::with_capacity(n_cnt);
         for _ in 0..n_cnt {
-            let out_cnt = r.u8()? as usize;
-            let mut out_ty_ids = Vec::with_capacity(out_cnt);
-            for _ in 0..out_cnt {
-                out_ty_ids.push(r.u32()?);
-            }
-            let opcode = r.u8()?;
-            if revoked_opcodes.contains(&opcode) {
-                return Err(QirBinError::Load(LoadError::RevokedOpcode(opcode)));
-            }
-            let mode = r.u8()?;
-            let a_cnt = r.u16()? as usize;
-            let mut args = Vec::with_capacity(a_cnt);
-            for _ in 0..a_cnt {
-                let is_node = r.u8()?;
-                let idx = r.u32()?;
-                args.push(ArgRef { is_node, idx });
-            }
-            let n_site = r.u32()?;
-            let n_cap = r.u32()?;
-            let mut n_fuel = [0u64; 6];
-            for slot in &mut n_fuel {
-                *slot = r.u64()?;
-            }
-            let sr_len = r.u32()? as usize;
-            let sub_region = r.take(sr_len)?.to_vec();
-            nodes.push(NodeRec {
-                out_ty_ids,
-                opcode,
-                mode,
-                args,
-                site_const: n_site,
-                cap_mask: n_cap,
-                fuel: n_fuel,
-                sub_region,
-            });
+            nodes.push(decode_node(&mut r, revoked_opcodes)?);
         }
         fn_pool.push(FnRec {
             name_const,
@@ -328,6 +329,158 @@ pub fn decode_module_qir(bytes: &[u8], revoked_opcodes: &[u8]) -> Result<QirModu
         type_pool,
         fn_pool,
     })
+}
+
+fn is_valid_opcode(op: u8) -> bool {
+    (0x01..=0x15).contains(&op)
+        || (0x20..=0x2B).contains(&op)
+        || (0x30..=0x33).contains(&op)
+        || (0xF0..=0xF5).contains(&op)
+}
+
+fn encode_node(p: &mut Vec<u8>, n: &NodeRec) {
+    p.push(n.out_ty_ids.len() as u8);
+    for &oid in &n.out_ty_ids {
+        put_u32(p, oid);
+    }
+    p.push(n.opcode);
+    p.push(n.mode);
+    put_u16(p, n.args.len() as u16);
+    for a in &n.args {
+        p.push(a.is_node);
+        put_u32(p, a.idx);
+    }
+    put_u32(p, n.site_const);
+    put_u32(p, n.cap_mask);
+    for &fv in &n.fuel {
+        put_u64(p, fv);
+    }
+    put_u32(p, n.sub_region.len() as u32);
+    p.extend_from_slice(&n.sub_region);
+}
+
+fn decode_node(r: &mut Reader<'_>, revoked_opcodes: &[u8]) -> Result<NodeRec, QirBinError> {
+    let out_raw = r.u8()? as usize;
+    let out_cnt = r.checked_count(out_raw, 4)?;
+    let mut out_ty_ids = Vec::with_capacity(out_cnt);
+    for _ in 0..out_cnt {
+        out_ty_ids.push(r.u32()?);
+    }
+    let opcode = r.u8()?;
+    if revoked_opcodes.contains(&opcode) {
+        return Err(QirBinError::Load(LoadError::RevokedOpcode(opcode)));
+    }
+    let mode = r.u8()?;
+    let a_raw = r.u16()? as usize;
+    let a_cnt = r.checked_count(a_raw, 5)?;
+    let mut args = Vec::with_capacity(a_cnt);
+    for _ in 0..a_cnt {
+        let is_node = r.u8()?;
+        let idx = r.u32()?;
+        args.push(ArgRef { is_node, idx });
+    }
+    let site_const = r.u32()?;
+    let cap_mask = r.u32()?;
+    let mut fuel = [0u64; 6];
+    for slot in &mut fuel {
+        *slot = r.u64()?;
+    }
+    let sr_len = r.u32()? as usize;
+    let sub_region = r.take(sr_len)?.to_vec();
+    Ok(NodeRec {
+        out_ty_ids,
+        opcode,
+        mode,
+        args,
+        site_const,
+        cap_mask,
+        fuel,
+        sub_region,
+    })
+}
+
+fn validate_nodes(
+    m: &QirModule,
+    nodes: &[NodeRec],
+    fn_cap_mask: u32,
+    is_mcu: bool,
+    depth: u32,
+) -> Result<usize, QirBinError> {
+    if depth > MAX_REGION_DEPTH {
+        return Err(QirBinError::InvalidTag("loop nesting too deep"));
+    }
+    let t_len = m.type_pool.len();
+    let c_len = m.const_pool.len();
+    let mut total = 0usize;
+    let mut linear_nodes: HashSet<u32> = HashSet::new();
+    let mut consumed_linear: HashSet<u32> = HashSet::new();
+
+    for (n_idx, n) in nodes.iter().enumerate() {
+        let n_u32 = n_idx as u32;
+        if !is_valid_opcode(n.opcode) {
+            return Err(QirBinError::UnknownOpcode(n.opcode));
+        }
+        if is_mcu && matches!(n.opcode, OP_IO_READ | OP_IO_WRITE | OP_IO_PRINT) {
+            return Err(QirBinError::McuHostIoForbidden(n.opcode));
+        }
+        if (n.site_const as usize) >= c_len {
+            return Err(QirBinError::InvalidTag("node site_const out of bounds"));
+        }
+        let req = required_caps(n.opcode);
+        if (req & !n.cap_mask) != 0 || (n.cap_mask & !fn_cap_mask) != 0 {
+            return Err(QirBinError::CapDenied(n.cap_mask));
+        }
+        check_mode(n.opcode, n.mode)?;
+        if matches!(n.opcode, OP_LOOP | OP_MATCH) && n.sub_region.is_empty() {
+            return Err(QirBinError::InvalidTag("missing sub_region"));
+        }
+        if n.opcode == OP_LOOP {
+            let mut sr = Reader::new(&n.sub_region);
+            let _iters = sr.u64()?;
+            let body_raw = sr.u32()? as usize;
+            let body_cnt = sr.checked_count(body_raw, 65)?;
+            let mut body = Vec::with_capacity(body_cnt);
+            for _ in 0..body_cnt {
+                body.push(decode_node(&mut sr, &[])?);
+            }
+            if sr.pos != n.sub_region.len() {
+                return Err(QirBinError::InvalidTag("trailing loop sub_region bytes"));
+            }
+            total += validate_nodes(m, &body, n.cap_mask, is_mcu, depth + 1)?;
+        }
+
+        let mut produces_linear = false;
+        for &oid in &n.out_ty_ids {
+            if (oid as usize) >= t_len {
+                return Err(QirBinError::InvalidTag("out ty_id out of bounds"));
+            }
+            if is_linear_ty(m.type_pool[oid as usize].tag) {
+                produces_linear = true;
+            }
+        }
+        if produces_linear {
+            linear_nodes.insert(n_u32);
+        }
+
+        for a in &n.args {
+            if a.is_node == 1 {
+                if a.idx >= n_u32 {
+                    return Err(QirBinError::ArgOutOfBounds(a.idx));
+                }
+                if linear_nodes.contains(&a.idx) && !consumed_linear.insert(a.idx) {
+                    return Err(QirBinError::LinearTokenReused(a.idx));
+                }
+            } else if a.is_node == 0 {
+                if (a.idx as usize) >= c_len {
+                    return Err(QirBinError::ArgOutOfBounds(a.idx));
+                }
+            } else {
+                return Err(QirBinError::InvalidTag("bad arg is_node flag"));
+            }
+        }
+        total += 1;
+    }
+    Ok(total)
 }
 
 fn is_linear_ty(tag: u8) -> bool {
@@ -364,12 +517,26 @@ fn check_mode(op: u8, mode: u8) -> Result<(), QirBinError> {
     }
 }
 
-/// Validates Spec 17 v1 static caps, MCU host-I/O ban, mode matrix, DAG order,
-/// and move-by-value linear token single-consumption.
 pub fn validate_module(m: &QirModule, is_mcu: bool) -> Result<usize, QirBinError> {
     let mut total_nodes = 0usize;
     let t_len = m.type_pool.len();
     let c_len = m.const_pool.len();
+
+    for t in &m.type_pool {
+        if t.tag == TY_MOD_PK {
+            let entry = m
+                .const_pool
+                .get(t.arg0 as usize)
+                .ok_or(QirBinError::InvalidTag("invalid Mod<p,k> prime const index"))?;
+            if entry.kind != 0x01 || entry.data.len() != 8 || t.arg1 == 0 {
+                return Err(QirBinError::InvalidTag("invalid Mod<p,k> type entry"));
+            }
+            let p_i = i64::from_le_bytes(entry.data.as_slice().try_into().unwrap());
+            if p_i < 2 || !is_prime_u64(p_i as u64) {
+                return Err(QirBinError::InvalidTag("Mod<p,k> p must be prime"));
+            }
+        }
+    }
 
     for f in &m.fn_pool {
         if (f.name_const as usize) >= c_len
@@ -383,59 +550,7 @@ pub fn validate_module(m: &QirModule, is_mcu: bool) -> Result<usize, QirBinError
                 return Err(QirBinError::InvalidTag("param ty_id out of bounds"));
             }
         }
-
-        let mut linear_nodes: HashSet<u32> = HashSet::new();
-        let mut consumed_linear: HashSet<u32> = HashSet::new();
-
-        for (n_idx, n) in f.nodes.iter().enumerate() {
-            let n_u32 = n_idx as u32;
-            if is_mcu && matches!(n.opcode, OP_IO_READ | OP_IO_WRITE | OP_IO_PRINT) {
-                return Err(QirBinError::McuHostIoForbidden(n.opcode));
-            }
-            if (n.site_const as usize) >= c_len {
-                return Err(QirBinError::InvalidTag("node site_const out of bounds"));
-            }
-            let req = required_caps(n.opcode);
-            if (req & !n.cap_mask) != 0 || (n.cap_mask & !f.cap_mask) != 0 {
-                return Err(QirBinError::CapDenied(n.cap_mask));
-            }
-            check_mode(n.opcode, n.mode)?;
-            if matches!(n.opcode, OP_LOOP | OP_MATCH) && n.sub_region.is_empty() {
-                return Err(QirBinError::InvalidTag("missing sub_region"));
-            }
-
-            let mut produces_linear = false;
-            for &oid in &n.out_ty_ids {
-                let ty = m
-                    .type_pool
-                    .get(oid as usize)
-                    .ok_or(QirBinError::InvalidTag("out ty_id out of bounds"))?;
-                if is_linear_ty(ty.tag) {
-                    produces_linear = true;
-                }
-            }
-            if produces_linear {
-                linear_nodes.insert(n_u32);
-            }
-
-            for a in &n.args {
-                if a.is_node == 1 {
-                    if a.idx >= n_u32 {
-                        return Err(QirBinError::ArgOutOfBounds(a.idx));
-                    }
-                    if linear_nodes.contains(&a.idx) && !consumed_linear.insert(a.idx) {
-                        return Err(QirBinError::LinearTokenReused(a.idx));
-                    }
-                } else if a.is_node == 0 {
-                    if (a.idx as usize) >= c_len {
-                        return Err(QirBinError::ArgOutOfBounds(a.idx));
-                    }
-                } else {
-                    return Err(QirBinError::InvalidTag("bad arg is_node flag"));
-                }
-            }
-            total_nodes += 1;
-        }
+        total_nodes += validate_nodes(m, &f.nodes, f.cap_mask, is_mcu, 0)?;
     }
     Ok(total_nodes)
 }
@@ -542,6 +657,13 @@ pub fn run_qir_bin_demo() -> Result<String, QirBinError> {
     let decoded = decode_module_qir(&encoded, &[])?;
     let roundtrip_ok = m == decoded;
     let nodes = validate_module(&decoded, false)?;
+    let _ = (
+        TY_BIT, TY_UINT, TY_SCALED, TY_RAT, TY_EXACT_REAL, TY_BOOL3, TY_MOD_PK, TY_TENSOR,
+        TY_VARIANT, TY_BYTES, OP_TO_RAT, OP_TO_REAL, OP_REFINE, OP_UNIT_I, OP_VARIANT, OP_FN,
+        OP_CALL, OP_TENSOR_MK, OP_TENSOR_IDX, OP_TENSOR_CONTRACT, OP_PROJ, OP_REWRITE,
+        OP_APPLY_LEMMA, OP_MOD_ADD, OP_MOD_SUB, OP_MOD_MUL, OP_MOD_NEG, OP_MOD_INV, OP_MOD_POW,
+        OP_BAL, OP_VP_K, OP_HENSEL_STEP, OP_CRT_PAIR, OP_BYTES_SLICE,
+    );
     Ok(format!(
         "OK qir_demo: bytes={} roundtrip={} validated_nodes={}",
         encoded.len(),
@@ -604,6 +726,106 @@ mod tests {
         assert_eq!(
             validate_module(&m_cap, false),
             Err(QirBinError::CapDenied(CAP_NONE))
+        );
+    }
+
+    #[test]
+    fn spec11_v3_opcodes_mod_type_and_loop_subregion() {
+        let mut m = build_example01_qir();
+        let p_idx = m.const_pool.len() as u32;
+        m.const_pool.push(ConstEntry { kind: 0x01, data: 7i64.to_le_bytes().to_vec() });
+        m.type_pool.push(TypeEntry { tag: TY_MOD_PK, arg0: p_idx, arg1: 2 });
+        assert!(validate_module(&m, true).is_ok());
+
+        let mut bad_p = build_example01_qir();
+        let c_idx = bad_p.const_pool.len() as u32;
+        bad_p.const_pool.push(ConstEntry { kind: 0x01, data: 9i64.to_le_bytes().to_vec() });
+        bad_p.type_pool.push(TypeEntry { tag: TY_MOD_PK, arg0: c_idx, arg1: 2 });
+        assert_eq!(
+            validate_module(&bad_p, true),
+            Err(QirBinError::InvalidTag("Mod<p,k> p must be prime"))
+        );
+
+        let mut bad_op = build_example01_qir();
+        bad_op.fn_pool[0].nodes[0].opcode = 0x99;
+        assert_eq!(validate_module(&bad_op, false), Err(QirBinError::UnknownOpcode(0x99)));
+
+        let mut sr = Vec::new();
+        put_u64(&mut sr, 2);
+        put_u32(&mut sr, 1);
+        encode_node(
+            &mut sr,
+            &NodeRec {
+                out_ty_ids: vec![2],
+                opcode: OP_IO_READ,
+                mode: MODE_NONE,
+                args: vec![],
+                site_const: 1,
+                cap_mask: CAP_FS_RO,
+                fuel: [1, 1, 1, 0, 64, 0],
+                sub_region: vec![],
+            },
+        );
+        let mut m_loop = build_example01_qir();
+        m_loop.fn_pool[0].cap_mask = CAP_FS_RO;
+        m_loop.fn_pool[0].nodes[0].opcode = OP_LOOP;
+        m_loop.fn_pool[0].nodes[0].cap_mask = CAP_FS_RO;
+        m_loop.fn_pool[0].nodes[0].sub_region = sr;
+        assert_eq!(
+            validate_module(&m_loop, true),
+            Err(QirBinError::McuHostIoForbidden(OP_IO_READ))
+        );
+    }
+
+    #[test]
+    fn rejects_oom_count_bomb_and_excessive_loop_nesting() {
+        // Tiny payload claiming c_cnt = 0xFFFFFFFF must return Eof without OOM.
+        let bomb = encode_qir_header(ALG_SHA3_256, &[], &0xFFFF_FFFFu32.to_le_bytes());
+        assert_eq!(decode_module_qir(&bomb, &[]), Err(QirBinError::Eof));
+
+        // Build nested OP_LOOP exceeding MAX_REGION_DEPTH (depth 33).
+        let mut inner_sr = Vec::new();
+        put_u64(&mut inner_sr, 1);
+        put_u32(&mut inner_sr, 1);
+        encode_node(
+            &mut inner_sr,
+            &NodeRec {
+                out_ty_ids: vec![0],
+                opcode: OP_CONST,
+                mode: MODE_NONE,
+                args: vec![ArgRef { is_node: 0, idx: 2 }],
+                site_const: 1,
+                cap_mask: CAP_NONE,
+                fuel: [1, 1, 1, 0, 64, 0],
+                sub_region: vec![],
+            },
+        );
+        for _ in 0..=MAX_REGION_DEPTH {
+            let mut next_sr = Vec::new();
+            put_u64(&mut next_sr, 1);
+            put_u32(&mut next_sr, 1);
+            encode_node(
+                &mut next_sr,
+                &NodeRec {
+                    out_ty_ids: vec![0],
+                    opcode: OP_LOOP,
+                    mode: MODE_NONE,
+                    args: vec![],
+                    site_const: 1,
+                    cap_mask: CAP_NONE,
+                    fuel: [1, 1, 1, 0, 64, 0],
+                    sub_region: inner_sr,
+                },
+            );
+            inner_sr = next_sr;
+        }
+        let mut deep = build_example01_qir();
+        deep.fn_pool[0].nodes[0].opcode = OP_LOOP;
+        deep.fn_pool[0].nodes[0].args.clear();
+        deep.fn_pool[0].nodes[0].sub_region = inner_sr;
+        assert_eq!(
+            validate_module(&deep, false),
+            Err(QirBinError::InvalidTag("loop nesting too deep"))
         );
     }
 }

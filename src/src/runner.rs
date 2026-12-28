@@ -10,17 +10,9 @@ use crate::qir_bin::{
     decode_module_qir, encode_module_qir, validate_module, ArgRef, ConstEntry, FnRec, NodeRec,
     QirBinError, QirModule, TypeEntry, ALG_SHA3_256, CAP_NONE, MODE_CHECKED, MODE_CMP_EQ,
     MODE_CMP_GT, MODE_CMP_LT, MODE_NONE, MODE_SAT, MODE_WRAP, OP_ADD, OP_CMP, OP_CONST, OP_DIV_QR,
-    OP_MUL, OP_RET, OP_SUB, TY_BOOL, TY_FUEL, TY_INT, TY_TUPLE,
+    OP_MUL, OP_PROJ, OP_REFINE, OP_RET, OP_SUB, OP_TO_RAT, OP_TO_REAL, TY_BOOL, TY_BOOL3,
+    TY_EXACT_REAL, TY_FUEL, TY_INT, TY_MOD_PK, TY_RAT, TY_SCALED, TY_TUPLE,
 };
-
-const OP_PROJ: u8 = 0x15;
-const OP_TO_RAT: u8 = 0x02;
-const OP_TO_REAL: u8 = 0x03;
-const OP_REFINE: u8 = 0x04;
-const TY_SCALED: u8 = 0x04;
-const TY_RAT: u8 = 0x05;
-const TY_EXACT_REAL: u8 = 0x06;
-const TY_BOOL3: u8 = 0x08;
 
 const CONST_INT: u8 = 0x01;
 const CONST_RAT: u8 = 0x02;
@@ -70,6 +62,8 @@ fn type_tag_from_str(s: &str) -> u8 {
         TY_SCALED
     } else if t == "ExactReal" {
         TY_EXACT_REAL
+    } else if t.starts_with("Mod<") {
+        TY_MOD_PK
     } else {
         TY_TUPLE
     }
