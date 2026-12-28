@@ -7,7 +7,7 @@ export fn $accum_and_share(%vec : Tensor<Scaled<2,4>, 4>, %f0 : Fuel) -> (Scaled
   [site=@(s0), cap=share, fuel=(16,32,16,0,512,8),
    why="Single-source site @(s0) satisfies A4 cut floor; loop threads fuel %f_s explicitly"] {
   %init : Scaled<2,4> = lit(0, z=4) [use=$s0_share]
-  %one  : Scaled<2,4> = lit(1, z=4) [use=$s0_share]
+  %one  : Scaled<2,4> = lit(16, z=4) [use=$s0_share]
   %acc,%f1 : Scaled<2,4>, Fuel = loop(4, idx=%i, state=(%s=%init, %f_s=%f0)) {
     %x      : Scaled<2,4> = tensor_idx(%vec, %i)                [use=$s0_share]
     %w_raw  : Scaled<2,4> = mul_chk(%x, %one)                   [use=$s0_share]

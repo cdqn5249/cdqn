@@ -457,28 +457,42 @@ pub fn lower_qexpr_to_qir(src: &str) -> Result<QirModule, RunError> {
     })
 }
 
+fn read_i64_le(data: &[u8], offset: usize) -> Result<i64, RunError> {
+    let end = offset.checked_add(8).ok_or(RunError::Unsupported("truncated const entry"))?;
+    let slice = data.get(offset..end).ok_or(RunError::Unsupported("truncated const entry"))?;
+    let arr: [u8; 8] = slice.try_into().map_err(|_| RunError::Unsupported("truncated const entry"))?;
+    Ok(i64::from_le_bytes(arr))
+}
+
+fn read_i32_le(data: &[u8], offset: usize) -> Result<i32, RunError> {
+    let end = offset.checked_add(4).ok_or(RunError::Unsupported("truncated const entry"))?;
+    let slice = data.get(offset..end).ok_or(RunError::Unsupported("truncated const entry"))?;
+    let arr: [u8; 4] = slice.try_into().map_err(|_| RunError::Unsupported("truncated const entry"))?;
+    Ok(i32::from_le_bytes(arr))
+}
+
 fn eval_const(c: &ConstEntry) -> Result<RuntimeVal, RunError> {
     match c.kind {
-        CONST_INT => {
-            let v = i64::from_le_bytes(c.data[..8].try_into().unwrap());
-            Ok(RuntimeVal::Int(v))
-        }
+        CONST_INT => Ok(RuntimeVal::Int(read_i64_le(&c.data, 0)?)),
         CONST_RAT => {
-            let n = i64::from_le_bytes(c.data[0..8].try_into().unwrap());
-            let d = i64::from_le_bytes(c.data[8..16].try_into().unwrap());
+            let n = read_i64_le(&c.data, 0)?;
+            let d = read_i64_le(&c.data, 8)?;
             Ok(RuntimeVal::Rat(
                 Rat::new(n as i128, d as i128).map_err(RunError::Halt)?,
             ))
         }
         CONST_SCALED => {
-            let k = i64::from_le_bytes(c.data[0..8].try_into().unwrap());
-            let z = i32::from_le_bytes(c.data[8..12].try_into().unwrap());
+            let k = read_i64_le(&c.data, 0)?;
+            let z = read_i32_le(&c.data, 8)?;
             Ok(RuntimeVal::Scaled(
                 Scaled2::new(k as i128, z, 24, 64).map_err(RunError::Halt)?,
             ))
         }
         CONST_SYMEXPR => {
-            let z = i32::from_le_bytes(c.data[1..5].try_into().unwrap());
+            let z = read_i32_le(&c.data, 1)?;
+            if !(0..=24).contains(&z) {
+                return Err(RunError::Halt(EvalHalt::Exhausted("z_max")));
+            }
             let (e_lo, e_hi) = e_enclosure(8).map_err(RunError::Halt)?;
             let (lo, _) = e_lo.to_dyadic_bracket(z).map_err(RunError::Halt)?;
             let (_, hi) = e_hi.to_dyadic_bracket(z).map_err(RunError::Halt)?;
@@ -534,8 +548,10 @@ pub fn exec_qir_module(m: &QirModule, inputs: &[RuntimeVal]) -> Result<Vec<Runti
                     RuntimeVal::Int(x) => x,
                     _ => return Err(RunError::Unsupported("div_qr expects Int")),
                 };
-                let (q, r) = crate::div_qr(a, b)
-                    .map_err(|_| RunError::Halt(EvalHalt::TrapDivByZero))?;
+                let (q, r) = crate::div_qr(a, b).map_err(|t| match t {
+                    crate::Trap::DivByZero => RunError::Halt(EvalHalt::TrapDivByZero),
+                    crate::Trap::Overflow => RunError::Halt(EvalHalt::TrapOverflow),
+                })?;
                 RuntimeVal::Tuple(vec![RuntimeVal::Int(q), RuntimeVal::Int(r)])
             }
             OP_PROJ => {
@@ -656,6 +672,9 @@ pub fn exec_qir_module(m: &QirModule, inputs: &[RuntimeVal]) -> Result<Vec<Runti
                 if f_rem == 0 {
                     return Err(RunError::Halt(EvalHalt::Exhausted("steps")));
                 }
+                if !(0..=24).contains(&target_z) {
+                    return Err(RunError::Halt(EvalHalt::Exhausted("z_max")));
+                }
                 match er {
                     RuntimeVal::ExactReal { is_e: true, .. } => {
                         let (e_lo, e_hi) = e_enclosure(8).map_err(RunError::Halt)?;
@@ -731,6 +750,9 @@ struct ExactMeta {
 }
 
 fn eval_exact_enclosure(meta: ExactMeta, z: i32) -> Result<(i128, i128), RunError> {
+    if !(0..=24).contains(&z) {
+        return Err(RunError::Halt(EvalHalt::Exhausted("z_max")));
+    }
     if meta.is_e {
         let (e_lo, e_hi) = e_enclosure(8).map_err(RunError::Halt)?;
         let (elo, _) = e_lo.to_dyadic_bracket(z).map_err(RunError::Halt)?;
@@ -806,6 +828,27 @@ fn mod_residue_strict(ring: &ModPkRing, v: &RuntimeVal) -> Result<u128, RunError
         RuntimeVal::Int(n) => Ok(ring.canon(*n as i128)),
         _ => Err(RunError::Unsupported("Mod[p,k] op expects Int or matching ModPk")),
     }
+}
+
+fn scaled2_eq_exact(a: Scaled2, b: Scaled2) -> bool {
+    let target_z = a.z.max(b.z);
+    let Some(sa) = target_z
+        .checked_sub(a.z)
+        .and_then(|d| u32::try_from(d).ok())
+        .and_then(|d| 1i128.checked_shl(d))
+        .and_then(|f| a.k.checked_mul(f))
+    else {
+        return false;
+    };
+    let Some(sb) = target_z
+        .checked_sub(b.z)
+        .and_then(|d| u32::try_from(d).ok())
+        .and_then(|d| 1i128.checked_shl(d))
+        .and_then(|f| b.k.checked_mul(f))
+    else {
+        return false;
+    };
+    sa == sb
 }
 
 fn eval_simple_op(
@@ -998,7 +1041,16 @@ fn eval_simple_op(
             if rule_id != "mul_one_scaled" {
                 return Err(RunError::Unsupported("unknown rewrite rule"));
             }
-            Ok(vec![read_val(&args[2])?])
+            let old_v = read_val(&args[1])?;
+            let new_v = read_val(&args[2])?;
+            let ok = match (&old_v, &new_v) {
+                (RuntimeVal::Scaled(a), RuntimeVal::Scaled(b)) => scaled2_eq_exact(*a, *b),
+                _ => old_v == new_v,
+            };
+            if !ok {
+                return Err(RunError::Unsupported("rewrite precondition failed"));
+            }
+            Ok(vec![new_v])
         }
         "mod_add" | "mod_sub" | "mod_mul" => {
             let ring = parse_ring_and_arg(&read_val(&args[0])?, &read_val(&args[1])?)?;
@@ -1475,6 +1527,62 @@ export fn $x() -> (Mod<5,1>) [site=@(s0), cap=none, fuel=(4,4,4,0,64,0)] {
         assert_eq!(
             exec_qnl_structured(bad, &[]),
             Err(RunError::Unsupported("cross-ring Mod[p,k] mismatch"))
+        );
+    }
+
+    #[test]
+    fn m17_soundness_guards_div_overflow_const_trunc_zmax_and_rewrite() {
+        let bad_const = ConstEntry {
+            kind: CONST_INT,
+            data: vec![1, 2, 3],
+        };
+        assert_eq!(
+            eval_const(&bad_const),
+            Err(RunError::Unsupported("truncated const entry"))
+        );
+
+        let bad_rewrite = "\
+QNL:SRC:1
+template $t [site=@(s0), cap=none, fuel=(2,2,2,0,128,8)]
+export fn $bad(%x : Scaled<2,4>) -> (Scaled<2,4>) [site=@(s0), cap=none, fuel=(4,4,4,0,128,8)] {
+  %wrong : Scaled<2,4> = lit(1, z=4) [use=$t]
+  %w_raw : Scaled<2,4> = mul_chk(%x, %wrong) [use=$t]
+  %w : Scaled<2,4> = rewrite(mul_one_scaled, %w_raw, %x) [use=$t]
+  ret(%w) [use=$t]
+}
+";
+        assert_eq!(
+            exec_qnl_structured(bad_rewrite, &[RuntimeVal::Scaled(Scaled2::new(4, 4, 24, 64).unwrap())]),
+            Err(RunError::Unsupported("rewrite precondition failed"))
+        );
+
+        let bad_z = "\
+QNL:SRC:1
+template $t [site=@(s0), cap=none, fuel=(2,2,2,0,512,24)]
+export fn $z(%f0 : Fuel) -> (ExactReal, Fuel) [site=@(s0), cap=none, fuel=(4,4,4,0,512,24)] {
+  %e0 : ExactReal = lit(e, z=4) [use=$t]
+  %e1,%f1 : ExactReal, Fuel = refine(%e0, 200, %f0) [use=$t]
+  ret(%e1, %f1) [use=$t]
+}
+";
+        assert_eq!(
+            exec_qnl_structured(bad_z, &[RuntimeVal::Fuel(5)]),
+            Err(RunError::Halt(EvalHalt::Exhausted("z_max")))
+        );
+
+        let div_qnl = "\
+QNL:SRC:1
+template $t [site=@(s0), cap=none, fuel=(1,1,1,0,64,0)]
+export fn $d(%a : Int<64>, %b : Int<64>) -> (Int<64>, Int<64>) [site=@(s0), cap=none, fuel=(2,2,2,0,64,0)] {
+  %q,%r : Int<64>, Int<64> = div_qr(%a, %b) [use=$t]
+  ret(%q, %r) [use=$t]
+}
+";
+        let m = lower_qexpr_to_qir(div_qnl).unwrap();
+        let dec = decode_module_qir(&encode_module_qir(&m), &[]).unwrap();
+        assert_eq!(
+            exec_qir_module(&dec, &[RuntimeVal::Int(i64::MIN), RuntimeVal::Int(-1)]),
+            Err(RunError::Halt(EvalHalt::TrapOverflow))
         );
     }
 }

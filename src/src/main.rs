@@ -25,6 +25,7 @@ pub const DEFAULT_ALG_ALLOWLIST: &[u8] = &[0x02, 0x03, 0x04, 0x05, 0x10];
 #[derive(Debug, PartialEq, Eq)]
 pub enum Trap {
     DivByZero,
+    Overflow,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -119,7 +120,9 @@ pub fn div_qr(num: i64, den: i64) -> Result<(i64, i64), Trap> {
     if den == 0 {
         return Err(Trap::DivByZero);
     }
-    Ok((num / den, num % den))
+    let q = num.checked_div(den).ok_or(Trap::Overflow)?;
+    let r = num.checked_rem(den).ok_or(Trap::Overflow)?;
+    Ok((q, r))
 }
 
 pub fn bracket_width2(a: i128, b: i128, m: i128) -> (i128, i128) {
@@ -467,6 +470,7 @@ mod tests {
         assert_eq!(div_qr(6, 2), Ok((3, 0)));
         assert_eq!(div_qr(7, 2), Ok((3, 1)));
         assert_eq!(div_qr(7, 0), Err(Trap::DivByZero));
+        assert_eq!(div_qr(i64::MIN, -1), Err(Trap::Overflow));
     }
 
     // Spec 11 v2 Vector 3

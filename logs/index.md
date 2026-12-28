@@ -88,3 +88,4 @@ Rules:
 | 2026-12-28_context-checkpoint-v11 | 2026-12-28 | context-checkpoint-v11 | DONE | docs/BOC_CONTEXT.md, logs/ | f0b9809c042b3f9867aa8b1a5a354c4e58da7d28 | logs/2026-12-28_context-checkpoint-v11.md |
 | 2026-12-28_stage0-m15-mod-pk-qexpr | 2026-12-28 | stage0-m15-mod-pk-qexpr | DONE | examples/04_mod_pk_hensel.qnl, examples/README.md, src/src/qexpr.rs, src/src/runner.rs, logs/ | 6815d67075ba503bf7b630c0a2ab1b65d19db4d0 | logs/2026-12-28_stage0-m15-mod-pk-qexpr.md |
 | 2026-12-28_stage0-m16-exposer-docs | 2026-12-28 | stage0-m16-exposer-docs | DONE | src/src/exposer.rs, src/src/main.rs, logs/ | 55da29d0fa83689c8739fa6bfc3179152fad9035 | logs/2026-12-28_stage0-m16-exposer-docs.md |
+| 2026-12-28_stage0-m17-soundness-fixes | 2026-12-28 | stage0-m17-soundness-fixes | IN_PROGRESS | src/src/main.rs, examples/03_tensor_share_loop.qnl, src/src/runner.rs, logs/ | pending | logs/2026-12-28_stage0-m17-soundness-fixes.md |
