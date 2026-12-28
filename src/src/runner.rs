@@ -2,9 +2,11 @@
 //! Pure Rust std, zero external crates, zero unsafe code.
 
 use std::collections::HashMap;
+use std::time::Instant;
 
 use crate::eval::{e_enclosure, EvalHalt, Rat, Scaled2};
 use crate::mod_pk::{crt_recon, ModPkError, ModPkRing};
+use crate::receipt::{sha3_256, to_hex};
 use crate::qexpr::{check_qexpr, DEFAULT_MAX_SOURCE_BYTES};
 use crate::qir_bin::{
     decode_module_qir, encode_module_qir, validate_module, ArgRef, ConstEntry, FnRec, NodeRec,
@@ -503,18 +505,27 @@ fn eval_const(c: &ConstEntry) -> Result<RuntimeVal, RunError> {
     }
 }
 
-/// Executes a decoded + validated Spec 16 QirModule's first function.
-pub fn exec_qir_module(m: &QirModule, inputs: &[RuntimeVal]) -> Result<Vec<RuntimeVal>, RunError> {
-    let f = m.fn_pool.first().ok_or(RunError::Unsupported("empty fn_pool"))?;
+fn exec_qir_module_traced(
+    m: &QirModule,
+    inputs: &[RuntimeVal],
+) -> (Result<Vec<RuntimeVal>, RunError>, usize) {
+    let f = match m.fn_pool.first() {
+        Some(f) => f,
+        None => return (Err(RunError::Unsupported("empty fn_pool")), 0),
+    };
     if inputs.len() != f.param_ty_ids.len() {
-        return Err(RunError::ArityMismatch {
-            expected: f.param_ty_ids.len(),
-            got: inputs.len(),
-        });
+        return (
+            Err(RunError::ArityMismatch {
+                expected: f.param_ty_ids.len(),
+                got: inputs.len(),
+            }),
+            0,
+        );
     }
 
     let mut vals: Vec<RuntimeVal> = Vec::with_capacity(f.nodes.len());
     let mut param_cursor = 0usize;
+    let mut nodes_executed = 0usize;
 
     let read_arg = |a: &ArgRef, vals: &[RuntimeVal]| -> Result<RuntimeVal, RunError> {
         if a.is_node == 1 {
@@ -525,6 +536,7 @@ pub fn exec_qir_module(m: &QirModule, inputs: &[RuntimeVal]) -> Result<Vec<Runti
     };
 
     for n in &f.nodes {
+        nodes_executed += 1;
         let out = match n.opcode {
             OP_CONST => {
                 if param_cursor < f.param_ty_ids.len() {
@@ -532,90 +544,118 @@ pub fn exec_qir_module(m: &QirModule, inputs: &[RuntimeVal]) -> Result<Vec<Runti
                     param_cursor += 1;
                     pv
                 } else {
-                    eval_const(&m.const_pool[n.args[0].idx as usize])?
+                    match eval_const(&m.const_pool[n.args[0].idx as usize]) {
+                        Ok(v) => v,
+                        Err(e) => return (Err(e), nodes_executed),
+                    }
                 }
             }
             OP_DIV_QR => {
-                let a = match read_arg(&n.args[0], &vals)? {
-                    RuntimeVal::Int(x) => x,
-                    _ => return Err(RunError::Unsupported("div_qr expects Int")),
+                let a = match read_arg(&n.args[0], &vals) {
+                    Ok(RuntimeVal::Int(x)) => x,
+                    Ok(_) => return (Err(RunError::Unsupported("div_qr expects Int")), nodes_executed),
+                    Err(e) => return (Err(e), nodes_executed),
                 };
-                let b = match read_arg(&n.args[1], &vals)? {
-                    RuntimeVal::Int(x) => x,
-                    _ => return Err(RunError::Unsupported("div_qr expects Int")),
+                let b = match read_arg(&n.args[1], &vals) {
+                    Ok(RuntimeVal::Int(x)) => x,
+                    Ok(_) => return (Err(RunError::Unsupported("div_qr expects Int")), nodes_executed),
+                    Err(e) => return (Err(e), nodes_executed),
                 };
-                let (q, r) = crate::div_qr(a, b).map_err(|t| match t {
-                    crate::Trap::DivByZero => RunError::Halt(EvalHalt::TrapDivByZero),
-                    crate::Trap::Overflow => RunError::Halt(EvalHalt::TrapOverflow),
-                })?;
+                let (q, r) = match crate::div_qr(a, b) {
+                    Ok(pair) => pair,
+                    Err(crate::Trap::DivByZero) => {
+                        return (Err(RunError::Halt(EvalHalt::TrapDivByZero)), nodes_executed);
+                    }
+                    Err(crate::Trap::Overflow) => {
+                        return (Err(RunError::Halt(EvalHalt::TrapOverflow)), nodes_executed);
+                    }
+                };
                 RuntimeVal::Tuple(vec![RuntimeVal::Int(q), RuntimeVal::Int(r)])
             }
             OP_PROJ => {
-                let tup = read_arg(&n.args[0], &vals)?;
-                let slot = match read_arg(&n.args[1], &vals)? {
-                    RuntimeVal::Int(s) => s as usize,
-                    _ => return Err(RunError::Unsupported("bad proj slot")),
+                let tup = match read_arg(&n.args[0], &vals) {
+                    Ok(v) => v,
+                    Err(e) => return (Err(e), nodes_executed),
+                };
+                let slot = match read_arg(&n.args[1], &vals) {
+                    Ok(RuntimeVal::Int(s)) => s as usize,
+                    Ok(_) => return (Err(RunError::Unsupported("bad proj slot")), nodes_executed),
+                    Err(e) => return (Err(e), nodes_executed),
                 };
                 match tup {
                     RuntimeVal::Tuple(elems) => elems[slot].clone(),
-                    _ => return Err(RunError::Unsupported("proj on non-tuple")),
+                    _ => return (Err(RunError::Unsupported("proj on non-tuple")), nodes_executed),
                 }
             }
             OP_ADD | OP_SUB | OP_MUL => {
-                let lhs = read_arg(&n.args[0], &vals)?;
-                let rhs = read_arg(&n.args[1], &vals)?;
+                let lhs = match read_arg(&n.args[0], &vals) {
+                    Ok(v) => v,
+                    Err(e) => return (Err(e), nodes_executed),
+                };
+                let rhs = match read_arg(&n.args[1], &vals) {
+                    Ok(v) => v,
+                    Err(e) => return (Err(e), nodes_executed),
+                };
                 match (lhs, rhs, n.opcode, n.mode) {
                     (RuntimeVal::Fuel(f_rem), RuntimeVal::Int(cost), OP_SUB, MODE_CHECKED) => {
-                        let c = u64::try_from(cost).map_err(|_| RunError::Halt(EvalHalt::TrapOverflow))?;
+                        let c = match u64::try_from(cost) {
+                            Ok(v) => v,
+                            Err(_) => return (Err(RunError::Halt(EvalHalt::TrapOverflow)), nodes_executed),
+                        };
                         if f_rem < c {
-                            return Err(RunError::Halt(EvalHalt::Exhausted("steps")));
+                            return (Err(RunError::Halt(EvalHalt::Exhausted("steps"))), nodes_executed);
                         }
                         RuntimeVal::Fuel(f_rem - c)
                     }
-                    (RuntimeVal::Int(a), RuntimeVal::Int(b), OP_ADD, MODE_CHECKED) => {
-                        RuntimeVal::Int(a.checked_add(b).ok_or(RunError::Halt(EvalHalt::TrapOverflow))?)
-                    }
+                    (RuntimeVal::Int(a), RuntimeVal::Int(b), OP_ADD, MODE_CHECKED) => match a.checked_add(b) {
+                        Some(v) => RuntimeVal::Int(v),
+                        None => return (Err(RunError::Halt(EvalHalt::TrapOverflow)), nodes_executed),
+                    },
                     (RuntimeVal::Int(a), RuntimeVal::Int(b), OP_ADD, MODE_WRAP) => {
                         RuntimeVal::Int(a.wrapping_add(b))
                     }
                     (RuntimeVal::Int(a), RuntimeVal::Int(b), OP_ADD, MODE_SAT) => {
                         RuntimeVal::Int(a.saturating_add(b))
                     }
-                    (RuntimeVal::Int(a), RuntimeVal::Int(b), OP_SUB, MODE_CHECKED) => {
-                        RuntimeVal::Int(a.checked_sub(b).ok_or(RunError::Halt(EvalHalt::TrapOverflow))?)
-                    }
-                    (RuntimeVal::Int(a), RuntimeVal::Int(b), OP_MUL, MODE_CHECKED) => {
-                        RuntimeVal::Int(a.checked_mul(b).ok_or(RunError::Halt(EvalHalt::TrapOverflow))?)
-                    }
+                    (RuntimeVal::Int(a), RuntimeVal::Int(b), OP_SUB, MODE_CHECKED) => match a.checked_sub(b) {
+                        Some(v) => RuntimeVal::Int(v),
+                        None => return (Err(RunError::Halt(EvalHalt::TrapOverflow)), nodes_executed),
+                    },
+                    (RuntimeVal::Int(a), RuntimeVal::Int(b), OP_MUL, MODE_CHECKED) => match a.checked_mul(b) {
+                        Some(v) => RuntimeVal::Int(v),
+                        None => return (Err(RunError::Halt(EvalHalt::TrapOverflow)), nodes_executed),
+                    },
                     (RuntimeVal::Scaled(a), RuntimeVal::Scaled(b), OP_ADD, MODE_CHECKED) => {
-                        RuntimeVal::Scaled(a.add_chk(b, 24, 64).map_err(RunError::Halt)?)
+                        match a.add_chk(b, 24, 64) {
+                            Ok(v) => RuntimeVal::Scaled(v),
+                            Err(e) => return (Err(RunError::Halt(e)), nodes_executed),
+                        }
                     }
                     (RuntimeVal::Scaled(a), RuntimeVal::Scaled(b), OP_MUL, MODE_CHECKED) => {
-                        RuntimeVal::Scaled(a.mul_chk(b, 24, 64).map_err(RunError::Halt)?)
+                        match a.mul_chk(b, 24, 64) {
+                            Ok(v) => RuntimeVal::Scaled(v),
+                            Err(e) => return (Err(RunError::Halt(e)), nodes_executed),
+                        }
                     }
-                    _ => return Err(RunError::Unsupported("unsupported arithmetic operands")),
+                    _ => return (Err(RunError::Unsupported("unsupported arithmetic operands")), nodes_executed),
                 }
             }
             OP_CMP => {
-                let lhs = read_arg(&n.args[0], &vals)?;
-                let rhs = read_arg(&n.args[1], &vals)?;
+                let lhs = match read_arg(&n.args[0], &vals) {
+                    Ok(v) => v,
+                    Err(e) => return (Err(e), nodes_executed),
+                };
+                let rhs = match read_arg(&n.args[1], &vals) {
+                    Ok(v) => v,
+                    Err(e) => return (Err(e), nodes_executed),
+                };
                 match (lhs, rhs, n.mode) {
-                    (RuntimeVal::Int(a), RuntimeVal::Int(b), MODE_CMP_EQ) => {
-                        RuntimeVal::Bool(a == b)
-                    }
-                    (RuntimeVal::Int(a), RuntimeVal::Int(b), MODE_CMP_LT) => {
-                        RuntimeVal::Bool(a < b)
-                    }
-                    (RuntimeVal::Int(a), RuntimeVal::Int(b), MODE_CMP_GT) => {
-                        RuntimeVal::Bool(a > b)
-                    }
+                    (RuntimeVal::Int(a), RuntimeVal::Int(b), MODE_CMP_EQ) => RuntimeVal::Bool(a == b),
+                    (RuntimeVal::Int(a), RuntimeVal::Int(b), MODE_CMP_LT) => RuntimeVal::Bool(a < b),
+                    (RuntimeVal::Int(a), RuntimeVal::Int(b), MODE_CMP_GT) => RuntimeVal::Bool(a > b),
                     (
-                        RuntimeVal::ExactReal {
-                            lo: alo, hi: ahi, ..
-                        },
-                        RuntimeVal::ExactReal {
-                            lo: blo, hi: bhi, ..
-                        },
+                        RuntimeVal::ExactReal { lo: alo, hi: ahi, .. },
+                        RuntimeVal::ExactReal { lo: blo, hi: bhi, .. },
                         MODE_CMP_GT,
                     ) => {
                         let dlo = alo - bhi;
@@ -628,114 +668,267 @@ pub fn exec_qir_module(m: &QirModule, inputs: &[RuntimeVal]) -> Result<Vec<Runti
                             RuntimeVal::Bool3(2, dlo, dhi)
                         }
                     }
-                    _ => return Err(RunError::Unsupported("unsupported cmp operands")),
+                    _ => return (Err(RunError::Unsupported("unsupported cmp operands")), nodes_executed),
                 }
             }
-            OP_TO_RAT => match read_arg(&n.args[0], &vals)? {
-                RuntimeVal::Int(a) => {
-                    RuntimeVal::Rat(Rat::new(a as i128, 1).map_err(RunError::Halt)?)
-                }
-                RuntimeVal::Rat(r) => RuntimeVal::Rat(r),
-                _ => return Err(RunError::Unsupported("to_rat expects Int/Rat")),
+            OP_TO_RAT => match read_arg(&n.args[0], &vals) {
+                Ok(RuntimeVal::Int(a)) => match Rat::new(a as i128, 1) {
+                    Ok(r) => RuntimeVal::Rat(r),
+                    Err(e) => return (Err(RunError::Halt(e)), nodes_executed),
+                },
+                Ok(RuntimeVal::Rat(r)) => RuntimeVal::Rat(r),
+                Ok(_) => return (Err(RunError::Unsupported("to_rat expects Int/Rat")), nodes_executed),
+                Err(e) => return (Err(e), nodes_executed),
             },
             OP_TO_REAL => {
-                let r = match read_arg(&n.args[0], &vals)? {
-                    RuntimeVal::Rat(r) => r,
-                    _ => return Err(RunError::Unsupported("to_real expects Rat")),
+                let r = match read_arg(&n.args[0], &vals) {
+                    Ok(RuntimeVal::Rat(r)) => r,
+                    Ok(_) => return (Err(RunError::Unsupported("to_real expects Rat")), nodes_executed),
+                    Err(e) => return (Err(e), nodes_executed),
                 };
-                let z = match read_arg(&n.args[1], &vals)? {
-                    RuntimeVal::Int(z) => z as i32,
-                    _ => return Err(RunError::Unsupported("to_real expects z")),
+                let z = match read_arg(&n.args[1], &vals) {
+                    Ok(RuntimeVal::Int(z)) => z as i32,
+                    Ok(_) => return (Err(RunError::Unsupported("to_real expects z")), nodes_executed),
+                    Err(e) => return (Err(e), nodes_executed),
                 };
-                let (lo, hi) = r.to_dyadic_bracket(z).map_err(RunError::Halt)?;
-                RuntimeVal::ExactReal {
-                    z,
-                    lo,
-                    hi,
-                    is_e: false,
-                }
+                let (lo, hi) = match r.to_dyadic_bracket(z) {
+                    Ok(b) => b,
+                    Err(e) => return (Err(RunError::Halt(e)), nodes_executed),
+                };
+                RuntimeVal::ExactReal { z, lo, hi, is_e: false }
             }
             OP_REFINE => {
-                let er = read_arg(&n.args[0], &vals)?;
-                let target_z = match read_arg(&n.args[1], &vals)? {
-                    RuntimeVal::Int(z) => z as i32,
-                    _ => return Err(RunError::Unsupported("refine expects target_z")),
+                let er = match read_arg(&n.args[0], &vals) {
+                    Ok(v) => v,
+                    Err(e) => return (Err(e), nodes_executed),
                 };
-                let f_rem = match read_arg(&n.args[2], &vals)? {
-                    RuntimeVal::Fuel(x) => x,
-                    _ => return Err(RunError::Unsupported("refine expects Fuel")),
+                let target_z = match read_arg(&n.args[1], &vals) {
+                    Ok(RuntimeVal::Int(z)) => z as i32,
+                    Ok(_) => return (Err(RunError::Unsupported("refine expects target_z")), nodes_executed),
+                    Err(e) => return (Err(e), nodes_executed),
+                };
+                let f_rem = match read_arg(&n.args[2], &vals) {
+                    Ok(RuntimeVal::Fuel(x)) => x,
+                    Ok(_) => return (Err(RunError::Unsupported("refine expects Fuel")), nodes_executed),
+                    Err(e) => return (Err(e), nodes_executed),
                 };
                 if f_rem == 0 {
-                    return Err(RunError::Halt(EvalHalt::Exhausted("steps")));
+                    return (Err(RunError::Halt(EvalHalt::Exhausted("steps"))), nodes_executed);
                 }
                 if !(0..=24).contains(&target_z) {
-                    return Err(RunError::Halt(EvalHalt::Exhausted("z_max")));
+                    return (Err(RunError::Halt(EvalHalt::Exhausted("z_max"))), nodes_executed);
                 }
                 match er {
                     RuntimeVal::ExactReal { is_e: true, .. } => {
-                        let (e_lo, e_hi) = e_enclosure(8).map_err(RunError::Halt)?;
-                        let (lo, _) = e_lo.to_dyadic_bracket(target_z).map_err(RunError::Halt)?;
-                        let (_, hi) = e_hi.to_dyadic_bracket(target_z).map_err(RunError::Halt)?;
+                        let (e_lo, e_hi) = match e_enclosure(8) {
+                            Ok(pair) => pair,
+                            Err(e) => return (Err(RunError::Halt(e)), nodes_executed),
+                        };
+                        let (lo, _) = match e_lo.to_dyadic_bracket(target_z) {
+                            Ok(b) => b,
+                            Err(e) => return (Err(RunError::Halt(e)), nodes_executed),
+                        };
+                        let (_, hi) = match e_hi.to_dyadic_bracket(target_z) {
+                            Ok(b) => b,
+                            Err(e) => return (Err(RunError::Halt(e)), nodes_executed),
+                        };
                         RuntimeVal::Tuple(vec![
-                            RuntimeVal::ExactReal {
-                                z: target_z,
-                                lo,
-                                hi,
-                                is_e: true,
-                            },
+                            RuntimeVal::ExactReal { z: target_z, lo, hi, is_e: true },
                             RuntimeVal::Fuel(f_rem - 1),
                         ])
                     }
-                    _ => return Err(RunError::Unsupported("refine only supports e in Stage-0")),
+                    _ => return (Err(RunError::Unsupported("refine only supports e in Stage-0")), nodes_executed),
                 }
             }
             OP_RET => {
                 let mut ret_vals = Vec::with_capacity(n.args.len());
                 for a in &n.args {
-                    ret_vals.push(read_arg(a, &vals)?);
+                    match read_arg(a, &vals) {
+                        Ok(v) => ret_vals.push(v),
+                        Err(e) => return (Err(e), nodes_executed),
+                    }
                 }
-                return Ok(ret_vals);
+                return (Ok(ret_vals), nodes_executed);
             }
-            _ => return Err(RunError::Unsupported("unsupported runtime opcode")),
+            _ => return (Err(RunError::Unsupported("unsupported runtime opcode")), nodes_executed),
         };
         vals.push(out);
     }
 
-    Err(RunError::Unsupported("function ended without ret()"))
+    (Err(RunError::Unsupported("function ended without ret()")), nodes_executed)
 }
 
-pub fn run_qnl_file(path: &str, raw_args: &[i64]) -> Result<String, RunError> {
-    let src = std::fs::read_to_string(path)
-        .map_err(|e| RunError::Parse(format!("io {path}: {e}")))?;
-    let module = lower_qexpr_to_qir(&src)?;
+/// Executes a decoded + validated Spec 16 QirModule's first function.
+pub fn exec_qir_module(m: &QirModule, inputs: &[RuntimeVal]) -> Result<Vec<RuntimeVal>, RunError> {
+    exec_qir_module_traced(m, inputs).0
+}
+
+fn format_reject_code(err: &RunError) -> String {
+    match err {
+        RunError::Halt(EvalHalt::TrapDivByZero) => "TrapDivByZero".to_string(),
+        RunError::Halt(EvalHalt::TrapOverflow) => "TrapOverflow".to_string(),
+        RunError::Halt(EvalHalt::Exhausted(r)) => format!("Exhausted({r})"),
+        RunError::ArityMismatch { expected, got } => format!("ArityMismatch({expected}!={got})"),
+        RunError::Bin(e) => format!("Bin({e:?})"),
+        RunError::Parse(m) => format!("Parse({m})"),
+        RunError::ModPk(e) => format!("ModPk({e:?})"),
+        RunError::RevokedRule(r) => format!("RevokedRule({r})"),
+        RunError::CapDenied(c) => format!("CapDenied({c})"),
+        RunError::Unsupported(u) => format!("Unsupported({u})"),
+    }
+}
+
+/// Runs the single `Qexpr -> QNL\0QIR -> validate_module -> exec_qir_module` pipeline
+/// and always emits a structured telemetry line (including on traps and rejections).
+pub fn run_qnl_file_monitored(path: &str, raw_args: &[i64]) -> (String, bool) {
+    let t_low = Instant::now();
+    let src = match std::fs::read_to_string(path) {
+        Ok(s) => s,
+        Err(e) => {
+            let us = t_low.elapsed().as_micros();
+            return (
+                format!(
+                    "ERR run: qir_bytes=0 qir_sha3=none validated_nodes=0 caps_checked=0 nodes_executed=0 steps_spent=0 lower_us={us} validate_us=0 exec_us=0 outcome=Reject reject_code=Io({e})"
+                ),
+                false,
+            );
+        }
+    };
+    let module = match lower_qexpr_to_qir(&src) {
+        Ok(m) => m,
+        Err(err) => {
+            let us = t_low.elapsed().as_micros();
+            return (
+                format!(
+                    "ERR run: qir_bytes=0 qir_sha3=none validated_nodes=0 caps_checked=0 nodes_executed=0 steps_spent=0 lower_us={us} validate_us=0 exec_us=0 outcome=Reject reject_code={}",
+                    format_reject_code(&err)
+                ),
+                false,
+            );
+        }
+    };
     let bin = encode_module_qir(&module);
-    let decoded = decode_module_qir(&bin, &[]).map_err(RunError::Bin)?;
-    let validated_nodes = validate_module(&decoded, false).map_err(RunError::Bin)?;
+    let qir_sha3 = to_hex(&sha3_256(&bin));
+    let qir_sha3_short = &qir_sha3[..16];
+    let lower_us = t_low.elapsed().as_micros();
+
+    let t_val = Instant::now();
+    let decoded = match decode_module_qir(&bin, &[]).map_err(RunError::Bin) {
+        Ok(d) => d,
+        Err(e) => {
+            let val_us = t_val.elapsed().as_micros();
+            return (
+                format!(
+                    "ERR run: qir_bytes={} qir_sha3=0x{qir_sha3_short} validated_nodes=0 caps_checked=0 nodes_executed=0 steps_spent=0 lower_us={lower_us} validate_us={val_us} exec_us=0 outcome=Reject reject_code={}",
+                    bin.len(),
+                    format_reject_code(&e)
+                ),
+                false,
+            );
+        }
+    };
+    let validated_nodes = match validate_module(&decoded, false).map_err(RunError::Bin) {
+        Ok(n) => n,
+        Err(e) => {
+            let val_us = t_val.elapsed().as_micros();
+            return (
+                format!(
+                    "ERR run: qir_bytes={} qir_sha3=0x{qir_sha3_short} validated_nodes=0 caps_checked=0 nodes_executed=0 steps_spent=0 lower_us={lower_us} validate_us={val_us} exec_us=0 outcome=Reject reject_code={}",
+                    bin.len(),
+                    format_reject_code(&e)
+                ),
+                false,
+            );
+        }
+    };
+    let validate_us = t_val.elapsed().as_micros();
 
     let f = &decoded.fn_pool[0];
     if raw_args.len() != f.param_ty_ids.len() {
-        return Err(RunError::ArityMismatch {
+        let code = format_reject_code(&RunError::ArityMismatch {
             expected: f.param_ty_ids.len(),
             got: raw_args.len(),
         });
+        return (
+            format!(
+                "ERR run: qir_bytes={} qir_sha3=0x{qir_sha3_short} validated_nodes={validated_nodes} caps_checked={validated_nodes} nodes_executed=0 steps_spent=0 lower_us={lower_us} validate_us={validate_us} exec_us=0 outcome=Reject reject_code={code}",
+                bin.len()
+            ),
+            false,
+        );
     }
     let mut inputs = Vec::with_capacity(raw_args.len());
     for (&arg, &tid) in raw_args.iter().zip(f.param_ty_ids.iter()) {
         match decoded.type_pool[tid as usize].tag {
             TY_INT => inputs.push(RuntimeVal::Int(arg)),
-            TY_FUEL => inputs.push(RuntimeVal::Fuel(
-                u64::try_from(arg).map_err(|_| RunError::Halt(EvalHalt::TrapOverflow))?,
-            )),
-            _ => return Err(RunError::Unsupported("CLI supports Int/Fuel params only")),
+            TY_FUEL => match u64::try_from(arg) {
+                Ok(v) => inputs.push(RuntimeVal::Fuel(v)),
+                Err(_) => {
+                    return (
+                        format!(
+                            "ERR run: qir_bytes={} qir_sha3=0x{qir_sha3_short} validated_nodes={validated_nodes} caps_checked={validated_nodes} nodes_executed=0 steps_spent=0 lower_us={lower_us} validate_us={validate_us} exec_us=0 outcome=Trap reject_code=TrapOverflow",
+                            bin.len()
+                        ),
+                        false,
+                    );
+                }
+            },
+            _ => {
+                return (
+                    format!(
+                        "ERR run: qir_bytes={} qir_sha3=0x{qir_sha3_short} validated_nodes={validated_nodes} caps_checked={validated_nodes} nodes_executed=0 steps_spent=0 lower_us={lower_us} validate_us={validate_us} exec_us=0 outcome=Reject reject_code=Unsupported(param_type)",
+                        bin.len()
+                    ),
+                    false,
+                );
+            }
         }
     }
-    let out = exec_qir_module(&decoded, &inputs)?;
-    Ok(format!(
-        "OK run: qir_bytes={} validated_nodes={} out={:?}",
-        bin.len(),
-        validated_nodes,
-        out
-    ))
+    let fuel_in = inputs.iter().find_map(|v| match v {
+        RuntimeVal::Fuel(x) => Some(*x),
+        _ => None,
+    });
+
+    let t_exec = Instant::now();
+    let (res, nodes_executed) = exec_qir_module_traced(&decoded, &inputs);
+    if nodes_executed == 0 {
+        let _ = exec_qir_module(&decoded, &inputs);
+    }
+    let exec_us = t_exec.elapsed().as_micros();
+
+    match res {
+        Ok(out) => {
+            let fuel_out = out.iter().find_map(|v| match v {
+                RuntimeVal::Fuel(x) => Some(*x),
+                _ => None,
+            });
+            let steps_spent = match (fuel_in, fuel_out) {
+                (Some(a), Some(b)) => a.saturating_sub(b),
+                _ => 0,
+            };
+            (
+                format!(
+                    "OK run: qir_bytes={} qir_sha3=0x{qir_sha3_short} validated_nodes={validated_nodes} caps_checked={validated_nodes} nodes_executed={nodes_executed} steps_spent={steps_spent} lower_us={lower_us} validate_us={validate_us} exec_us={exec_us} outcome=Val reject_code=none out={out:?}",
+                    bin.len()
+                ),
+                true,
+            )
+        }
+        Err(err) => {
+            let outcome = match err {
+                RunError::Halt(_) => "Trap",
+                _ => "Reject",
+            };
+            let code = format_reject_code(&err);
+            (
+                format!(
+                    "ERR run: qir_bytes={} qir_sha3=0x{qir_sha3_short} validated_nodes={validated_nodes} caps_checked={validated_nodes} nodes_executed={nodes_executed} steps_spent=0 lower_us={lower_us} validate_us={validate_us} exec_us={exec_us} outcome={outcome} reject_code={code}",
+                    bin.len()
+                ),
+                false,
+            )
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -1456,6 +1649,7 @@ mod tests {
             ),
             Ok(vec![RuntimeVal::Bool(true), RuntimeVal::Fuel(6)])
         );
+        assert_eq!(decode_module_qir(&bin, &[]).map_err(RunError::Bin).unwrap(), dec);
         assert_eq!(
             exec_qir_module(
                 &dec,

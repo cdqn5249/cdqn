@@ -375,12 +375,12 @@ fn main() {
                     }
                 }
             }
-            match runner::run_qnl_file(path, &parsed) {
-                Ok(line) => println!("{line}"),
-                Err(err) => {
-                    eprintln!("ERR {err:?}");
-                    std::process::exit(1);
-                }
+            let (line, ok) = runner::run_qnl_file_monitored(path, &parsed);
+            if ok {
+                println!("{line}");
+            } else {
+                eprintln!("{line}");
+                std::process::exit(1);
             }
         }
         Some("expose") => {
