@@ -87,4 +87,4 @@ Rules:
 | 2026-12-27_stage0-m14-mod-pk | 2026-12-27 | stage0-m14-mod-pk | DONE | src/src/mod_pk.rs, src/src/main.rs, logs/ | 73a332e6c429cdc83d15dbeb297f6eb23fd30d9a | logs/2026-12-27_stage0-m14-mod-pk.md |
 | 2026-12-28_context-checkpoint-v11 | 2026-12-28 | context-checkpoint-v11 | DONE | docs/BOC_CONTEXT.md, logs/ | f0b9809c042b3f9867aa8b1a5a354c4e58da7d28 | logs/2026-12-28_context-checkpoint-v11.md |
 | 2026-12-28_stage0-m15-mod-pk-qexpr | 2026-12-28 | stage0-m15-mod-pk-qexpr | DONE | examples/04_mod_pk_hensel.qnl, examples/README.md, src/src/qexpr.rs, src/src/runner.rs, logs/ | 6815d67075ba503bf7b630c0a2ab1b65d19db4d0 | logs/2026-12-28_stage0-m15-mod-pk-qexpr.md |
-| 2026-12-28_stage0-m16-exposer-docs | 2026-12-28 | stage0-m16-exposer-docs | IN_PROGRESS | src/src/exposer.rs, src/src/main.rs, logs/ | pending | logs/2026-12-28_stage0-m16-exposer-docs.md |
+| 2026-12-28_stage0-m16-exposer-docs | 2026-12-28 | stage0-m16-exposer-docs | DONE | src/src/exposer.rs, src/src/main.rs, logs/ | 55da29d0fa83689c8739fa6bfc3179152fad9035 | logs/2026-12-28_stage0-m16-exposer-docs.md |
