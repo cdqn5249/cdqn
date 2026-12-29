@@ -6,5 +6,6 @@ Pure `Qexpr` (`QNL:SRC:1`) reference programs conforming strictly to the bijecti
 - [`02_exact_real_refine_e.qnl`](./02_exact_real_refine_e.qnl) — `ExactReal` (`e` vs `2718/1000`), exhaustive `Bool3` `match`, fuel-billed `refine`.
 - [`03_tensor_share_loop.qnl`](./03_tensor_share_loop.qnl) — Bounded `Tensor`, 1-vertex static `loop` with loop-carried fuel `%f_s`, explicit `Qbypass` `rewrite`, and single-source `share`.
 - [`04_mod_pk_hensel.qnl`](./04_mod_pk_hensel.qnl) — `Spec 19` `Mod[p,k]` simple-root Hensel lift (`x² - 2` mod `7 → 49`) and balanced signed lift (`bal` mod `11²`).
+- [`05_crt_wrap_sat_audit.qnl`](./05_crt_wrap_sat_audit.qnl) — Counter-validation fixture combining `add_wrap`/`add_sat` at `i64::MAX`, `mod_inv`, fuel-billed `mod_pow`, cross-prime `crt_pair`, `Int` `loop`, and `cmp_lt`.
 
 *Checks:* Zero overloaded sigils (`%`, `$`, `@`, `<>`, `[]`, `{}`, `()`, `:`, `=`, `->`, `=>`, `#`), zero `ev=`/`ev:` keys in `QNL:SRC:1` files.

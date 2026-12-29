@@ -1,0 +1,24 @@
+QNL:SRC:1
+# Example 05 (v4): Counter-validation — wrap/sat boundary arithmetic, mod_inv, mod_pow fuel, CRT, and Int loop
+
+template $cpu_s0 [site=@(s0), cap=none, fuel=(2,2,2,0,64,0)]
+
+export fn $crt_and_wrap_check(%a : Int<64>, %base : Int<64>, %f0 : Fuel) -> (Int<64>, Int<64>, Int<64>, Int<64>, Int<64>, Bool, Fuel)
+  [site=@(s0), cap=none, fuel=(24,24,24,0,64,0),
+   why="Counter-validates add_wrap/add_sat at i64::MAX, mod_inv, mod_pow fuel, CRT mod 7*11, and Int loop"] {
+  %max64   : Int<64>          = lit(9223372036854775807)             [use=$cpu_s0]
+  %wrapped : Int<64>          = add_wrap(%max64, 1)                  [use=$cpu_s0]
+  %satd    : Int<64>          = add_sat(%max64, 1)                   [use=$cpu_s0]
+  %inv_a   : Mod<11,1>        = mod_inv(11, 1, %a)                   [use=$cpu_s0]
+  %chk_1   : Mod<11,1>        = mod_mul(11, 1, %inv_a, %a)           [use=$cpu_s0]
+  %pw,%f1  : Mod<7,1>, Fuel   = mod_pow(7, 1, %base, 5, %f0)         [use=$cpu_s0]
+  %cr,%cm  : Int<64>, Int<64> = crt_pair(7, 1, %pw, 11, 1, %chk_1)   [use=$cpu_s0]
+  %init    : Int<64>          = lit(0)                               [use=$cpu_s0]
+  %acc,%f2 : Int<64>, Fuel    = loop(3, idx=%i, state=(%s=%init, %fs=%f1)) {
+    %step   : Int<64> = add_chk(%s, %i)                              [use=$cpu_s0]
+    %f_next : Fuel    = sub_chk(%fs, 1)                              [use=$cpu_s0]
+    ret(%step, %f_next)                                              [use=$cpu_s0]
+  } [use=$cpu_s0]
+  %lt_ok   : Bool             = cmp_lt(%wrapped, %satd)              [use=$cpu_s0]
+  ret(%wrapped, %satd, %cr, %cm, %acc, %lt_ok, %f2)                  [use=$cpu_s0]
+}
