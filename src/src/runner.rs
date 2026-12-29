@@ -759,6 +759,7 @@ fn exec_qir_module_traced(
 }
 
 /// Executes a decoded + validated Spec 16 QirModule's first function.
+#[cfg(test)]
 pub fn exec_qir_module(m: &QirModule, inputs: &[RuntimeVal]) -> Result<Vec<RuntimeVal>, RunError> {
     exec_qir_module_traced(m, inputs).0
 }
@@ -891,9 +892,6 @@ pub fn run_qnl_file_monitored(path: &str, raw_args: &[i64]) -> (String, bool) {
 
     let t_exec = Instant::now();
     let (res, nodes_executed) = exec_qir_module_traced(&decoded, &inputs);
-    if nodes_executed == 0 {
-        let _ = exec_qir_module(&decoded, &inputs);
-    }
     let exec_us = t_exec.elapsed().as_micros();
 
     match res {
