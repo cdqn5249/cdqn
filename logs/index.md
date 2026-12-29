@@ -104,4 +104,4 @@ Rules:
 | 2026-12-29_stage0-m26-retire-dual-path | 2026-12-29 | stage0-m26-retire-dual-path | DONE | src/src/runner.rs, logs/ | 46d781d85942064c99f7f7292490ab5140685807 | logs/2026-12-29_stage0-m26-retire-dual-path.md |
 | 2026-12-29_counter-validation-ex05 | 2026-12-29 | counter-validation-ex05 | DONE | examples/05_crt_wrap_sat_audit.qnl, examples/README.md, src/src/qexpr.rs, logs/ | 257acd77cbf0bad0e50177703e5bb127c6aa1990 | logs/2026-12-29_counter-validation-ex05.md |
 | 2026-12-29_sync-and-checkpoint-v13 | 2026-12-29 | sync-and-checkpoint-v13 | DONE | docs/BOC_CONTEXT.md, logs/ | d8b9dacc30d8c368bf8f945fee2f3b9c6f1402bb | logs/2026-12-29_sync-and-checkpoint-v13.md |
-| 2026-12-29_stage0-m26b-polish | 2026-12-29 | stage0-m26b-polish | IN_PROGRESS | src/src/runner.rs, src/src/expose_full.rs, logs/ | pending | logs/2026-12-29_stage0-m26b-polish.md |
+| 2026-12-29_stage0-m26b-polish | 2026-12-29 | stage0-m26b-polish | DONE | src/src/runner.rs, src/src/expose_full.rs, logs/ | 856d3f714240b9ea01a8f91afc5cd984edcbca79 | logs/2026-12-29_stage0-m26b-polish.md |
