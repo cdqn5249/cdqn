@@ -399,6 +399,31 @@ fn decode_node(r: &mut Reader<'_>, revoked_opcodes: &[u8]) -> Result<NodeRec, Qi
     })
 }
 
+pub(crate) fn encode_loop_subregion(iters: u64, body: &[NodeRec]) -> Vec<u8> {
+    let mut sr = Vec::new();
+    put_u64(&mut sr, iters);
+    put_u32(&mut sr, body.len() as u32);
+    for bn in body {
+        encode_node(&mut sr, bn);
+    }
+    sr
+}
+
+pub(crate) fn decode_loop_subregion(bytes: &[u8]) -> Result<(u64, Vec<NodeRec>), QirBinError> {
+    let mut sr = Reader::new(bytes);
+    let iters = sr.u64()?;
+    let raw_cnt = sr.u32()? as usize;
+    let body_cnt = sr.checked_count(raw_cnt, 65)?;
+    let mut body = Vec::with_capacity(body_cnt);
+    for _ in 0..body_cnt {
+        body.push(decode_node(&mut sr, &[])?);
+    }
+    if sr.pos != bytes.len() {
+        return Err(QirBinError::InvalidTag("trailing loop sub_region bytes"));
+    }
+    Ok((iters, body))
+}
+
 fn validate_nodes(
     m: &QirModule,
     nodes: &[NodeRec],
@@ -414,6 +439,7 @@ fn validate_nodes(
     let mut total = 0usize;
     let mut linear_nodes: HashSet<u32> = HashSet::new();
     let mut consumed_linear: HashSet<u32> = HashSet::new();
+    let mut consumed_linear_slots: HashSet<(u32, u32)> = HashSet::new();
 
     for (n_idx, n) in nodes.iter().enumerate() {
         let n_u32 = n_idx as u32;
@@ -435,17 +461,7 @@ fn validate_nodes(
             return Err(QirBinError::InvalidTag("missing sub_region"));
         }
         if n.opcode == OP_LOOP {
-            let mut sr = Reader::new(&n.sub_region);
-            let _iters = sr.u64()?;
-            let body_raw = sr.u32()? as usize;
-            let body_cnt = sr.checked_count(body_raw, 65)?;
-            let mut body = Vec::with_capacity(body_cnt);
-            for _ in 0..body_cnt {
-                body.push(decode_node(&mut sr, &[])?);
-            }
-            if sr.pos != n.sub_region.len() {
-                return Err(QirBinError::InvalidTag("trailing loop sub_region bytes"));
-            }
+            let (_iters, body) = decode_loop_subregion(&n.sub_region)?;
             total += validate_nodes(m, &body, n.cap_mask, is_mcu, depth + 1)?;
         }
 
@@ -462,12 +478,37 @@ fn validate_nodes(
             linear_nodes.insert(n_u32);
         }
 
-        for a in &n.args {
+        for (a_i, a) in n.args.iter().enumerate() {
             if a.is_node == 1 {
                 if a.idx >= n_u32 {
                     return Err(QirBinError::ArgOutOfBounds(a.idx));
                 }
-                if linear_nodes.contains(&a.idx) && !consumed_linear.insert(a.idx) {
+                if n.opcode == OP_PROJ
+                    && a_i == 0
+                    && n.args.len() == 2
+                    && n.args[1].is_node == 0
+                {
+                    let ce = m
+                        .const_pool
+                        .get(n.args[1].idx as usize)
+                        .ok_or(QirBinError::ArgOutOfBounds(n.args[1].idx))?;
+                    if ce.kind != 0x01 || ce.data.len() != 8 {
+                        return Err(QirBinError::InvalidTag("bad proj slot const"));
+                    }
+                    let slot = u32::try_from(i64::from_le_bytes(ce.data.as_slice().try_into().unwrap()))
+                        .map_err(|_| QirBinError::InvalidTag("bad proj slot value"))?;
+                    let src_node = &nodes[a.idx as usize];
+                    let out_tid = *src_node
+                        .out_ty_ids
+                        .get(slot as usize)
+                        .ok_or(QirBinError::InvalidTag("proj slot out of bounds"))?;
+                    if is_linear_ty(m.type_pool[out_tid as usize].tag)
+                        && (consumed_linear.contains(&a.idx)
+                            || !consumed_linear_slots.insert((a.idx, slot)))
+                    {
+                        return Err(QirBinError::LinearTokenReused(a.idx));
+                    }
+                } else if linear_nodes.contains(&a.idx) && !consumed_linear.insert(a.idx) {
                     return Err(QirBinError::LinearTokenReused(a.idx));
                 }
             } else if a.is_node == 0 {

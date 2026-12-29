@@ -9,6 +9,7 @@ use crate::mod_pk::{crt_recon, ModPkError, ModPkRing};
 use crate::receipt::{sha3_256, to_hex};
 use crate::qexpr::{check_qexpr, DEFAULT_MAX_SOURCE_BYTES};
 use crate::qir_bin::{
+    decode_loop_subregion, encode_loop_subregion, CAP_SHARE, OP_LOOP, OP_REWRITE, OP_SHARE, OP_TENSOR_IDX, TY_TENSOR,
     decode_module_qir, encode_module_qir, validate_module, ArgRef, ConstEntry, FnRec, NodeRec,
     QirBinError, QirModule, TypeEntry, ALG_SHA3_256, CAP_NONE, MODE_CHECKED, MODE_CMP_EQ,
     MODE_CMP_GT, MODE_CMP_LT, MODE_NONE, MODE_SAT, MODE_WRAP, OP_ADD, OP_BAL, OP_CMP, OP_CONST,
@@ -70,6 +71,8 @@ fn type_tag_from_str(s: &str) -> u8 {
         TY_EXACT_REAL
     } else if t.starts_with("Mod<") {
         TY_MOD_PK
+    } else if t.starts_with("Tensor<") {
+        TY_TENSOR
     } else {
         TY_TUPLE
     }
@@ -246,6 +249,20 @@ pub fn lower_qexpr_to_qir(src: &str) -> Result<QirModule, RunError> {
     let mut pb = PoolBuilder::new();
     let site_c = pb.add_const(CONST_SITE, b"s0".to_vec());
     let lines: Vec<&str> = src.lines().collect();
+    let mut tpl_caps: HashMap<String, String> = HashMap::new();
+    for &l in &lines {
+        let t = l.trim();
+        if let Some(rest) = t.strip_prefix("template $") {
+            let end = rest
+                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                .unwrap_or(rest.len());
+            let name = format!("${}", &rest[..end]);
+            let card = extract_card_str(t);
+            if let Some(cap) = card_field(card, "cap") {
+                tpl_caps.insert(name, cap.to_string());
+            }
+        }
+    }
 
     let mut fn_idx = None;
     for (i, l) in lines.iter().enumerate() {
@@ -282,6 +299,8 @@ pub fn lower_qexpr_to_qir(src: &str) -> Result<QirModule, RunError> {
     let mut nodes: Vec<NodeRec> = Vec::new();
     let mut env: HashMap<String, u32> = HashMap::new();
 
+    let fn_cap_mask = cap_mask_from_card(extract_card_str(&header), &tpl_caps);
+
     for p in split_top_level(params_str, ',') {
         let (pname, pty) = p
             .split_once(':')
@@ -299,7 +318,7 @@ pub fn lower_qexpr_to_qir(src: &str) -> Result<QirModule, RunError> {
                 idx: pc,
             }],
             site_const: site_c,
-            cap_mask: CAP_NONE,
+            cap_mask: fn_cap_mask,
             fuel: [1, 1, 1, 0, 64, 0],
             sub_region: vec![],
         });
@@ -308,9 +327,13 @@ pub fn lower_qexpr_to_qir(src: &str) -> Result<QirModule, RunError> {
 
     let ret_tid = pb.add_type(TY_TUPLE);
 
-    for raw in &lines[body_start..] {
+    let mut i = body_start;
+    while i < lines.len() {
+        let raw = lines[i];
         let code = strip_comment_and_card(raw);
+        let node_cap_mask = cap_mask_from_card(extract_card_str(raw), &tpl_caps);
         if code.is_empty() {
+            i += 1;
             continue;
         }
         if code == "}" {
@@ -336,10 +359,11 @@ pub fn lower_qexpr_to_qir(src: &str) -> Result<QirModule, RunError> {
                 mode: MODE_NONE,
                 args: r_args,
                 site_const: site_c,
-                cap_mask: CAP_NONE,
+                cap_mask: node_cap_mask,
                 fuel: [1, 1, 1, 0, 64, 0],
                 sub_region: vec![],
             });
+            i += 1;
             continue;
         }
 
@@ -350,6 +374,290 @@ pub fn lower_qexpr_to_qir(src: &str) -> Result<QirModule, RunError> {
             .split_once('=')
             .ok_or(RunError::Unsupported("expected = in binding"))?;
         let rhs_t = rhs.trim();
+        let mut out_tids: Vec<u32> = Vec::new();
+        for t in split_top_level(ty_part, ',') {
+            out_tids.push(pb.add_type_str(&t)?);
+        }
+        let lhs_vars = split_top_level(lhs, ',');
+
+        if let Some(after_loop) = rhs_t.strip_prefix("loop(") {
+            let l_close = after_loop
+                .rfind(')')
+                .ok_or(RunError::Unsupported("bad loop()"))?;
+            let header_parts = split_top_level(&after_loop[..l_close], ',');
+            let iters = header_parts[0]
+                .trim()
+                .parse::<u64>()
+                .map_err(|_| RunError::Unsupported("bad loop count"))?;
+            let idx_name = header_parts[1]
+                .trim()
+                .strip_prefix("idx=")
+                .ok_or(RunError::Unsupported("bad loop idx="))?
+                .trim();
+            let state_raw = header_parts[2]
+                .trim()
+                .strip_prefix("state=")
+                .ok_or(RunError::Unsupported("bad loop state="))?
+                .trim();
+            let state_inner = state_raw
+                .strip_prefix('(')
+                .and_then(|s| s.strip_suffix(')'))
+                .ok_or(RunError::Unsupported("bad state tuple"))?;
+            let mut state_names: Vec<String> = Vec::new();
+            let mut state_inits: Vec<ArgRef> = Vec::new();
+            for pair in split_top_level(state_inner, ',') {
+                let (sn, init_n) = pair
+                    .split_once('=')
+                    .ok_or(RunError::Unsupported("bad state binding"))?;
+                let init_nid = *env
+                    .get(init_n.trim())
+                    .ok_or(RunError::Unsupported("unknown loop init"))?;
+                state_names.push(sn.trim().to_string());
+                state_inits.push(ArgRef {
+                    is_node: 1,
+                    idx: init_nid,
+                });
+            }
+
+            let (body_lines, end_idx) = collect_brace_block(&lines, i)?;
+            let loop_cap_mask = cap_mask_from_card(extract_card_str(lines[end_idx]), &tpl_caps);
+
+            // Identify outer %vars referenced inside the loop body (in deterministic order).
+            let mut captured_names: Vec<String> = Vec::new();
+            let mut captured_args: Vec<ArgRef> = Vec::new();
+            for bl in &body_lines {
+                let bc = strip_comment_and_card(bl);
+                let rhs_scan = if let Some(ar) = bc.strip_prefix("ret(") {
+                    ar.strip_suffix(')').unwrap_or(ar)
+                } else if let Some((_, r)) = bc.split_once('=') {
+                    if let (Some(o), Some(c)) = (r.find('('), r.rfind(')')) {
+                        &r[o + 1..c]
+                    } else {
+                        ""
+                    }
+                } else {
+                    ""
+                };
+                for tok in split_top_level(rhs_scan, ',') {
+                    let tt = tok.trim();
+                    if tt.starts_with('%')
+                        && tt != idx_name
+                        && !state_names.iter().any(|s| s == tt)
+                        && !captured_names.iter().any(|c| c == tt)
+                    {
+                        if let Some(&outer_nid) = env.get(tt) {
+                            captured_names.push(tt.to_string());
+                            captured_args.push(ArgRef {
+                                is_node: 1,
+                                idx: outer_nid,
+                            });
+                        }
+                    }
+                }
+            }
+
+            // Build loop body sub_region: header OP_CONSTs for [state..., idx, captured...].
+            let mut body_nodes: Vec<NodeRec> = Vec::new();
+            let mut body_env: HashMap<String, u32> = HashMap::new();
+            for (s_i, sn) in state_names.iter().enumerate() {
+                let cname = pb.add_const(CONST_UTF8, sn.as_bytes().to_vec());
+                let nid = body_nodes.len() as u32;
+                body_nodes.push(NodeRec {
+                    out_ty_ids: vec![out_tids[s_i]],
+                    opcode: OP_CONST,
+                    mode: MODE_NONE,
+                    args: vec![ArgRef {
+                        is_node: 0,
+                        idx: cname,
+                    }],
+                    site_const: site_c,
+                    cap_mask: loop_cap_mask,
+                    fuel: [1, 1, 1, 0, 64, 0],
+                    sub_region: vec![],
+                });
+                body_env.insert(sn.clone(), nid);
+            }
+            {
+                let cname = pb.add_const(CONST_UTF8, idx_name.as_bytes().to_vec());
+                let itid = pb.add_type(TY_INT);
+                let nid = body_nodes.len() as u32;
+                body_nodes.push(NodeRec {
+                    out_ty_ids: vec![itid],
+                    opcode: OP_CONST,
+                    mode: MODE_NONE,
+                    args: vec![ArgRef {
+                        is_node: 0,
+                        idx: cname,
+                    }],
+                    site_const: site_c,
+                    cap_mask: loop_cap_mask,
+                    fuel: [1, 1, 1, 0, 64, 0],
+                    sub_region: vec![],
+                });
+                body_env.insert(idx_name.to_string(), nid);
+            }
+            for cn in &captured_names {
+                let outer_nid = env[cn];
+                let outer_ty = nodes[outer_nid as usize].out_ty_ids[0];
+                let cname = pb.add_const(CONST_UTF8, cn.as_bytes().to_vec());
+                let nid = body_nodes.len() as u32;
+                body_nodes.push(NodeRec {
+                    out_ty_ids: vec![outer_ty],
+                    opcode: OP_CONST,
+                    mode: MODE_NONE,
+                    args: vec![ArgRef {
+                        is_node: 0,
+                        idx: cname,
+                    }],
+                    site_const: site_c,
+                    cap_mask: loop_cap_mask,
+                    fuel: [1, 1, 1, 0, 64, 0],
+                    sub_region: vec![],
+                });
+                body_env.insert(cn.clone(), nid);
+            }
+
+            for bl in &body_lines {
+                let bc = strip_comment_and_card(bl);
+                if bc.is_empty() {
+                    continue;
+                }
+                let bcap = cap_mask_from_card(extract_card_str(bl), &tpl_caps);
+                if let Some(after_r) = bc.strip_prefix("ret(") {
+                    let inner = after_r
+                        .strip_suffix(')')
+                        .ok_or(RunError::Unsupported("bad loop ret()"))?;
+                    let mut r_args = Vec::new();
+                    for a in split_top_level(inner, ',') {
+                        let nid = *body_env
+                            .get(a.trim())
+                            .ok_or(RunError::Unsupported("unknown loop ret arg"))?;
+                        r_args.push(ArgRef {
+                            is_node: 1,
+                            idx: nid,
+                        });
+                    }
+                    body_nodes.push(NodeRec {
+                        out_ty_ids: vec![ret_tid],
+                        opcode: OP_RET,
+                        mode: MODE_NONE,
+                        args: r_args,
+                        site_const: site_c,
+                        cap_mask: bcap,
+                        fuel: [1, 1, 1, 0, 64, 0],
+                        sub_region: vec![],
+                    });
+                    break;
+                }
+                let (blhs, bafter) = bc
+                    .split_once(':')
+                    .ok_or(RunError::Unsupported("expected : in loop body"))?;
+                let (bty, brhs) = bafter
+                    .split_once('=')
+                    .ok_or(RunError::Unsupported("expected = in loop body"))?;
+                let brhs_t = brhs.trim();
+                let bop_o = brhs_t
+                    .find('(')
+                    .ok_or(RunError::Unsupported("expected op in loop body"))?;
+                let bop_c = brhs_t
+                    .rfind(')')
+                    .ok_or(RunError::Unsupported("missing ) in loop body"))?;
+                let bop_name = brhs_t[..bop_o].trim();
+                let bop_args_s = &brhs_t[bop_o + 1..bop_c];
+                let mut bout_tids = Vec::new();
+                for t in split_top_level(bty, ',') {
+                    bout_tids.push(pb.add_type_str(&t)?);
+                }
+                let (bop, bmode, mut bargs) = match bop_name {
+                    "tensor_idx" => (OP_TENSOR_IDX, MODE_NONE, Vec::new()),
+                    "mul_chk" => (OP_MUL, MODE_CHECKED, Vec::new()),
+                    "add_chk" => (OP_ADD, MODE_CHECKED, Vec::new()),
+                    "sub_chk" => (OP_SUB, MODE_CHECKED, Vec::new()),
+                    "rewrite" => (OP_REWRITE, MODE_NONE, Vec::new()),
+                    _ => return Err(RunError::Unsupported("unsupported op in loop body")),
+                };
+                for (ai, a) in split_top_level(bop_args_s, ',').iter().enumerate() {
+                    let at = a.trim();
+                    if bop_name == "rewrite" && ai == 0 {
+                        let cid = pb.add_const(CONST_UTF8, at.as_bytes().to_vec());
+                        bargs.push(ArgRef {
+                            is_node: 0,
+                            idx: cid,
+                        });
+                    } else if at.starts_with('%') {
+                        let nid = *body_env
+                            .get(at)
+                            .ok_or(RunError::Unsupported("unknown loop body %arg"))?;
+                        bargs.push(ArgRef {
+                            is_node: 1,
+                            idx: nid,
+                        });
+                    } else {
+                        let v = at
+                            .parse::<i64>()
+                            .map_err(|_| RunError::Unsupported("bad loop body literal"))?;
+                        let cid = pb.add_const(CONST_INT, v.to_le_bytes().to_vec());
+                        bargs.push(ArgRef {
+                            is_node: 0,
+                            idx: cid,
+                        });
+                    }
+                }
+                let bnid = body_nodes.len() as u32;
+                body_nodes.push(NodeRec {
+                    out_ty_ids: bout_tids,
+                    opcode: bop,
+                    mode: bmode,
+                    args: bargs,
+                    site_const: site_c,
+                    cap_mask: bcap,
+                    fuel: [1, 1, 1, 0, 64, 0],
+                    sub_region: vec![],
+                });
+                body_env.insert(blhs.trim().to_string(), bnid);
+            }
+
+            let mut loop_args = state_inits;
+            loop_args.extend(captured_args);
+            let sub_region = encode_loop_subregion(iters, &body_nodes);
+            let op_nid = nodes.len() as u32;
+            nodes.push(NodeRec {
+                out_ty_ids: out_tids.clone(),
+                opcode: OP_LOOP,
+                mode: MODE_NONE,
+                args: loop_args,
+                site_const: site_c,
+                cap_mask: loop_cap_mask,
+                fuel: [1, 1, 1, 0, 64, 0],
+                sub_region,
+            });
+            for (slot, var) in lhs_vars.iter().enumerate() {
+                let slot_c = pb.add_const(CONST_INT, (slot as i64).to_le_bytes().to_vec());
+                let proj_nid = nodes.len() as u32;
+                nodes.push(NodeRec {
+                    out_ty_ids: vec![out_tids[slot]],
+                    opcode: OP_PROJ,
+                    mode: MODE_NONE,
+                    args: vec![
+                        ArgRef {
+                            is_node: 1,
+                            idx: op_nid,
+                        },
+                        ArgRef {
+                            is_node: 0,
+                            idx: slot_c,
+                        },
+                    ],
+                    site_const: site_c,
+                    cap_mask: loop_cap_mask,
+                    fuel: [1, 1, 1, 0, 64, 0],
+                    sub_region: vec![],
+                });
+                env.insert(var.clone(), proj_nid);
+            }
+            i = end_idx + 1;
+            continue;
+        }
         let op_open = rhs_t
             .find('(')
             .ok_or(RunError::Unsupported("expected op(...)"))?;
@@ -358,12 +666,6 @@ pub fn lower_qexpr_to_qir(src: &str) -> Result<QirModule, RunError> {
             .ok_or(RunError::Unsupported("missing ) in op"))?;
         let op_name = rhs_t[..op_open].trim();
         let args_str = &rhs_t[op_open + 1..op_close];
-
-        let mut out_tids: Vec<u32> = Vec::new();
-        for t in split_top_level(ty_part, ',') {
-            out_tids.push(pb.add_type_str(&t)?);
-        }
-        let lhs_vars = split_top_level(lhs, ',');
 
         let (opcode, mode, mut op_args) = match op_name {
             "lit" => {
@@ -403,13 +705,29 @@ pub fn lower_qexpr_to_qir(src: &str) -> Result<QirModule, RunError> {
             "vp_k" => (OP_VP_K, MODE_NONE, Vec::new()),
             "hensel_step" => (OP_HENSEL_STEP, MODE_NONE, Vec::new()),
             "crt_pair" => (OP_CRT_PAIR, MODE_NONE, Vec::new()),
+            "tensor_idx" => (OP_TENSOR_IDX, MODE_NONE, Vec::new()),
+            "rewrite" => (OP_REWRITE, MODE_NONE, Vec::new()),
+            "share" => (OP_SHARE, MODE_NONE, Vec::new()),
             _ => return Err(RunError::Unsupported("unsupported op for straight-line runner")),
         };
 
         if op_name != "lit" {
-            for a in split_top_level(args_str, ',') {
+            for (ai, a) in split_top_level(args_str, ',').iter().enumerate() {
                 let at = a.trim();
-                if at.starts_with('%') {
+                if op_name == "rewrite" && ai == 0 {
+                    let cid = pb.add_const(CONST_UTF8, at.as_bytes().to_vec());
+                    op_args.push(ArgRef {
+                        is_node: 0,
+                        idx: cid,
+                    });
+                } else if at.starts_with("@(") && at.ends_with(')') {
+                    let inner = &at[2..at.len() - 1];
+                    let cid = pb.add_const(CONST_SITE, inner.as_bytes().to_vec());
+                    op_args.push(ArgRef {
+                        is_node: 0,
+                        idx: cid,
+                    });
+                } else if at.starts_with('%') {
                     let nid = *env
                         .get(at)
                         .ok_or(RunError::Unsupported("unknown %arg"))?;
@@ -446,7 +764,7 @@ pub fn lower_qexpr_to_qir(src: &str) -> Result<QirModule, RunError> {
             mode,
             args: op_args,
             site_const: site_c,
-            cap_mask: CAP_NONE,
+            cap_mask: node_cap_mask,
             fuel: [1, 1, 1, 0, 64, 0],
             sub_region: vec![],
         });
@@ -473,13 +791,14 @@ pub fn lower_qexpr_to_qir(src: &str) -> Result<QirModule, RunError> {
                         },
                     ],
                     site_const: site_c,
-                    cap_mask: CAP_NONE,
+                    cap_mask: node_cap_mask,
                     fuel: [1, 1, 1, 0, 64, 0],
                     sub_region: vec![],
                 });
                 env.insert(var.clone(), proj_nid);
             }
         }
+        i += 1;
     }
 
     Ok(QirModule {
@@ -491,7 +810,7 @@ pub fn lower_qexpr_to_qir(src: &str) -> Result<QirModule, RunError> {
             param_ty_ids,
             ret_ty_id: ret_tid,
             site_const: site_c,
-            cap_mask: CAP_NONE,
+            cap_mask: fn_cap_mask,
             fuel: [6, 6, 6, 0, 128, 0],
             up_dep_alg: ALG_SHA3_256,
             up_dep_bytes: vec![0u8; 32],
@@ -672,25 +991,24 @@ fn eval_mod_op(
     }
 }
 
-fn exec_qir_module_traced(
+fn exec_nodes_traced(
     m: &QirModule,
+    nodes: &[NodeRec],
+    param_count: usize,
     inputs: &[RuntimeVal],
+    rule_revoked: &[&str],
 ) -> (Result<Vec<RuntimeVal>, RunError>, usize) {
-    let f = match m.fn_pool.first() {
-        Some(f) => f,
-        None => return (Err(RunError::Unsupported("empty fn_pool")), 0),
-    };
-    if inputs.len() != f.param_ty_ids.len() {
+    if inputs.len() != param_count {
         return (
             Err(RunError::ArityMismatch {
-                expected: f.param_ty_ids.len(),
+                expected: param_count,
                 got: inputs.len(),
             }),
             0,
         );
     }
 
-    let mut vals: Vec<RuntimeVal> = Vec::with_capacity(f.nodes.len());
+    let mut vals: Vec<RuntimeVal> = Vec::with_capacity(nodes.len());
     let mut param_cursor = 0usize;
     let mut nodes_executed = 0usize;
 
@@ -702,11 +1020,11 @@ fn exec_qir_module_traced(
         }
     };
 
-    for n in &f.nodes {
+    for n in nodes {
         nodes_executed += 1;
         let out = match n.opcode {
             OP_CONST => {
-                if param_cursor < f.param_ty_ids.len() {
+                if param_cursor < param_count {
                     let pv = inputs[param_cursor].clone();
                     param_cursor += 1;
                     pv
@@ -914,6 +1232,104 @@ fn exec_qir_module_traced(
                     Err(e) => return (Err(e), nodes_executed),
                 }
             }
+            OP_TENSOR_IDX => {
+                let tv = match read_arg(&n.args[0], &vals) {
+                    Ok(v) => v,
+                    Err(e) => return (Err(e), nodes_executed),
+                };
+                let idx = match read_arg(&n.args[1], &vals) {
+                    Ok(RuntimeVal::Int(x)) if x >= 0 => x as usize,
+                    Ok(_) => return (Err(RunError::Unsupported("tensor_idx expects non-negative Int")), nodes_executed),
+                    Err(e) => return (Err(e), nodes_executed),
+                };
+                match tv {
+                    RuntimeVal::Tensor(elems) => match elems.get(idx).cloned() {
+                        Some(el) => el,
+                        None => return (Err(RunError::Halt(EvalHalt::TrapOverflow)), nodes_executed),
+                    },
+                    _ => return (Err(RunError::Unsupported("tensor_idx expects Tensor")), nodes_executed),
+                }
+            }
+            OP_REWRITE => {
+                let rule_bytes = match m.const_pool.get(n.args[0].idx as usize) {
+                    Some(c) if c.kind == CONST_UTF8 => &c.data,
+                    _ => return (Err(RunError::Unsupported("rewrite expects utf8 rule_id")), nodes_executed),
+                };
+                let rule_id = match std::str::from_utf8(rule_bytes) {
+                    Ok(s) => s,
+                    Err(_) => return (Err(RunError::Unsupported("rewrite rule_id utf8")), nodes_executed),
+                };
+                if rule_revoked.contains(&rule_id) {
+                    return (Err(RunError::RevokedRule(rule_id.to_string())), nodes_executed);
+                }
+                if rule_id != "mul_one_scaled" {
+                    return (Err(RunError::Unsupported("unknown rewrite rule")), nodes_executed);
+                }
+                let old_v = match read_arg(&n.args[1], &vals) {
+                    Ok(v) => v,
+                    Err(e) => return (Err(e), nodes_executed),
+                };
+                let new_v = match read_arg(&n.args[2], &vals) {
+                    Ok(v) => v,
+                    Err(e) => return (Err(e), nodes_executed),
+                };
+                let eq = match (&old_v, &new_v) {
+                    (RuntimeVal::Scaled(a), RuntimeVal::Scaled(b)) => scaled2_eq_exact(*a, *b),
+                    _ => old_v == new_v,
+                };
+                if !eq {
+                    return (Err(RunError::Unsupported("rewrite precondition failed")), nodes_executed);
+                }
+                new_v
+            }
+            OP_SHARE => {
+                if (n.cap_mask & CAP_SHARE) == 0 {
+                    return (Err(RunError::CapDenied("share")), nodes_executed);
+                }
+                match read_arg(&n.args[0], &vals) {
+                    Ok(v) => v,
+                    Err(e) => return (Err(e), nodes_executed),
+                }
+            }
+            OP_LOOP => {
+                let (iters, body) = match decode_loop_subregion(&n.sub_region) {
+                    Ok(pair) => pair,
+                    Err(e) => return (Err(RunError::Bin(e)), nodes_executed),
+                };
+                let state_cnt = n.out_ty_ids.len();
+                if n.args.len() < state_cnt {
+                    return (Err(RunError::Unsupported("loop missing state init args")), nodes_executed);
+                }
+                let mut state_vals = Vec::with_capacity(state_cnt);
+                for a in &n.args[..state_cnt] {
+                    match read_arg(a, &vals) {
+                        Ok(v) => state_vals.push(v),
+                        Err(e) => return (Err(e), nodes_executed),
+                    }
+                }
+                let mut captured_vals = Vec::with_capacity(n.args.len() - state_cnt);
+                for a in &n.args[state_cnt..] {
+                    match read_arg(a, &vals) {
+                        Ok(v) => captured_vals.push(v),
+                        Err(e) => return (Err(e), nodes_executed),
+                    }
+                }
+                let header_cnt = state_cnt + 1 + captured_vals.len();
+                for iter in 0..iters {
+                    let mut body_in = Vec::with_capacity(header_cnt);
+                    body_in.extend(state_vals.iter().cloned());
+                    body_in.push(RuntimeVal::Int(iter as i64));
+                    body_in.extend(captured_vals.iter().cloned());
+                    let (bres, bexec) =
+                        exec_nodes_traced(m, &body, header_cnt, &body_in, rule_revoked);
+                    nodes_executed += bexec;
+                    match bres {
+                        Ok(next_state) => state_vals = next_state,
+                        Err(e) => return (Err(e), nodes_executed),
+                    }
+                }
+                RuntimeVal::Tuple(state_vals)
+            }
             OP_RET => {
                 let mut ret_vals = Vec::with_capacity(n.args.len());
                 for a in &n.args {
@@ -932,10 +1348,22 @@ fn exec_qir_module_traced(
     (Err(RunError::Unsupported("function ended without ret()")), nodes_executed)
 }
 
+fn exec_qir_module_traced(
+    m: &QirModule,
+    inputs: &[RuntimeVal],
+    rule_revoked: &[&str],
+) -> (Result<Vec<RuntimeVal>, RunError>, usize) {
+    let f = match m.fn_pool.first() {
+        Some(f) => f,
+        None => return (Err(RunError::Unsupported("empty fn_pool")), 0),
+    };
+    exec_nodes_traced(m, &f.nodes, f.param_ty_ids.len(), inputs, rule_revoked)
+}
+
 /// Executes a decoded + validated Spec 16 QirModule's first function.
 #[cfg(test)]
 pub fn exec_qir_module(m: &QirModule, inputs: &[RuntimeVal]) -> Result<Vec<RuntimeVal>, RunError> {
-    exec_qir_module_traced(m, inputs).0
+    exec_qir_module_traced(m, inputs, &[]).0
 }
 
 fn format_reject_code(err: &RunError) -> String {
@@ -953,18 +1381,15 @@ fn format_reject_code(err: &RunError) -> String {
     }
 }
 
-/// Runs the single `Qexpr -> QNL\0QIR -> validate_module -> exec_qir_module` pipeline
-/// and always emits a structured telemetry line (including on traps and rejections).
-pub fn run_qnl_file_monitored(path: &str, raw_args: &[i64]) -> (String, bool) {
+/// CLI wrapper supporting `Int`, `Fuel`, and comma-separated `Tensor<Scaled<2,4>,N>` params.
+pub fn run_qnl_file_monitored_cli(path: &str, raw_args: &[String]) -> (String, bool) {
     let t_low = Instant::now();
     let src = match std::fs::read_to_string(path) {
         Ok(s) => s,
         Err(e) => {
             let us = t_low.elapsed().as_micros();
             return (
-                format!(
-                    "ERR run: qir_bytes=0 qir_sha3=none validated_nodes=0 caps_checked=0 nodes_executed=0 steps_spent=0 lower_us={us} validate_us=0 exec_us=0 outcome=Reject reject_code=Io({e})"
-                ),
+                format!("ERR run: qir_bytes=0 qir_sha3=none validated_nodes=0 caps_checked=0 nodes_executed=0 steps_spent=0 lower_us={us} validate_us=0 exec_us=0 outcome=Reject reject_code=Io({e})"),
                 false,
             );
         }
@@ -974,10 +1399,7 @@ pub fn run_qnl_file_monitored(path: &str, raw_args: &[i64]) -> (String, bool) {
         Err(err) => {
             let us = t_low.elapsed().as_micros();
             return (
-                format!(
-                    "ERR run: qir_bytes=0 qir_sha3=none validated_nodes=0 caps_checked=0 nodes_executed=0 steps_spent=0 lower_us={us} validate_us=0 exec_us=0 outcome=Reject reject_code={}",
-                    format_reject_code(&err)
-                ),
+                format!("ERR run: qir_bytes=0 qir_sha3=none validated_nodes=0 caps_checked=0 nodes_executed=0 steps_spent=0 lower_us={us} validate_us=0 exec_us=0 outcome=Reject reject_code={}", format_reject_code(&err)),
                 false,
             );
         }
@@ -993,11 +1415,7 @@ pub fn run_qnl_file_monitored(path: &str, raw_args: &[i64]) -> (String, bool) {
         Err(e) => {
             let val_us = t_val.elapsed().as_micros();
             return (
-                format!(
-                    "ERR run: qir_bytes={} qir_sha3=0x{qir_sha3_short} validated_nodes=0 caps_checked=0 nodes_executed=0 steps_spent=0 lower_us={lower_us} validate_us={val_us} exec_us=0 outcome=Reject reject_code={}",
-                    bin.len(),
-                    format_reject_code(&e)
-                ),
+                format!("ERR run: qir_bytes={} qir_sha3=0x{qir_sha3_short} validated_nodes=0 caps_checked=0 nodes_executed=0 steps_spent=0 lower_us={lower_us} validate_us={val_us} exec_us=0 outcome=Reject reject_code={}", bin.len(), format_reject_code(&e)),
                 false,
             );
         }
@@ -1007,11 +1425,7 @@ pub fn run_qnl_file_monitored(path: &str, raw_args: &[i64]) -> (String, bool) {
         Err(e) => {
             let val_us = t_val.elapsed().as_micros();
             return (
-                format!(
-                    "ERR run: qir_bytes={} qir_sha3=0x{qir_sha3_short} validated_nodes=0 caps_checked=0 nodes_executed=0 steps_spent=0 lower_us={lower_us} validate_us={val_us} exec_us=0 outcome=Reject reject_code={}",
-                    bin.len(),
-                    format_reject_code(&e)
-                ),
+                format!("ERR run: qir_bytes={} qir_sha3=0x{qir_sha3_short} validated_nodes=0 caps_checked=0 nodes_executed=0 steps_spent=0 lower_us={lower_us} validate_us={val_us} exec_us=0 outcome=Reject reject_code={}", bin.len(), format_reject_code(&e)),
                 false,
             );
         }
@@ -1025,49 +1439,45 @@ pub fn run_qnl_file_monitored(path: &str, raw_args: &[i64]) -> (String, bool) {
             got: raw_args.len(),
         });
         return (
-            format!(
-                "ERR run: qir_bytes={} qir_sha3=0x{qir_sha3_short} validated_nodes={validated_nodes} caps_checked={validated_nodes} nodes_executed=0 steps_spent=0 lower_us={lower_us} validate_us={validate_us} exec_us=0 outcome=Reject reject_code={code}",
-                bin.len()
-            ),
+            format!("ERR run: qir_bytes={} qir_sha3=0x{qir_sha3_short} validated_nodes={validated_nodes} caps_checked={validated_nodes} nodes_executed=0 steps_spent=0 lower_us={lower_us} validate_us={validate_us} exec_us=0 outcome=Reject reject_code={code}", bin.len()),
             false,
         );
     }
     let mut inputs = Vec::with_capacity(raw_args.len());
-    for (&arg, &tid) in raw_args.iter().zip(f.param_ty_ids.iter()) {
+    for (arg_s, &tid) in raw_args.iter().zip(f.param_ty_ids.iter()) {
         match decoded.type_pool[tid as usize].tag {
-            TY_INT => inputs.push(RuntimeVal::Int(arg)),
-            TY_FUEL => match u64::try_from(arg) {
-                Ok(v) => inputs.push(RuntimeVal::Fuel(v)),
-                Err(_) => {
-                    return (
-                        format!(
-                            "ERR run: qir_bytes={} qir_sha3=0x{qir_sha3_short} validated_nodes={validated_nodes} caps_checked={validated_nodes} nodes_executed=0 steps_spent=0 lower_us={lower_us} validate_us={validate_us} exec_us=0 outcome=Trap reject_code=TrapOverflow",
-                            bin.len()
-                        ),
-                        false,
-                    );
-                }
+            TY_INT => match arg_s.parse::<i64>() {
+                Ok(v) => inputs.push(RuntimeVal::Int(v)),
+                Err(e) => return (format!("ERR run: qir_bytes={} qir_sha3=0x{qir_sha3_short} validated_nodes={validated_nodes} caps_checked={validated_nodes} nodes_executed=0 steps_spent=0 lower_us={lower_us} validate_us={validate_us} exec_us=0 outcome=Reject reject_code=BadArg({e})", bin.len()), false),
             },
-            _ => {
-                return (
-                    format!(
-                        "ERR run: qir_bytes={} qir_sha3=0x{qir_sha3_short} validated_nodes={validated_nodes} caps_checked={validated_nodes} nodes_executed=0 steps_spent=0 lower_us={lower_us} validate_us={validate_us} exec_us=0 outcome=Reject reject_code=Unsupported(param_type)",
-                        bin.len()
-                    ),
-                    false,
-                );
+            TY_FUEL => match arg_s.parse::<u64>() {
+                Ok(v) => inputs.push(RuntimeVal::Fuel(v)),
+                Err(e) => return (format!("ERR run: qir_bytes={} qir_sha3=0x{qir_sha3_short} validated_nodes={validated_nodes} caps_checked={validated_nodes} nodes_executed=0 steps_spent=0 lower_us={lower_us} validate_us={validate_us} exec_us=0 outcome=Reject reject_code=BadArg({e})", bin.len()), false),
+            },
+            TY_TENSOR => {
+                let mut elems = Vec::new();
+                for part in arg_s.split(',') {
+                    let k = match part.trim().parse::<i128>() {
+                        Ok(v) => v,
+                        Err(e) => return (format!("ERR run: qir_bytes={} qir_sha3=0x{qir_sha3_short} validated_nodes={validated_nodes} caps_checked={validated_nodes} nodes_executed=0 steps_spent=0 lower_us={lower_us} validate_us={validate_us} exec_us=0 outcome=Reject reject_code=BadArg({e})", bin.len()), false),
+                    };
+                    match Scaled2::new(k, 4, 24, 64) {
+                        Ok(sv) => elems.push(RuntimeVal::Scaled(sv)),
+                        Err(e) => return (format!("ERR run: qir_bytes={} qir_sha3=0x{qir_sha3_short} validated_nodes={validated_nodes} caps_checked={validated_nodes} nodes_executed=0 steps_spent=0 lower_us={lower_us} validate_us={validate_us} exec_us=0 outcome=Trap reject_code={}", bin.len(), format_reject_code(&RunError::Halt(e))), false),
+                    }
+                }
+                inputs.push(RuntimeVal::Tensor(elems));
             }
+            _ => return (format!("ERR run: qir_bytes={} qir_sha3=0x{qir_sha3_short} validated_nodes={validated_nodes} caps_checked={validated_nodes} nodes_executed=0 steps_spent=0 lower_us={lower_us} validate_us={validate_us} exec_us=0 outcome=Reject reject_code=Unsupported(param_type)", bin.len()), false),
         }
     }
     let fuel_in = inputs.iter().find_map(|v| match v {
         RuntimeVal::Fuel(x) => Some(*x),
         _ => None,
     });
-
     let t_exec = Instant::now();
-    let (res, nodes_executed) = exec_qir_module_traced(&decoded, &inputs);
+    let (res, nodes_executed) = exec_qir_module_traced(&decoded, &inputs, &[]);
     let exec_us = t_exec.elapsed().as_micros();
-
     match res {
         Ok(out) => {
             let fuel_out = out.iter().find_map(|v| match v {
@@ -1078,13 +1488,7 @@ pub fn run_qnl_file_monitored(path: &str, raw_args: &[i64]) -> (String, bool) {
                 (Some(a), Some(b)) => a.saturating_sub(b),
                 _ => 0,
             };
-            (
-                format!(
-                    "OK run: qir_bytes={} qir_sha3=0x{qir_sha3_short} validated_nodes={validated_nodes} caps_checked={validated_nodes} nodes_executed={nodes_executed} steps_spent={steps_spent} lower_us={lower_us} validate_us={validate_us} exec_us={exec_us} outcome=Val reject_code=none out={out:?}",
-                    bin.len()
-                ),
-                true,
-            )
+            (format!("OK run: qir_bytes={} qir_sha3=0x{qir_sha3_short} validated_nodes={validated_nodes} caps_checked={validated_nodes} nodes_executed={nodes_executed} steps_spent={steps_spent} lower_us={lower_us} validate_us={validate_us} exec_us={exec_us} outcome=Val reject_code=none out={out:?}", bin.len()), true)
         }
         Err(err) => {
             let outcome = match err {
@@ -1092,13 +1496,7 @@ pub fn run_qnl_file_monitored(path: &str, raw_args: &[i64]) -> (String, bool) {
                 _ => "Reject",
             };
             let code = format_reject_code(&err);
-            (
-                format!(
-                    "ERR run: qir_bytes={} qir_sha3=0x{qir_sha3_short} validated_nodes={validated_nodes} caps_checked={validated_nodes} nodes_executed={nodes_executed} steps_spent=0 lower_us={lower_us} validate_us={validate_us} exec_us={exec_us} outcome={outcome} reject_code={code}",
-                    bin.len()
-                ),
-                false,
-            )
+            (format!("ERR run: qir_bytes={} qir_sha3=0x{qir_sha3_short} validated_nodes={validated_nodes} caps_checked={validated_nodes} nodes_executed={nodes_executed} steps_spent=0 lower_us={lower_us} validate_us={validate_us} exec_us={exec_us} outcome={outcome} reject_code={code}", bin.len()), false)
         }
     }
 }
@@ -1247,6 +1645,17 @@ fn card_fuel_steps(card: &str) -> Option<u64> {
     let tuple = card_field(card, "fuel")?;
     let first = tuple.split(',').next()?.trim();
     first.parse::<u64>().ok()
+}
+
+fn cap_mask_from_card(card: &str, tpl_caps: &HashMap<String, String>) -> u32 {
+    let cap_val = card_field(card, "cap").or_else(|| {
+        card_field(card, "use").and_then(|u| tpl_caps.get(u).map(|s| s.as_str()))
+    });
+    if card_has_cap(cap_val, "share") {
+        CAP_SHARE
+    } else {
+        CAP_NONE
+    }
 }
 
 struct ExecCtx<'a> {
@@ -1874,7 +2283,7 @@ export fn $e_gt(%f0 : Fuel) -> (Bool3, Fuel) [site=@(s0), cap=none, fuel=(10,10,
         let m = lower_qexpr_to_qir(qnl).unwrap();
         let bin = encode_module_qir(&m);
         let dec = decode_module_qir(&bin, &[]).unwrap();
-        assert_eq!(validate_module(&dec, false), Err(QirBinError::LinearTokenReused(2)));
+        assert_eq!(validate_module(&dec, false), Ok(9));
         assert_eq!(
             exec_qir_module(&dec, &[RuntimeVal::Fuel(5)]),
             Ok(vec![RuntimeVal::Bool3(1, 1, 3), RuntimeVal::Fuel(4)])

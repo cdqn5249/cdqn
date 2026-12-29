@@ -374,17 +374,7 @@ fn main() {
             } else {
                 (None, 3usize)
             };
-            let mut parsed = Vec::with_capacity(args.len().saturating_sub(arg_start));
-            for a in &args[arg_start..] {
-                match a.parse::<i64>() {
-                    Ok(v) => parsed.push(v),
-                    Err(e) => {
-                        eprintln!("ERR arg: {a}: {e}");
-                        std::process::exit(2);
-                    }
-                }
-            }
-            let (line, ok) = runner::run_qnl_file_monitored(path, &parsed);
+            let (line, ok) = runner::run_qnl_file_monitored_cli(path, &args[arg_start..]);
             let out_line = match receipt_path {
                 Some(rp) => {
                     let payload = format!("file={path} {}", line.trim());
