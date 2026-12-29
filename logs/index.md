@@ -96,4 +96,4 @@ Rules:
 | 2026-12-28_stage0-m19-spec20-enforcement | 2026-12-28 | stage0-m19-spec20-enforcement | DONE | src/src/runner.rs, logs/ | f4a76486a114401b4942ed5538f25583aa03c441 | logs/2026-12-28_stage0-m19-spec20-enforcement.md |
 | 2026-12-28_process-hardening-m20 | 2026-12-28 | process-hardening-m20 | DONE | logs/PREAMBLE.md, logs/ | 09e984ba699e0ec0fa7236aa0a59fd99df00ea19 | logs/2026-12-28_process-hardening-m20.md |
 | 2026-12-28_stage0-m21-qir-telemetry | 2026-12-28 | stage0-m21-qir-telemetry | DONE | src/src/runner.rs, src/src/main.rs, logs/ | 04d98310ac71ac4210b908a48499374c59d25352 | logs/2026-12-28_stage0-m21-qir-telemetry.md |
-| 2026-12-28_stage0-m21b-remove-dummy-exec | 2026-12-28 | stage0-m21b-remove-dummy-exec | IN_PROGRESS | logs/PREAMBLE.md, src/src/runner.rs, logs/ | pending | logs/2026-12-28_stage0-m21b-remove-dummy-exec.md |
+| 2026-12-28_stage0-m21b-remove-dummy-exec | 2026-12-28 | stage0-m21b-remove-dummy-exec | DONE | logs/PREAMBLE.md, src/src/runner.rs, logs/ | fc692dc3c3c3a8a19acb16233323314d0c1acbfc | logs/2026-12-28_stage0-m21b-remove-dummy-exec.md |
