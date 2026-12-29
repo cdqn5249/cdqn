@@ -416,9 +416,9 @@ fn main() {
             match exposer::extract_exposure(&src) {
                 Ok(exp) => {
                     if view == "audit" {
-                        print!("{}", exposer::render_audit(&exp));
+                        print!("{}", exposer::render_manifest_audit(&src, &exp));
                     } else {
-                        print!("{}", exposer::render_summary(&exp));
+                        print!("{}", exposer::render_manifest_summary(&src, &exp));
                     }
                 }
                 Err(err) => {

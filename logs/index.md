@@ -106,3 +106,4 @@ Rules:
 | 2026-12-29_sync-and-checkpoint-v13 | 2026-12-29 | sync-and-checkpoint-v13 | DONE | docs/BOC_CONTEXT.md, logs/ | d8b9dacc30d8c368bf8f945fee2f3b9c6f1402bb | logs/2026-12-29_sync-and-checkpoint-v13.md |
 | 2026-12-29_stage0-m26b-polish | 2026-12-29 | stage0-m26b-polish | DONE | src/src/runner.rs, src/src/expose_full.rs, logs/ | 856d3f714240b9ea01a8f91afc5cd984edcbca79 | logs/2026-12-29_stage0-m26b-polish.md |
 | 2026-12-29_stage0-m27-bytes-host-io | 2026-12-29 | stage0-m27-bytes-host-io | DONE | examples/06_bytes_host_io.qnl, examples/README.md, src/src/qexpr.rs, src/src/runner.rs, logs/ | 76230fa4c1cb2a112c030c9e5412bcd944e1f042 | logs/2026-12-29_stage0-m27-bytes-host-io.md |
+| 2026-12-29_stage0-m28a-module-manifest | 2026-12-29 | stage0-m28a-module-manifest | IN_PROGRESS | src/src/module.rs, src/src/exposer.rs, src/src/main.rs, logs/ | pending | logs/2026-12-29_stage0-m28a-module-manifest.md |

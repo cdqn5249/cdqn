@@ -106,6 +106,9 @@ pub fn parse_import_line(line: &str) -> Result<ImportDecl, ModuleError> {
         .strip_prefix("0x")
         .unwrap_or(digest_raw)
         .to_ascii_lowercase();
+    if digest_hex.len() != 64 || !digest_hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(ModuleError::BadSyntax("sha3-256 digest must be 64 hex chars"));
+    }
     let cap_raw = extract_attr(card, "cap_grant")
         .ok_or(ModuleError::BadSyntax("missing cap_grant="))?;
     let mut cap_grant = BTreeSet::new();
@@ -122,6 +125,40 @@ pub fn parse_import_line(line: &str) -> Result<ImportDecl, ModuleError> {
         digest_hex,
         cap_grant,
     })
+}
+
+pub fn parse_imports(src: &str) -> Result<Vec<ImportDecl>, ModuleError> {
+    let mut out = Vec::new();
+    for line in src.lines() {
+        let t = line.trim();
+        if t.starts_with("import $") {
+            out.push(parse_import_line(t)?);
+        }
+    }
+    Ok(out)
+}
+
+pub fn extract_module_caps(src: &str) -> BTreeSet<String> {
+    let mut caps = BTreeSet::new();
+    for line in src.lines() {
+        let code = line.split('#').next().unwrap_or(line);
+        let mut rest = code;
+        while let Some(pos) = rest.find("cap=") {
+            let after = &rest[pos + 4..];
+            let end = after
+                .find(|c: char| c == ',' || c == ']' || c == ' ')
+                .unwrap_or(after.len());
+            for c in after[..end]
+                .split('|')
+                .map(|x| x.trim())
+                .filter(|x| !x.is_empty() && *x != "none")
+            {
+                caps.insert(c.to_string());
+            }
+            rest = &after[end..];
+        }
+    }
+    caps
 }
 
 pub fn verify_import_bytes(
@@ -143,26 +180,13 @@ pub fn verify_import_bytes(
         .cloned()
         .collect();
 
-    // Verify no declared cap= in imported module exceeds eff_caps.
-    for line in module_src.lines() {
-        let t = line.trim();
-        if t.is_empty() || t.starts_with('#') {
-            continue;
-        }
-        let mut rest = t;
-        while let Some(pos) = rest.find("cap=") {
-            let after = &rest[pos + 4..];
-            let end = after
-                .find(|c: char| c == ',' || c == ']')
-                .unwrap_or(after.len());
-            let cap_val = after[..end].trim();
-            if cap_val != "none" && !eff_caps.contains(cap_val) {
-                return Err(ModuleError::CapabilityDenied {
-                    module: decl.path.clone(),
-                    cap: cap_val.to_string(),
-                });
-            }
-            rest = &after[end..];
+    // Verify no declared cap= (including `|`-separated sets, ignoring `#` comments) exceeds eff_caps.
+    for cap_name in extract_module_caps(module_src) {
+        if !eff_caps.contains(&cap_name) {
+            return Err(ModuleError::CapabilityDenied {
+                module: decl.path.clone(),
+                cap: cap_name,
+            });
         }
     }
     Ok(eff_caps)
@@ -328,6 +352,33 @@ mod tests {
         assert_eq!(
             parse_pkg_lock(bad_lock),
             Err(ModuleError::FloatingVersion("^1.0.0".into()))
+        );
+    }
+
+    #[test]
+    fn handles_pipe_caps_inline_comments_and_rejects_short_digest() {
+        let short = "import $a = \"lib/a.qnl\" [alg=sha3-256, digest=0xabcd, cap_grant=(none)]";
+        assert_eq!(
+            parse_import_line(short),
+            Err(ModuleError::BadSyntax("sha3-256 digest must be 64 hex chars"))
+        );
+
+        let mod_src = "QNL:SRC:1 # cap=priv ignored\nfn $f() -> (Int<64>) [cap=fs_ro|stdio] {\n}\n";
+        let dig = to_hex(&sha3_256(mod_src.as_bytes()));
+        let line_ok = format!(
+            "import $m = \"lib/m.qnl\" [alg=sha3-256, digest=0x{dig}, cap_grant=(fs_ro, stdio)]"
+        );
+        let decl = parse_import_line(&line_ok).unwrap();
+        let prof_ok: BTreeSet<String> = ["fs_ro", "stdio"].into_iter().map(String::from).collect();
+        assert_eq!(verify_import_bytes(&decl, mod_src, &prof_ok).unwrap(), prof_ok);
+
+        let prof_missing: BTreeSet<String> = ["fs_ro"].into_iter().map(String::from).collect();
+        assert_eq!(
+            verify_import_bytes(&decl, mod_src, &prof_missing),
+            Err(ModuleError::CapabilityDenied {
+                module: "lib/m.qnl".into(),
+                cap: "stdio".into()
+            })
         );
     }
 }

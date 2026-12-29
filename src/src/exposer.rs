@@ -5,6 +5,9 @@ use std::collections::HashMap;
 
 use crate::qexpr::{check_qexpr, DEFAULT_MAX_SOURCE_BYTES};
 use crate::receipt::{sha3_256, to_hex};
+use crate::module::{extract_module_caps, parse_imports};
+use crate::qir_bin::encode_module_qir;
+use crate::runner::lower_qexpr_to_qir;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TplCard {
@@ -31,6 +34,7 @@ pub struct QnCard {
 pub struct ModuleExposure {
     pub fn_name: String,
     pub fn_why: Option<String>,
+    pub fn_fuel: String,
     pub cards: Vec<QnCard>,
 }
 
@@ -196,6 +200,7 @@ pub fn extract_exposure(src: &str) -> Result<ModuleExposure, String> {
     let mut tpls: HashMap<String, TplCard> = HashMap::new();
     let mut fn_name = String::from("<module>");
     let fn_why = extract_why_string(src);
+    let mut fn_fuel = String::from("UNSET");
     let mut cards: Vec<QnCard> = Vec::new();
     let mut brace_depth = 0usize;
 
@@ -223,6 +228,17 @@ pub fn extract_exposure(src: &str) -> Result<ModuleExposure, String> {
             .or_else(|| trimmed.strip_prefix("fn $"))
         {
             fn_name = format!("${}", extract_ident(rest));
+            let mut hdr = String::new();
+            for hl in &lines[idx..] {
+                hdr.push(' ');
+                hdr.push_str(hl.trim());
+                if hl.contains('{') {
+                    break;
+                }
+            }
+            if let Some(f) = extract_card_field(&hdr, "fuel") {
+                fn_fuel = f;
+            }
         }
 
         if brace_depth > 0 && trimmed.starts_with('%') && !trimmed.contains("=>") {
@@ -272,6 +288,7 @@ pub fn extract_exposure(src: &str) -> Result<ModuleExposure, String> {
     Ok(ModuleExposure {
         fn_name,
         fn_why,
+        fn_fuel,
         cards,
     })
 }
@@ -293,6 +310,7 @@ pub fn render_summary(exp: &ModuleExposure) -> String {
     out
 }
 
+#[cfg(test)]
 pub fn render_audit(exp: &ModuleExposure) -> String {
     let mut out = render_summary(exp);
     out.push_str("--- Per-Qn Cards (audit) ---\n");
@@ -315,6 +333,94 @@ pub fn render_audit(exp: &ModuleExposure) -> String {
             c.cap,
             c.fuel,
             &c.card_hash[..16]
+        ));
+    }
+    out
+}
+
+pub fn render_module_manifest(src: &str, exp: &ModuleExposure) -> String {
+    let src_sha16 = &to_hex(&sha3_256(src.as_bytes()))[..16];
+    let qir_sha = match lower_qexpr_to_qir(src) {
+        Ok(m) => {
+            let dig = to_hex(&sha3_256(&encode_module_qir(&m)));
+            format!("0x{}", &dig[..16])
+        }
+        Err(_) => "not_lowered".to_string(),
+    };
+    let parsed_imps = parse_imports(src);
+    let imports_str = match &parsed_imps {
+        Ok(imps) if imps.is_empty() => "none".to_string(),
+        Ok(imps) => imps
+            .iter()
+            .map(|im| {
+                let g = if im.cap_grant.is_empty() {
+                    "none".to_string()
+                } else {
+                    im.cap_grant.iter().cloned().collect::<Vec<_>>().join("|")
+                };
+                format!(
+                    "${}->{}({}:0x{},grant={})",
+                    im.alias,
+                    im.path,
+                    im.alg,
+                    &im.digest_hex[..12],
+                    g
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(", "),
+        Err(e) => format!("parse_err({e:?})"),
+    };
+    let caps = extract_module_caps(src);
+    let caps_str = if caps.is_empty() {
+        "none".to_string()
+    } else {
+        caps.into_iter().collect::<Vec<_>>().join("|")
+    };
+    let upstream_str = match &parsed_imps {
+        Ok(imps) if !imps.is_empty() => imps
+            .iter()
+            .map(|im| format!("0x{}", &im.digest_hex[..12]))
+            .collect::<Vec<_>>()
+            .join(", "),
+        _ => "none".to_string(),
+    };
+    let mut out = String::new();
+    out.push_str("--- Module Manifest (Dependencies / Capabilities / Constraints / Lineage / Limitations) ---\n");
+    out.push_str(&format!(
+        "Dependencies: src_sha3=0x{src_sha16} qir_sha3={qir_sha} imports=[{imports_str}]\n"
+    ));
+    out.push_str(&format!("Capabilities: declared_caps=[{caps_str}]\n"));
+    out.push_str(&format!(
+        "Constraints (enforced): fn_fuel={} max_source_bytes={DEFAULT_MAX_SOURCE_BYTES}\n",
+        exp.fn_fuel
+    ));
+    out.push_str(&format!(
+        "Lineage (Spec 15): upstream=[{upstream_str}] pcr_prev=none\n"
+    ));
+    out.push_str("Limitations (boundaries): static QNL:SRC:1 (no WTC/receipt); Goedel/Richardson & silicon receipt limits apply.\n");
+    out
+}
+
+pub fn render_manifest_summary(src: &str, exp: &ModuleExposure) -> String {
+    let mut out = render_summary(exp);
+    out.push_str(&render_module_manifest(src, exp));
+    out
+}
+
+pub fn render_manifest_audit(src: &str, exp: &ModuleExposure) -> String {
+    let mut out = render_manifest_summary(src, exp);
+    out.push_str("--- Per-Qn Cards (audit) ---\n");
+    for c in &exp.cards {
+        let deps = if c.up_deps.is_empty() {
+            "none".to_string()
+        } else {
+            c.up_deps.join(", ")
+        };
+        let tpl = c.use_tpl.as_deref().unwrap_or("inline");
+        out.push_str(&format!(
+            "L{} {} : {} = {} | up_deps=[{}] | use={} | site={} cap={} fuel={} | sha3-256=0x{}\n",
+            c.line, c.id, c.val_type, c.op, deps, tpl, c.site, c.cap, c.fuel, &c.card_hash[..16]
         ));
     }
     out
@@ -471,5 +577,18 @@ mod tests {
         assert!(!grp.contains("div_qr"));
 
         assert!(render_op_sig(Some("no_such_op")).is_err());
+    }
+
+    #[test]
+    fn manifest_surfaces_deps_caps_constraints_lineage_and_limitations() {
+        let s6 = std::fs::read_to_string("../examples/06_bytes_host_io.qnl").unwrap();
+        let exp = extract_exposure(&s6).unwrap();
+        let man = render_manifest_audit(&s6, &exp);
+        assert!(man.contains("qir_sha3=0xb636a9d72c5c446e"));
+        assert!(man.contains("Capabilities: declared_caps=[fs_ro|stdio]"));
+        assert!(man.contains("Constraints (enforced): fn_fuel=(8,8,8,0,4096,0)"));
+        assert!(man.contains("Lineage (Spec 15): upstream=[none]"));
+        assert!(man.contains("Limitations (boundaries):"));
+        assert!(man.contains("sha3-256=0x"));
     }
 }
