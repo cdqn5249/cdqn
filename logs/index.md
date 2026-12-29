@@ -101,4 +101,4 @@ Rules:
 | 2026-12-29_stage0-m23-run-write-receipt | 2026-12-29 | stage0-m23-run-write-receipt | DONE | src/src/receipt.rs, src/src/main.rs, logs/ | eb4a0a5eae8c7e5da81b7071582f9a3556d9a4ab | logs/2026-12-29_stage0-m23-run-write-receipt.md |
 | 2026-12-29_stage0-m24-qir-loop-ex03 | 2026-12-29 | stage0-m24-qir-loop-ex03 | DONE | src/src/qir_bin.rs, src/src/runner.rs, src/src/main.rs, logs/ | 35d419e5e53f2d4e4e58d640f199f7585f05cb56 | logs/2026-12-29_stage0-m24-qir-loop-ex03.md |
 | 2026-12-29_stage0-m25-qir-match-ex02 | 2026-12-29 | stage0-m25-qir-match-ex02 | DONE | src/src/qir_bin.rs, src/src/runner.rs, logs/ | 7e9cf74d6ee3a7ffc7acd7fb30eb50ffa2cdb64b | logs/2026-12-29_stage0-m25-qir-match-ex02.md |
-| 2026-12-29_stage0-m26-retire-dual-path | 2026-12-29 | stage0-m26-retire-dual-path | IN_PROGRESS | src/src/runner.rs, logs/ | pending | logs/2026-12-29_stage0-m26-retire-dual-path.md |
+| 2026-12-29_stage0-m26-retire-dual-path | 2026-12-29 | stage0-m26-retire-dual-path | DONE | src/src/runner.rs, logs/ | 46d781d85942064c99f7f7292490ab5140685807 | logs/2026-12-29_stage0-m26-retire-dual-path.md |
