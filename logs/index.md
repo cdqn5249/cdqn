@@ -98,4 +98,4 @@ Rules:
 | 2026-12-28_stage0-m21-qir-telemetry | 2026-12-28 | stage0-m21-qir-telemetry | DONE | src/src/runner.rs, src/src/main.rs, logs/ | 04d98310ac71ac4210b908a48499374c59d25352 | logs/2026-12-28_stage0-m21-qir-telemetry.md |
 | 2026-12-28_stage0-m21b-remove-dummy-exec | 2026-12-28 | stage0-m21b-remove-dummy-exec | DONE | logs/PREAMBLE.md, src/src/runner.rs, logs/ | fc692dc3c3c3a8a19acb16233323314d0c1acbfc | logs/2026-12-28_stage0-m21b-remove-dummy-exec.md |
 | 2026-12-29_stage0-m22-qir-mod-pk | 2026-12-29 | stage0-m22-qir-mod-pk | DONE | src/src/runner.rs, logs/ | 520ea9c3a43dfd7a4651dd317de6e4551cf5b1a2 | logs/2026-12-29_stage0-m22-qir-mod-pk.md |
-| 2026-12-29_stage0-m23-run-write-receipt | 2026-12-29 | stage0-m23-run-write-receipt | IN_PROGRESS | src/src/receipt.rs, src/src/main.rs, logs/ | pending | logs/2026-12-29_stage0-m23-run-write-receipt.md |
+| 2026-12-29_stage0-m23-run-write-receipt | 2026-12-29 | stage0-m23-run-write-receipt | DONE | src/src/receipt.rs, src/src/main.rs, logs/ | eb4a0a5eae8c7e5da81b7071582f9a3556d9a4ab | logs/2026-12-29_stage0-m23-run-write-receipt.md |
