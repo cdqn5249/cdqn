@@ -506,6 +506,36 @@ fn validate_nodes(
                 total += validate_nodes(m, body, n.cap_mask, is_mcu, depth + 1)?;
             }
         }
+        if n.opcode == OP_CALL {
+            let name_arg = n
+                .args
+                .first()
+                .ok_or(QirBinError::InvalidTag("call missing target fn"))?;
+            if name_arg.is_node != 0 {
+                return Err(QirBinError::InvalidTag("call target must be const"));
+            }
+            let name_ce = m
+                .const_pool
+                .get(name_arg.idx as usize)
+                .ok_or(QirBinError::ArgOutOfBounds(name_arg.idx))?;
+            if name_ce.kind != 0x05 {
+                return Err(QirBinError::InvalidTag("call target must be utf8"));
+            }
+            let Some(callee) = m.fn_pool.iter().find(|cf| {
+                m.const_pool
+                    .get(cf.name_const as usize)
+                    .map(|c| c.kind == 0x05 && c.data == name_ce.data)
+                    .unwrap_or(false)
+            }) else {
+                return Err(QirBinError::InvalidTag("unknown call target fn"));
+            };
+            if n.args.len() - 1 != callee.param_ty_ids.len() {
+                return Err(QirBinError::InvalidTag("call arity mismatch"));
+            }
+            if (callee.cap_mask & !n.cap_mask) != 0 || (callee.cap_mask & !fn_cap_mask) != 0 {
+                return Err(QirBinError::CapDenied(callee.cap_mask));
+            }
+        }
 
         let mut produces_linear = false;
         for &oid in &n.out_ty_ids {
@@ -618,6 +648,17 @@ pub fn validate_module(m: &QirModule, is_mcu: bool) -> Result<usize, QirBinError
             if p_i < 2 || !is_prime_u64(p_i as u64) {
                 return Err(QirBinError::InvalidTag("Mod<p,k> p must be prime"));
             }
+        }
+    }
+
+    let mut fn_names: HashSet<&[u8]> = HashSet::new();
+    for f in &m.fn_pool {
+        let ce = m
+            .const_pool
+            .get(f.name_const as usize)
+            .ok_or(QirBinError::InvalidTag("fn pool index out of bounds"))?;
+        if ce.kind == 0x05 && !fn_names.insert(ce.data.as_slice()) {
+            return Err(QirBinError::InvalidTag("duplicate fn name"));
         }
     }
 

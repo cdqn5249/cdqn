@@ -1,0 +1,21 @@
+QNL:SRC:1
+# Example 07 (v4): Multi-function OP_CALL (0x0E), A8 cap check, and linear Fuel threading
+
+template $cpu_s0 [site=@(s0), cap=none, fuel=(2,2,2,0,64,0)]
+
+fn $square_plus_one(%x : Int<64>, %f_in : Fuel) -> (Int<64>, Fuel)
+  [site=@(s0), cap=none, fuel=(6,6,6,0,64,0)] {
+  %sq    : Int<64> = mul_chk(%x, %x)       [use=$cpu_s0]
+  %one   : Int<64> = lit(1)                [use=$cpu_s0]
+  %out   : Int<64> = add_chk(%sq, %one)    [use=$cpu_s0]
+  %f_out : Fuel    = sub_chk(%f_in, 1)     [use=$cpu_s0]
+  ret(%out, %f_out)                        [use=$cpu_s0]
+}
+
+export fn $double_step(%a : Int<64>, %f0 : Fuel) -> (Int<64>, Fuel)
+  [site=@(s0), cap=none, fuel=(12,12,12,0,64,0),
+   why="Calls pure helper $square_plus_one twice threading linear Fuel explicitly"] {
+  %y1,%f1 : Int<64>, Fuel = call($square_plus_one, %a, %f0)  [use=$cpu_s0]
+  %y2,%f2 : Int<64>, Fuel = call($square_plus_one, %y1, %f1) [use=$cpu_s0]
+  ret(%y2, %f2)                                              [use=$cpu_s0]
+}

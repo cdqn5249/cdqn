@@ -16,7 +16,7 @@ use crate::qir_bin::{
     decode_module_qir, encode_module_qir, validate_module, ArgRef, ConstEntry, FnRec, NodeRec,
     QirBinError, QirModule, TypeEntry, ALG_SHA3_256, CAP_NONE, MODE_CHECKED, MODE_CMP_EQ,
     MODE_CMP_GT, MODE_CMP_LT, MODE_NONE, MODE_SAT, MODE_WRAP, OP_ADD, OP_BAL, OP_CMP, OP_CONST,
-    OP_CRT_PAIR, OP_DIV_QR, OP_HENSEL_STEP, OP_MOD_ADD, OP_MOD_INV, OP_MOD_MUL, OP_MOD_NEG,
+    OP_CALL, OP_CRT_PAIR, OP_DIV_QR, OP_HENSEL_STEP, OP_MOD_ADD, OP_MOD_INV, OP_MOD_MUL, OP_MOD_NEG,
     OP_MOD_POW, OP_MOD_SUB, OP_MUL, OP_PROJ, OP_REFINE, OP_RET, OP_SUB, OP_TO_RAT, OP_TO_REAL,
     OP_VP_K, TY_BOOL, TY_BOOL3, TY_EXACT_REAL, TY_FUEL, TY_INT, TY_MOD_PK, TY_RAT, TY_SCALED,
     TY_TUPLE,
@@ -28,6 +28,7 @@ const CONST_SCALED: u8 = 0x03;
 const CONST_SYMEXPR: u8 = 0x04;
 const CONST_UTF8: u8 = 0x05;
 const CONST_SITE: u8 = 0x06;
+const MAX_CALL_DEPTH: u32 = 32;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RuntimeVal {
@@ -776,429 +777,382 @@ pub fn lower_qexpr_to_qir(src: &str) -> Result<QirModule, RunError> {
         }
     }
 
-    let mut fn_idx = None;
-    for (i, l) in lines.iter().enumerate() {
-        let t = l.trim();
-        if t.starts_with("export fn $") || t.starts_with("fn $") {
-            fn_idx = Some(i);
+    let mut fn_pool: Vec<FnRec> = Vec::new();
+    let mut scan = 0usize;
+    while scan < lines.len() {
+        let Some(start) = lines[scan..]
+            .iter()
+            .position(|l| {
+                let t = l.trim();
+                t.starts_with("export fn $") || t.starts_with("fn $")
+            })
+            .map(|rel| scan + rel)
+        else {
             break;
-        }
-    }
-    let start = fn_idx.ok_or(RunError::Unsupported("no fn found"))?;
-    let mut header = String::new();
-    let mut body_start = start;
-    for (j, l) in lines.iter().enumerate().skip(start) {
-        header.push(' ');
-        header.push_str(l.trim());
-        if l.contains('{') {
-            body_start = j + 1;
-            break;
-        }
-    }
+        };
 
-    let after_fn = header
-        .trim()
-        .strip_prefix("export fn $")
-        .or_else(|| header.trim().strip_prefix("fn $"))
-        .ok_or(RunError::Unsupported("bad fn header"))?;
-    let p_open = after_fn.find('(').ok_or(RunError::Unsupported("missing ("))?;
-    let fn_name = after_fn[..p_open].trim();
-    let name_c = pb.add_const(CONST_UTF8, format!("${fn_name}").into_bytes());
-    let p_close = after_fn.find(')').ok_or(RunError::Unsupported("missing )"))?;
-    let params_str = &after_fn[p_open + 1..p_close];
-
-    let mut param_ty_ids = Vec::new();
-    let mut nodes: Vec<NodeRec> = Vec::new();
-    let mut env: HashMap<String, u32> = HashMap::new();
-
-    let fn_cap_mask = cap_mask_from_card(extract_card_str(&header), &tpl_caps);
-
-    for p in split_top_level(params_str, ',') {
-        let (pname, pty) = p
-            .split_once(':')
-            .ok_or(RunError::Unsupported("bad param syntax"))?;
-        let tid = pb.add_type_str(pty)?;
-        param_ty_ids.push(tid);
-        let pc = pb.add_const(CONST_UTF8, pname.trim().as_bytes().to_vec());
-        let n_id = nodes.len() as u32;
-        nodes.push(NodeRec {
-            out_ty_ids: vec![tid],
-            opcode: OP_CONST,
-            mode: MODE_NONE,
-            args: vec![ArgRef {
-                is_node: 0,
-                idx: pc,
-            }],
-            site_const: site_c,
-            cap_mask: fn_cap_mask,
-            fuel: [1, 1, 1, 0, 64, 0],
-            sub_region: vec![],
-        });
-        env.insert(pname.trim().to_string(), n_id);
-    }
-
-    let ret_tid = pb.add_type(TY_TUPLE);
-
-    let mut i = body_start;
-    while i < lines.len() {
-        let raw = lines[i];
-        let code = strip_comment_and_card(raw);
-        let node_cap_mask = cap_mask_from_card(extract_card_str(raw), &tpl_caps);
-        if code.is_empty() {
-            i += 1;
-            continue;
-        }
-        if code == "}" {
-            break;
-        }
-        if let Some(after_ret) = code.strip_prefix("ret(") {
-            let inner = after_ret
-                .strip_suffix(')')
-                .ok_or(RunError::Unsupported("bad ret()"))?;
-            let mut r_args = Vec::new();
-            for a in split_top_level(inner, ',') {
-                let nid = *env
-                    .get(a.trim())
-                    .ok_or(RunError::Unsupported("unknown ret arg"))?;
-                r_args.push(ArgRef {
-                    is_node: 1,
-                    idx: nid,
-                });
+        let mut header = String::new();
+        let mut body_open = start;
+        for (j, l) in lines.iter().enumerate().skip(start) {
+            header.push(' ');
+            header.push_str(l.trim());
+            if l.contains('{') {
+                body_open = j;
+                break;
             }
+        }
+        let is_export = header.trim().starts_with("export fn $");
+        let after_fn = header
+            .trim()
+            .strip_prefix("export fn $")
+            .or_else(|| header.trim().strip_prefix("fn $"))
+            .ok_or(RunError::Unsupported("bad fn header"))?;
+        let p_open = after_fn.find('(').ok_or(RunError::Unsupported("missing ("))?;
+        let fn_name = after_fn[..p_open].trim();
+        let name_c = pb.add_const(CONST_UTF8, format!("${fn_name}").into_bytes());
+        let p_close = after_fn.find(')').ok_or(RunError::Unsupported("missing )"))?;
+        let params_str = &after_fn[p_open + 1..p_close];
+
+        let mut param_ty_ids = Vec::new();
+        let mut nodes: Vec<NodeRec> = Vec::new();
+        let mut env: HashMap<String, u32> = HashMap::new();
+        let fn_cap_mask = cap_mask_from_card(extract_card_str(&header), &tpl_caps);
+
+        for p in split_top_level(params_str, ',') {
+            let (pname, pty) = p
+                .split_once(':')
+                .ok_or(RunError::Unsupported("bad param syntax"))?;
+            let tid = pb.add_type_str(pty)?;
+            param_ty_ids.push(tid);
+            let pc = pb.add_const(CONST_UTF8, pname.trim().as_bytes().to_vec());
+            let n_id = nodes.len() as u32;
             nodes.push(NodeRec {
-                out_ty_ids: vec![ret_tid],
-                opcode: OP_RET,
+                out_ty_ids: vec![tid],
+                opcode: OP_CONST,
                 mode: MODE_NONE,
-                args: r_args,
+                args: vec![ArgRef {
+                    is_node: 0,
+                    idx: pc,
+                }],
                 site_const: site_c,
-                cap_mask: node_cap_mask,
+                cap_mask: fn_cap_mask,
                 fuel: [1, 1, 1, 0, 64, 0],
                 sub_region: vec![],
             });
-            i += 1;
-            continue;
+            env.insert(pname.trim().to_string(), n_id);
         }
 
-        let (lhs, after_colon) = code
-            .split_once(':')
-            .ok_or(RunError::Unsupported("expected : in binding"))?;
-        let (ty_part, rhs) = after_colon
-            .split_once('=')
-            .ok_or(RunError::Unsupported("expected = in binding"))?;
-        let rhs_t = rhs.trim();
-        let mut out_tids: Vec<u32> = Vec::new();
-        for t in split_top_level(ty_part, ',') {
-            out_tids.push(pb.add_type_str(&t)?);
-        }
-        let lhs_vars = split_top_level(lhs, ',');
+        let ret_tid = pb.add_type(TY_TUPLE);
+        let (fn_body_lines, fn_end_idx) = collect_brace_block(&lines, body_open)?;
+        let fn_refs: Vec<&str> = fn_body_lines.iter().map(|s| s.as_str()).collect();
 
-        if let Some(after_loop) = rhs_t.strip_prefix("loop(") {
-            let l_close = after_loop
-                .rfind(')')
-                .ok_or(RunError::Unsupported("bad loop()"))?;
-            let header_parts = split_top_level(&after_loop[..l_close], ',');
-            let iters = header_parts[0]
-                .trim()
-                .parse::<u64>()
-                .map_err(|_| RunError::Unsupported("bad loop count"))?;
-            let idx_name = header_parts[1]
-                .trim()
-                .strip_prefix("idx=")
-                .ok_or(RunError::Unsupported("bad loop idx="))?
-                .trim();
-            let state_raw = header_parts[2]
-                .trim()
-                .strip_prefix("state=")
-                .ok_or(RunError::Unsupported("bad loop state="))?
-                .trim();
-            let state_inner = state_raw
-                .strip_prefix('(')
-                .and_then(|s| s.strip_suffix(')'))
-                .ok_or(RunError::Unsupported("bad state tuple"))?;
-            let mut state_names: Vec<String> = Vec::new();
-            let mut state_inits: Vec<ArgRef> = Vec::new();
-            for pair in split_top_level(state_inner, ',') {
-                let (sn, init_n) = pair
-                    .split_once('=')
-                    .ok_or(RunError::Unsupported("bad state binding"))?;
-                let init_nid = *env
-                    .get(init_n.trim())
-                    .ok_or(RunError::Unsupported("unknown loop init"))?;
-                state_names.push(sn.trim().to_string());
-                state_inits.push(ArgRef {
-                    is_node: 1,
-                    idx: init_nid,
+        let mut i = 0usize;
+        while i < fn_refs.len() {
+            let raw = fn_refs[i];
+            let code = strip_comment_and_card(raw);
+            let node_cap_mask = cap_mask_from_card(extract_card_str(raw), &tpl_caps);
+            if code.is_empty() {
+                i += 1;
+                continue;
+            }
+            if code == "}" {
+                break;
+            }
+            if let Some(after_ret) = code.strip_prefix("ret(") {
+                let inner = after_ret
+                    .strip_suffix(')')
+                    .ok_or(RunError::Unsupported("bad ret()"))?;
+                let mut r_args = Vec::new();
+                for a in split_top_level(inner, ',') {
+                    let nid = *env
+                        .get(a.trim())
+                        .ok_or(RunError::Unsupported("unknown ret arg"))?;
+                    r_args.push(ArgRef {
+                        is_node: 1,
+                        idx: nid,
+                    });
+                }
+                nodes.push(NodeRec {
+                    out_ty_ids: vec![ret_tid],
+                    opcode: OP_RET,
+                    mode: MODE_NONE,
+                    args: r_args,
+                    site_const: site_c,
+                    cap_mask: node_cap_mask,
+                    fuel: [1, 1, 1, 0, 64, 0],
+                    sub_region: vec![],
                 });
+                i += 1;
+                continue;
             }
 
-            let (body_lines, end_idx) = collect_brace_block(&lines, i)?;
-            let loop_cap_mask = cap_mask_from_card(extract_card_str(lines[end_idx]), &tpl_caps);
+            let (lhs, after_colon) = code
+                .split_once(':')
+                .ok_or(RunError::Unsupported("expected : in binding"))?;
+            let (ty_part, rhs) = after_colon
+                .split_once('=')
+                .ok_or(RunError::Unsupported("expected = in binding"))?;
+            let rhs_t = rhs.trim();
+            let mut out_tids: Vec<u32> = Vec::new();
+            for t in split_top_level(ty_part, ',') {
+                out_tids.push(pb.add_type_str(&t)?);
+            }
+            let lhs_vars = split_top_level(lhs, ',');
 
-            // Identify outer %vars referenced inside the loop body (in deterministic order).
-            let mut captured_names: Vec<String> = Vec::new();
-            let mut captured_args: Vec<ArgRef> = Vec::new();
-            for bl in &body_lines {
-                let bc = strip_comment_and_card(bl);
-                let rhs_scan = if let Some(ar) = bc.strip_prefix("ret(") {
-                    ar.strip_suffix(')').unwrap_or(ar)
-                } else if let Some((_, r)) = bc.split_once('=') {
-                    if let (Some(o), Some(c)) = (r.find('('), r.rfind(')')) {
-                        &r[o + 1..c]
+            if let Some(after_loop) = rhs_t.strip_prefix("loop(") {
+                let l_close = after_loop
+                    .rfind(')')
+                    .ok_or(RunError::Unsupported("bad loop()"))?;
+                let header_parts = split_top_level(&after_loop[..l_close], ',');
+                let iters = header_parts[0]
+                    .trim()
+                    .parse::<u64>()
+                    .map_err(|_| RunError::Unsupported("bad loop count"))?;
+                let idx_name = header_parts[1]
+                    .trim()
+                    .strip_prefix("idx=")
+                    .ok_or(RunError::Unsupported("bad loop idx="))?
+                    .trim();
+                let state_raw = header_parts[2]
+                    .trim()
+                    .strip_prefix("state=")
+                    .ok_or(RunError::Unsupported("bad loop state="))?
+                    .trim();
+                let state_inner = state_raw
+                    .strip_prefix('(')
+                    .and_then(|s| s.strip_suffix(')'))
+                    .ok_or(RunError::Unsupported("bad state tuple"))?;
+                let mut state_names: Vec<String> = Vec::new();
+                let mut state_inits: Vec<ArgRef> = Vec::new();
+                for pair in split_top_level(state_inner, ',') {
+                    let (sn, init_n) = pair
+                        .split_once('=')
+                        .ok_or(RunError::Unsupported("bad state binding"))?;
+                    let init_nid = *env
+                        .get(init_n.trim())
+                        .ok_or(RunError::Unsupported("unknown loop init"))?;
+                    state_names.push(sn.trim().to_string());
+                    state_inits.push(ArgRef {
+                        is_node: 1,
+                        idx: init_nid,
+                    });
+                }
+
+                let (body_lines, end_idx) = collect_brace_block(&fn_refs, i)?;
+                let loop_cap_mask = cap_mask_from_card(extract_card_str(fn_refs[end_idx]), &tpl_caps);
+
+                let mut captured_names: Vec<String> = Vec::new();
+                let mut captured_args: Vec<ArgRef> = Vec::new();
+                for bl in &body_lines {
+                    let bc = strip_comment_and_card(bl);
+                    let rhs_scan = if let Some(ar) = bc.strip_prefix("ret(") {
+                        ar.strip_suffix(')').unwrap_or(ar)
+                    } else if let Some((_, r)) = bc.split_once('=') {
+                        if let (Some(o), Some(c)) = (r.find('('), r.rfind(')')) {
+                            &r[o + 1..c]
+                        } else {
+                            ""
+                        }
                     } else {
                         ""
-                    }
-                } else {
-                    ""
-                };
-                for tok in split_top_level(rhs_scan, ',') {
-                    let tt = tok.trim();
-                    if tt.starts_with('%')
-                        && tt != idx_name
-                        && !state_names.iter().any(|s| s == tt)
-                        && !captured_names.iter().any(|c| c == tt)
-                    {
-                        if let Some(&outer_nid) = env.get(tt) {
-                            captured_names.push(tt.to_string());
-                            captured_args.push(ArgRef {
-                                is_node: 1,
-                                idx: outer_nid,
-                            });
+                    };
+                    for tok in split_top_level(rhs_scan, ',') {
+                        let tt = tok.trim();
+                        if tt.starts_with('%')
+                            && tt != idx_name
+                            && !state_names.iter().any(|s| s == tt)
+                            && !captured_names.iter().any(|c| c == tt)
+                        {
+                            if let Some(&outer_nid) = env.get(tt) {
+                                captured_names.push(tt.to_string());
+                                captured_args.push(ArgRef {
+                                    is_node: 1,
+                                    idx: outer_nid,
+                                });
+                            }
                         }
                     }
                 }
-            }
 
-            // Build loop body sub_region: header OP_CONSTs for [state..., idx, captured...].
-            let mut body_nodes: Vec<NodeRec> = Vec::new();
-            let mut body_env: HashMap<String, u32> = HashMap::new();
-            for (s_i, sn) in state_names.iter().enumerate() {
-                let cname = pb.add_const(CONST_UTF8, sn.as_bytes().to_vec());
-                let nid = body_nodes.len() as u32;
-                body_nodes.push(NodeRec {
-                    out_ty_ids: vec![out_tids[s_i]],
-                    opcode: OP_CONST,
-                    mode: MODE_NONE,
-                    args: vec![ArgRef {
-                        is_node: 0,
-                        idx: cname,
-                    }],
-                    site_const: site_c,
-                    cap_mask: loop_cap_mask,
-                    fuel: [1, 1, 1, 0, 64, 0],
-                    sub_region: vec![],
-                });
-                body_env.insert(sn.clone(), nid);
-            }
-            {
-                let cname = pb.add_const(CONST_UTF8, idx_name.as_bytes().to_vec());
-                let itid = pb.add_type(TY_INT);
-                let nid = body_nodes.len() as u32;
-                body_nodes.push(NodeRec {
-                    out_ty_ids: vec![itid],
-                    opcode: OP_CONST,
-                    mode: MODE_NONE,
-                    args: vec![ArgRef {
-                        is_node: 0,
-                        idx: cname,
-                    }],
-                    site_const: site_c,
-                    cap_mask: loop_cap_mask,
-                    fuel: [1, 1, 1, 0, 64, 0],
-                    sub_region: vec![],
-                });
-                body_env.insert(idx_name.to_string(), nid);
-            }
-            for cn in &captured_names {
-                let outer_nid = env[cn];
-                let outer_ty = nodes[outer_nid as usize].out_ty_ids[0];
-                let cname = pb.add_const(CONST_UTF8, cn.as_bytes().to_vec());
-                let nid = body_nodes.len() as u32;
-                body_nodes.push(NodeRec {
-                    out_ty_ids: vec![outer_ty],
-                    opcode: OP_CONST,
-                    mode: MODE_NONE,
-                    args: vec![ArgRef {
-                        is_node: 0,
-                        idx: cname,
-                    }],
-                    site_const: site_c,
-                    cap_mask: loop_cap_mask,
-                    fuel: [1, 1, 1, 0, 64, 0],
-                    sub_region: vec![],
-                });
-                body_env.insert(cn.clone(), nid);
-            }
-
-            for bl in &body_lines {
-                let bc = strip_comment_and_card(bl);
-                if bc.is_empty() {
-                    continue;
-                }
-                let bcap = cap_mask_from_card(extract_card_str(bl), &tpl_caps);
-                if let Some(after_r) = bc.strip_prefix("ret(") {
-                    let inner = after_r
-                        .strip_suffix(')')
-                        .ok_or(RunError::Unsupported("bad loop ret()"))?;
-                    let mut r_args = Vec::new();
-                    for a in split_top_level(inner, ',') {
-                        let nid = *body_env
-                            .get(a.trim())
-                            .ok_or(RunError::Unsupported("unknown loop ret arg"))?;
-                        r_args.push(ArgRef {
-                            is_node: 1,
-                            idx: nid,
-                        });
-                    }
+                let mut body_nodes: Vec<NodeRec> = Vec::new();
+                let mut body_env: HashMap<String, u32> = HashMap::new();
+                for (s_i, sn) in state_names.iter().enumerate() {
+                    let cname = pb.add_const(CONST_UTF8, sn.as_bytes().to_vec());
+                    let nid = body_nodes.len() as u32;
                     body_nodes.push(NodeRec {
-                        out_ty_ids: vec![ret_tid],
-                        opcode: OP_RET,
+                        out_ty_ids: vec![out_tids[s_i]],
+                        opcode: OP_CONST,
                         mode: MODE_NONE,
-                        args: r_args,
+                        args: vec![ArgRef {
+                            is_node: 0,
+                            idx: cname,
+                        }],
+                        site_const: site_c,
+                        cap_mask: loop_cap_mask,
+                        fuel: [1, 1, 1, 0, 64, 0],
+                        sub_region: vec![],
+                    });
+                    body_env.insert(sn.clone(), nid);
+                }
+                {
+                    let cname = pb.add_const(CONST_UTF8, idx_name.as_bytes().to_vec());
+                    let itid = pb.add_type(TY_INT);
+                    let nid = body_nodes.len() as u32;
+                    body_nodes.push(NodeRec {
+                        out_ty_ids: vec![itid],
+                        opcode: OP_CONST,
+                        mode: MODE_NONE,
+                        args: vec![ArgRef {
+                            is_node: 0,
+                            idx: cname,
+                        }],
+                        site_const: site_c,
+                        cap_mask: loop_cap_mask,
+                        fuel: [1, 1, 1, 0, 64, 0],
+                        sub_region: vec![],
+                    });
+                    body_env.insert(idx_name.to_string(), nid);
+                }
+                for cn in &captured_names {
+                    let outer_nid = env[cn];
+                    let outer_ty = nodes[outer_nid as usize].out_ty_ids[0];
+                    let cname = pb.add_const(CONST_UTF8, cn.as_bytes().to_vec());
+                    let nid = body_nodes.len() as u32;
+                    body_nodes.push(NodeRec {
+                        out_ty_ids: vec![outer_ty],
+                        opcode: OP_CONST,
+                        mode: MODE_NONE,
+                        args: vec![ArgRef {
+                            is_node: 0,
+                            idx: cname,
+                        }],
+                        site_const: site_c,
+                        cap_mask: loop_cap_mask,
+                        fuel: [1, 1, 1, 0, 64, 0],
+                        sub_region: vec![],
+                    });
+                    body_env.insert(cn.clone(), nid);
+                }
+
+                for bl in &body_lines {
+                    let bc = strip_comment_and_card(bl);
+                    if bc.is_empty() {
+                        continue;
+                    }
+                    let bcap = cap_mask_from_card(extract_card_str(bl), &tpl_caps);
+                    if let Some(after_r) = bc.strip_prefix("ret(") {
+                        let inner = after_r
+                            .strip_suffix(')')
+                            .ok_or(RunError::Unsupported("bad loop ret()"))?;
+                        let mut r_args = Vec::new();
+                        for a in split_top_level(inner, ',') {
+                            let nid = *body_env
+                                .get(a.trim())
+                                .ok_or(RunError::Unsupported("unknown loop ret arg"))?;
+                            r_args.push(ArgRef {
+                                is_node: 1,
+                                idx: nid,
+                            });
+                        }
+                        body_nodes.push(NodeRec {
+                            out_ty_ids: vec![ret_tid],
+                            opcode: OP_RET,
+                            mode: MODE_NONE,
+                            args: r_args,
+                            site_const: site_c,
+                            cap_mask: bcap,
+                            fuel: [1, 1, 1, 0, 64, 0],
+                            sub_region: vec![],
+                        });
+                        break;
+                    }
+                    let (blhs, bafter) = bc
+                        .split_once(':')
+                        .ok_or(RunError::Unsupported("expected : in loop body"))?;
+                    let (bty, brhs) = bafter
+                        .split_once('=')
+                        .ok_or(RunError::Unsupported("expected = in loop body"))?;
+                    let brhs_t = brhs.trim();
+                    let bop_o = brhs_t
+                        .find('(')
+                        .ok_or(RunError::Unsupported("expected op in loop body"))?;
+                    let bop_c = brhs_t
+                        .rfind(')')
+                        .ok_or(RunError::Unsupported("missing ) in loop body"))?;
+                    let bop_name = brhs_t[..bop_o].trim();
+                    let bop_args_s = &brhs_t[bop_o + 1..bop_c];
+                    let mut bout_tids = Vec::new();
+                    for t in split_top_level(bty, ',') {
+                        bout_tids.push(pb.add_type_str(&t)?);
+                    }
+                    let (bop, bmode, mut bargs) = match bop_name {
+                        "tensor_idx" => (OP_TENSOR_IDX, MODE_NONE, Vec::new()),
+                        "mul_chk" => (OP_MUL, MODE_CHECKED, Vec::new()),
+                        "add_chk" => (OP_ADD, MODE_CHECKED, Vec::new()),
+                        "sub_chk" => (OP_SUB, MODE_CHECKED, Vec::new()),
+                        "rewrite" => (OP_REWRITE, MODE_NONE, Vec::new()),
+                        _ => return Err(RunError::Unsupported("unsupported op in loop body")),
+                    };
+                    for (ai, a) in split_top_level(bop_args_s, ',').iter().enumerate() {
+                        let at = a.trim();
+                        if bop_name == "rewrite" && ai == 0 {
+                            let cid = pb.add_const(CONST_UTF8, at.as_bytes().to_vec());
+                            bargs.push(ArgRef {
+                                is_node: 0,
+                                idx: cid,
+                            });
+                        } else if at.starts_with('%') {
+                            let nid = *body_env
+                                .get(at)
+                                .ok_or(RunError::Unsupported("unknown loop body %arg"))?;
+                            bargs.push(ArgRef {
+                                is_node: 1,
+                                idx: nid,
+                            });
+                        } else {
+                            let v = at
+                                .parse::<i64>()
+                                .map_err(|_| RunError::Unsupported("bad loop body literal"))?;
+                            let cid = pb.add_const(CONST_INT, v.to_le_bytes().to_vec());
+                            bargs.push(ArgRef {
+                                is_node: 0,
+                                idx: cid,
+                            });
+                        }
+                    }
+                    let bnid = body_nodes.len() as u32;
+                    body_nodes.push(NodeRec {
+                        out_ty_ids: bout_tids,
+                        opcode: bop,
+                        mode: bmode,
+                        args: bargs,
                         site_const: site_c,
                         cap_mask: bcap,
                         fuel: [1, 1, 1, 0, 64, 0],
                         sub_region: vec![],
                     });
-                    break;
+                    body_env.insert(blhs.trim().to_string(), bnid);
                 }
-                let (blhs, bafter) = bc
-                    .split_once(':')
-                    .ok_or(RunError::Unsupported("expected : in loop body"))?;
-                let (bty, brhs) = bafter
-                    .split_once('=')
-                    .ok_or(RunError::Unsupported("expected = in loop body"))?;
-                let brhs_t = brhs.trim();
-                let bop_o = brhs_t
-                    .find('(')
-                    .ok_or(RunError::Unsupported("expected op in loop body"))?;
-                let bop_c = brhs_t
-                    .rfind(')')
-                    .ok_or(RunError::Unsupported("missing ) in loop body"))?;
-                let bop_name = brhs_t[..bop_o].trim();
-                let bop_args_s = &brhs_t[bop_o + 1..bop_c];
-                let mut bout_tids = Vec::new();
-                for t in split_top_level(bty, ',') {
-                    bout_tids.push(pb.add_type_str(&t)?);
-                }
-                let (bop, bmode, mut bargs) = match bop_name {
-                    "tensor_idx" => (OP_TENSOR_IDX, MODE_NONE, Vec::new()),
-                    "mul_chk" => (OP_MUL, MODE_CHECKED, Vec::new()),
-                    "add_chk" => (OP_ADD, MODE_CHECKED, Vec::new()),
-                    "sub_chk" => (OP_SUB, MODE_CHECKED, Vec::new()),
-                    "rewrite" => (OP_REWRITE, MODE_NONE, Vec::new()),
-                    _ => return Err(RunError::Unsupported("unsupported op in loop body")),
-                };
-                for (ai, a) in split_top_level(bop_args_s, ',').iter().enumerate() {
-                    let at = a.trim();
-                    if bop_name == "rewrite" && ai == 0 {
-                        let cid = pb.add_const(CONST_UTF8, at.as_bytes().to_vec());
-                        bargs.push(ArgRef {
-                            is_node: 0,
-                            idx: cid,
-                        });
-                    } else if at.starts_with('%') {
-                        let nid = *body_env
-                            .get(at)
-                            .ok_or(RunError::Unsupported("unknown loop body %arg"))?;
-                        bargs.push(ArgRef {
-                            is_node: 1,
-                            idx: nid,
-                        });
-                    } else {
-                        let v = at
-                            .parse::<i64>()
-                            .map_err(|_| RunError::Unsupported("bad loop body literal"))?;
-                        let cid = pb.add_const(CONST_INT, v.to_le_bytes().to_vec());
-                        bargs.push(ArgRef {
-                            is_node: 0,
-                            idx: cid,
-                        });
-                    }
-                }
-                let bnid = body_nodes.len() as u32;
-                body_nodes.push(NodeRec {
-                    out_ty_ids: bout_tids,
-                    opcode: bop,
-                    mode: bmode,
-                    args: bargs,
-                    site_const: site_c,
-                    cap_mask: bcap,
-                    fuel: [1, 1, 1, 0, 64, 0],
-                    sub_region: vec![],
-                });
-                body_env.insert(blhs.trim().to_string(), bnid);
-            }
 
-            let mut loop_args = state_inits;
-            loop_args.extend(captured_args);
-            let sub_region = encode_loop_subregion(iters, &body_nodes);
-            let op_nid = nodes.len() as u32;
-            nodes.push(NodeRec {
-                out_ty_ids: out_tids.clone(),
-                opcode: OP_LOOP,
-                mode: MODE_NONE,
-                args: loop_args,
-                site_const: site_c,
-                cap_mask: loop_cap_mask,
-                fuel: [1, 1, 1, 0, 64, 0],
-                sub_region,
-            });
-            for (slot, var) in lhs_vars.iter().enumerate() {
-                let slot_c = pb.add_const(CONST_INT, (slot as i64).to_le_bytes().to_vec());
-                let proj_nid = nodes.len() as u32;
+                let mut loop_args = state_inits;
+                loop_args.extend(captured_args);
+                let sub_region = encode_loop_subregion(iters, &body_nodes);
+                let op_nid = nodes.len() as u32;
                 nodes.push(NodeRec {
-                    out_ty_ids: vec![out_tids[slot]],
-                    opcode: OP_PROJ,
+                    out_ty_ids: out_tids.clone(),
+                    opcode: OP_LOOP,
                     mode: MODE_NONE,
-                    args: vec![
-                        ArgRef {
-                            is_node: 1,
-                            idx: op_nid,
-                        },
-                        ArgRef {
-                            is_node: 0,
-                            idx: slot_c,
-                        },
-                    ],
+                    args: loop_args,
                     site_const: site_c,
                     cap_mask: loop_cap_mask,
                     fuel: [1, 1, 1, 0, 64, 0],
-                    sub_region: vec![],
+                    sub_region,
                 });
-                env.insert(var.clone(), proj_nid);
-            }
-            i = end_idx + 1;
-            continue;
-        }
-        if let Some(after_match) = rhs_t.strip_prefix("match(") {
-            let p_c = after_match
-                .find(')')
-                .ok_or(RunError::Unsupported("bad match()"))?;
-            let scr_name = after_match[..p_c].trim();
-            let (match_lines, end_idx) = collect_brace_block(&lines, i)?;
-            let match_cap_mask = cap_mask_from_card(extract_card_str(lines[end_idx]), &tpl_caps);
-            let (mnode, m_tids) = lower_match_region(
-                &mut pb,
-                &tpl_caps,
-                site_c,
-                ret_tid,
-                scr_name,
-                &match_lines,
-                match_cap_mask,
-                &out_tids,
-                &nodes,
-                &env,
-            )?;
-            let op_nid = nodes.len() as u32;
-            nodes.push(mnode);
-            if lhs_vars.len() == 1 {
-                env.insert(lhs_vars[0].clone(), op_nid);
-            } else {
                 for (slot, var) in lhs_vars.iter().enumerate() {
                     let slot_c = pb.add_const(CONST_INT, (slot as i64).to_le_bytes().to_vec());
                     let proj_nid = nodes.len() as u32;
                     nodes.push(NodeRec {
-                        out_ty_ids: vec![m_tids[slot]],
+                        out_ty_ids: vec![out_tids[slot]],
                         opcode: OP_PROJ,
                         mode: MODE_NONE,
                         args: vec![
@@ -1212,169 +1166,217 @@ pub fn lower_qexpr_to_qir(src: &str) -> Result<QirModule, RunError> {
                             },
                         ],
                         site_const: site_c,
-                        cap_mask: match_cap_mask,
+                        cap_mask: loop_cap_mask,
+                        fuel: [1, 1, 1, 0, 64, 0],
+                        sub_region: vec![],
+                    });
+                    env.insert(var.clone(), proj_nid);
+                }
+                i = end_idx + 1;
+                continue;
+            }
+            if let Some(after_match) = rhs_t.strip_prefix("match(") {
+                let p_c = after_match
+                    .find(')')
+                    .ok_or(RunError::Unsupported("bad match()"))?;
+                let scr_name = after_match[..p_c].trim();
+                let (match_lines, end_idx) = collect_brace_block(&fn_refs, i)?;
+                let match_cap_mask = cap_mask_from_card(extract_card_str(fn_refs[end_idx]), &tpl_caps);
+                let (mnode, m_tids) = lower_match_region(
+                    &mut pb,
+                    &tpl_caps,
+                    site_c,
+                    ret_tid,
+                    scr_name,
+                    &match_lines,
+                    match_cap_mask,
+                    &out_tids,
+                    &nodes,
+                    &env,
+                )?;
+                let op_nid = nodes.len() as u32;
+                nodes.push(mnode);
+                if lhs_vars.len() == 1 {
+                    env.insert(lhs_vars[0].clone(), op_nid);
+                } else {
+                    for (slot, var) in lhs_vars.iter().enumerate() {
+                        let slot_c = pb.add_const(CONST_INT, (slot as i64).to_le_bytes().to_vec());
+                        let proj_nid = nodes.len() as u32;
+                        nodes.push(NodeRec {
+                            out_ty_ids: vec![m_tids[slot]],
+                            opcode: OP_PROJ,
+                            mode: MODE_NONE,
+                            args: vec![
+                                ArgRef {
+                                    is_node: 1,
+                                    idx: op_nid,
+                                },
+                                ArgRef {
+                                    is_node: 0,
+                                    idx: slot_c,
+                                },
+                            ],
+                            site_const: site_c,
+                            cap_mask: match_cap_mask,
+                            fuel: [1, 1, 1, 0, 64, 0],
+                            sub_region: vec![],
+                        });
+                        env.insert(var.clone(), proj_nid);
+                    }
+                }
+                i = end_idx + 1;
+                continue;
+            }
+            let op_open = rhs_t
+                .find('(')
+                .ok_or(RunError::Unsupported("expected op(...)"))?;
+            let op_close = rhs_t
+                .rfind(')')
+                .ok_or(RunError::Unsupported("missing ) in op"))?;
+            let op_name = rhs_t[..op_open].trim();
+            let args_str = &rhs_t[op_open + 1..op_close];
+
+            let (opcode, mode, mut op_args) = match op_name {
+                "lit" => {
+                    let cid = parse_lit_const_typed(&mut pb, args_str, ty_part)?;
+                    (
+                        OP_CONST,
+                        MODE_NONE,
+                        vec![ArgRef {
+                            is_node: 0,
+                            idx: cid,
+                        }],
+                    )
+                }
+                "call" => (OP_CALL, MODE_NONE, Vec::new()),
+                "div_qr" => (OP_DIV_QR, MODE_NONE, Vec::new()),
+                "add_chk" => (OP_ADD, MODE_CHECKED, Vec::new()),
+                "add_wrap" => (OP_ADD, MODE_WRAP, Vec::new()),
+                "add_sat" => (OP_ADD, MODE_SAT, Vec::new()),
+                "sub_chk" => (OP_SUB, MODE_CHECKED, Vec::new()),
+                "sub_wrap" => (OP_SUB, MODE_WRAP, Vec::new()),
+                "sub_sat" => (OP_SUB, MODE_SAT, Vec::new()),
+                "mul_chk" => (OP_MUL, MODE_CHECKED, Vec::new()),
+                "mul_wrap" => (OP_MUL, MODE_WRAP, Vec::new()),
+                "mul_sat" => (OP_MUL, MODE_SAT, Vec::new()),
+                "cmp_eq" => (OP_CMP, MODE_CMP_EQ, Vec::new()),
+                "cmp_lt" => (OP_CMP, MODE_CMP_LT, Vec::new()),
+                "cmp_gt" => (OP_CMP, MODE_CMP_GT, Vec::new()),
+                "to_rat" => (OP_TO_RAT, MODE_NONE, Vec::new()),
+                "to_real" => (OP_TO_REAL, MODE_NONE, Vec::new()),
+                "refine" => (OP_REFINE, MODE_NONE, Vec::new()),
+                "mod_add" => (OP_MOD_ADD, MODE_NONE, Vec::new()),
+                "mod_sub" => (OP_MOD_SUB, MODE_NONE, Vec::new()),
+                "mod_mul" => (OP_MOD_MUL, MODE_NONE, Vec::new()),
+                "mod_neg" => (OP_MOD_NEG, MODE_NONE, Vec::new()),
+                "mod_inv" => (OP_MOD_INV, MODE_NONE, Vec::new()),
+                "mod_pow" => (OP_MOD_POW, MODE_NONE, Vec::new()),
+                "bal" => (OP_BAL, MODE_NONE, Vec::new()),
+                "vp_k" => (OP_VP_K, MODE_NONE, Vec::new()),
+                "hensel_step" => (OP_HENSEL_STEP, MODE_NONE, Vec::new()),
+                "crt_pair" => (OP_CRT_PAIR, MODE_NONE, Vec::new()),
+                "tensor_idx" => (OP_TENSOR_IDX, MODE_NONE, Vec::new()),
+                "rewrite" => (OP_REWRITE, MODE_NONE, Vec::new()),
+                "share" => (OP_SHARE, MODE_NONE, Vec::new()),
+                "bytes_slice" => (OP_BYTES_SLICE, MODE_NONE, Vec::new()),
+                "io_read" => (OP_IO_READ, MODE_NONE, Vec::new()),
+                "io_write" => (OP_IO_WRITE, MODE_NONE, Vec::new()),
+                "io_print" => (OP_IO_PRINT, MODE_NONE, Vec::new()),
+                _ => return Err(RunError::Unsupported("unsupported op for straight-line runner")),
+            };
+
+            if op_name != "lit" {
+                for (ai, a) in split_top_level(args_str, ',').iter().enumerate() {
+                    let at = a.trim();
+                    if (op_name == "rewrite" || op_name == "call") && ai == 0 {
+                        let cid = pb.add_const(CONST_UTF8, at.as_bytes().to_vec());
+                        op_args.push(ArgRef {
+                            is_node: 0,
+                            idx: cid,
+                        });
+                    } else if at.starts_with("@(") && at.ends_with(')') {
+                        let inner = &at[2..at.len() - 1];
+                        let cid = pb.add_const(CONST_SITE, inner.as_bytes().to_vec());
+                        op_args.push(ArgRef {
+                            is_node: 0,
+                            idx: cid,
+                        });
+                    } else if at.starts_with('%') {
+                        let nid = *env
+                            .get(at)
+                            .ok_or(RunError::Unsupported("unknown %arg"))?;
+                        op_args.push(ArgRef {
+                            is_node: 1,
+                            idx: nid,
+                        });
+                    } else if let Some(zv) = at.strip_prefix("z=") {
+                        let z = zv
+                            .parse::<i64>()
+                            .map_err(|_| RunError::Unsupported("bad z="))?;
+                        let cid = pb.add_const(CONST_INT, z.to_le_bytes().to_vec());
+                        op_args.push(ArgRef {
+                            is_node: 0,
+                            idx: cid,
+                        });
+                    } else {
+                        let v = at
+                            .parse::<i64>()
+                            .map_err(|_| RunError::Unsupported("bad literal arg"))?;
+                        let cid = pb.add_const(CONST_INT, v.to_le_bytes().to_vec());
+                        op_args.push(ArgRef {
+                            is_node: 0,
+                            idx: cid,
+                        });
+                    }
+                }
+            }
+
+            let op_nid = nodes.len() as u32;
+            nodes.push(NodeRec {
+                out_ty_ids: out_tids.clone(),
+                opcode,
+                mode,
+                args: op_args,
+                site_const: site_c,
+                cap_mask: node_cap_mask,
+                fuel: [1, 1, 1, 0, 64, 0],
+                sub_region: vec![],
+            });
+
+            if lhs_vars.len() == 1 {
+                env.insert(lhs_vars[0].clone(), op_nid);
+            } else {
+                for (slot, var) in lhs_vars.iter().enumerate() {
+                    let slot_c = pb.add_const(CONST_INT, (slot as i64).to_le_bytes().to_vec());
+                    let proj_nid = nodes.len() as u32;
+                    nodes.push(NodeRec {
+                        out_ty_ids: vec![out_tids[slot]],
+                        opcode: OP_PROJ,
+                        mode: MODE_NONE,
+                        args: vec![
+                            ArgRef {
+                                is_node: 1,
+                                idx: op_nid,
+                            },
+                            ArgRef {
+                                is_node: 0,
+                                idx: slot_c,
+                            },
+                        ],
+                        site_const: site_c,
+                        cap_mask: node_cap_mask,
                         fuel: [1, 1, 1, 0, 64, 0],
                         sub_region: vec![],
                     });
                     env.insert(var.clone(), proj_nid);
                 }
             }
-            i = end_idx + 1;
-            continue;
-        }
-        let op_open = rhs_t
-            .find('(')
-            .ok_or(RunError::Unsupported("expected op(...)"))?;
-        let op_close = rhs_t
-            .rfind(')')
-            .ok_or(RunError::Unsupported("missing ) in op"))?;
-        let op_name = rhs_t[..op_open].trim();
-        let args_str = &rhs_t[op_open + 1..op_close];
-
-        let (opcode, mode, mut op_args) = match op_name {
-            "lit" => {
-                let cid = parse_lit_const_typed(&mut pb, args_str, ty_part)?;
-                (
-                    OP_CONST,
-                    MODE_NONE,
-                    vec![ArgRef {
-                        is_node: 0,
-                        idx: cid,
-                    }],
-                )
-            }
-            "div_qr" => (OP_DIV_QR, MODE_NONE, Vec::new()),
-            "add_chk" => (OP_ADD, MODE_CHECKED, Vec::new()),
-            "add_wrap" => (OP_ADD, MODE_WRAP, Vec::new()),
-            "add_sat" => (OP_ADD, MODE_SAT, Vec::new()),
-            "sub_chk" => (OP_SUB, MODE_CHECKED, Vec::new()),
-            "sub_wrap" => (OP_SUB, MODE_WRAP, Vec::new()),
-            "sub_sat" => (OP_SUB, MODE_SAT, Vec::new()),
-            "mul_chk" => (OP_MUL, MODE_CHECKED, Vec::new()),
-            "mul_wrap" => (OP_MUL, MODE_WRAP, Vec::new()),
-            "mul_sat" => (OP_MUL, MODE_SAT, Vec::new()),
-            "cmp_eq" => (OP_CMP, MODE_CMP_EQ, Vec::new()),
-            "cmp_lt" => (OP_CMP, MODE_CMP_LT, Vec::new()),
-            "cmp_gt" => (OP_CMP, MODE_CMP_GT, Vec::new()),
-            "to_rat" => (OP_TO_RAT, MODE_NONE, Vec::new()),
-            "to_real" => (OP_TO_REAL, MODE_NONE, Vec::new()),
-            "refine" => (OP_REFINE, MODE_NONE, Vec::new()),
-            "mod_add" => (OP_MOD_ADD, MODE_NONE, Vec::new()),
-            "mod_sub" => (OP_MOD_SUB, MODE_NONE, Vec::new()),
-            "mod_mul" => (OP_MOD_MUL, MODE_NONE, Vec::new()),
-            "mod_neg" => (OP_MOD_NEG, MODE_NONE, Vec::new()),
-            "mod_inv" => (OP_MOD_INV, MODE_NONE, Vec::new()),
-            "mod_pow" => (OP_MOD_POW, MODE_NONE, Vec::new()),
-            "bal" => (OP_BAL, MODE_NONE, Vec::new()),
-            "vp_k" => (OP_VP_K, MODE_NONE, Vec::new()),
-            "hensel_step" => (OP_HENSEL_STEP, MODE_NONE, Vec::new()),
-            "crt_pair" => (OP_CRT_PAIR, MODE_NONE, Vec::new()),
-            "tensor_idx" => (OP_TENSOR_IDX, MODE_NONE, Vec::new()),
-            "rewrite" => (OP_REWRITE, MODE_NONE, Vec::new()),
-            "share" => (OP_SHARE, MODE_NONE, Vec::new()),
-            "bytes_slice" => (OP_BYTES_SLICE, MODE_NONE, Vec::new()),
-            "io_read" => (OP_IO_READ, MODE_NONE, Vec::new()),
-            "io_write" => (OP_IO_WRITE, MODE_NONE, Vec::new()),
-            "io_print" => (OP_IO_PRINT, MODE_NONE, Vec::new()),
-            _ => return Err(RunError::Unsupported("unsupported op for straight-line runner")),
-        };
-
-        if op_name != "lit" {
-            for (ai, a) in split_top_level(args_str, ',').iter().enumerate() {
-                let at = a.trim();
-                if op_name == "rewrite" && ai == 0 {
-                    let cid = pb.add_const(CONST_UTF8, at.as_bytes().to_vec());
-                    op_args.push(ArgRef {
-                        is_node: 0,
-                        idx: cid,
-                    });
-                } else if at.starts_with("@(") && at.ends_with(')') {
-                    let inner = &at[2..at.len() - 1];
-                    let cid = pb.add_const(CONST_SITE, inner.as_bytes().to_vec());
-                    op_args.push(ArgRef {
-                        is_node: 0,
-                        idx: cid,
-                    });
-                } else if at.starts_with('%') {
-                    let nid = *env
-                        .get(at)
-                        .ok_or(RunError::Unsupported("unknown %arg"))?;
-                    op_args.push(ArgRef {
-                        is_node: 1,
-                        idx: nid,
-                    });
-                } else if let Some(zv) = at.strip_prefix("z=") {
-                    let z = zv
-                        .parse::<i64>()
-                        .map_err(|_| RunError::Unsupported("bad z="))?;
-                    let cid = pb.add_const(CONST_INT, z.to_le_bytes().to_vec());
-                    op_args.push(ArgRef {
-                        is_node: 0,
-                        idx: cid,
-                    });
-                } else {
-                    let v = at
-                        .parse::<i64>()
-                        .map_err(|_| RunError::Unsupported("bad literal arg"))?;
-                    let cid = pb.add_const(CONST_INT, v.to_le_bytes().to_vec());
-                    op_args.push(ArgRef {
-                        is_node: 0,
-                        idx: cid,
-                    });
-                }
-            }
+            i += 1;
         }
 
-        let op_nid = nodes.len() as u32;
-        nodes.push(NodeRec {
-            out_ty_ids: out_tids.clone(),
-            opcode,
-            mode,
-            args: op_args,
-            site_const: site_c,
-            cap_mask: node_cap_mask,
-            fuel: [1, 1, 1, 0, 64, 0],
-            sub_region: vec![],
-        });
-
-        if lhs_vars.len() == 1 {
-            env.insert(lhs_vars[0].clone(), op_nid);
-        } else {
-            // Multi-output projection via explicit OP_PROJ(tuple_node, slot_const).
-            for (slot, var) in lhs_vars.iter().enumerate() {
-                let slot_c = pb.add_const(CONST_INT, (slot as i64).to_le_bytes().to_vec());
-                let proj_nid = nodes.len() as u32;
-                nodes.push(NodeRec {
-                    out_ty_ids: vec![out_tids[slot]],
-                    opcode: OP_PROJ,
-                    mode: MODE_NONE,
-                    args: vec![
-                        ArgRef {
-                            is_node: 1,
-                            idx: op_nid,
-                        },
-                        ArgRef {
-                            is_node: 0,
-                            idx: slot_c,
-                        },
-                    ],
-                    site_const: site_c,
-                    cap_mask: node_cap_mask,
-                    fuel: [1, 1, 1, 0, 64, 0],
-                    sub_region: vec![],
-                });
-                env.insert(var.clone(), proj_nid);
-            }
-        }
-        i += 1;
-    }
-
-    Ok(QirModule {
-        const_pool: pb.consts,
-        type_pool: pb.types,
-        fn_pool: vec![FnRec {
+        fn_pool.push(FnRec {
             name_const: name_c,
-            export_flag: 1,
+            export_flag: if is_export { 1 } else { 0 },
             param_ty_ids,
             ret_ty_id: ret_tid,
             site_const: site_c,
@@ -1383,9 +1385,20 @@ pub fn lower_qexpr_to_qir(src: &str) -> Result<QirModule, RunError> {
             up_dep_alg: ALG_SHA3_256,
             up_dep_bytes: vec![0u8; 32],
             nodes,
-        }],
+        });
+        scan = fn_end_idx + 1;
+    }
+
+    if fn_pool.is_empty() {
+        return Err(RunError::Unsupported("no fn found"));
+    }
+    Ok(QirModule {
+        const_pool: pb.consts,
+        type_pool: pb.types,
+        fn_pool,
     })
 }
+
 
 fn read_i64_le(data: &[u8], offset: usize) -> Result<i64, RunError> {
     let end = offset.checked_add(8).ok_or(RunError::Unsupported("truncated const entry"))?;
@@ -1637,6 +1650,13 @@ fn detect_workspace_root() -> Option<PathBuf> {
     Some(cwd)
 }
 
+fn entry_fn(m: &QirModule) -> Option<&FnRec> {
+    m.fn_pool
+        .iter()
+        .find(|f| f.export_flag == 1)
+        .or_else(|| m.fn_pool.first())
+}
+
 fn exec_nodes_traced(
     m: &QirModule,
     nodes: &[NodeRec],
@@ -1646,6 +1666,7 @@ fn exec_nodes_traced(
     rule_revoked: &[&str],
     io_root: Option<&Path>,
     stdio_out: &mut Vec<u8>,
+    call_depth: u32,
 ) -> (Result<Vec<RuntimeVal>, RunError>, usize) {
     if inputs.len() != param_count {
         return (
@@ -2066,6 +2087,7 @@ fn exec_nodes_traced(
                         rule_revoked,
                         io_root,
                         stdio_out,
+                        call_depth,
                     );
                     nodes_executed += bexec;
                     match bres {
@@ -2142,7 +2164,7 @@ fn exec_nodes_traced(
                     arm_meta.push(read_meta(a, &meta_vals));
                 }
                 let (ares, aexec) =
-                    exec_nodes_traced(m, body, header_cnt, &arm_in, &arm_meta, rule_revoked, io_root, stdio_out);
+                    exec_nodes_traced(m, body, header_cnt, &arm_in, &arm_meta, rule_revoked, io_root, stdio_out, call_depth);
                 nodes_executed += aexec;
                 match ares {
                     Ok(mut out_v) => {
@@ -2328,6 +2350,76 @@ fn exec_nodes_traced(
                 stdio_out.extend_from_slice(&data_bytes);
                 RuntimeVal::IoTok(tok + 1)
             }
+            OP_CALL => {
+                if call_depth >= MAX_CALL_DEPTH {
+                    return (
+                        Err(RunError::Halt(EvalHalt::Exhausted("call_depth"))),
+                        nodes_executed,
+                    );
+                }
+                let name_bytes = match m.const_pool.get(n.args[0].idx as usize) {
+                    Some(c) if c.kind == CONST_UTF8 => &c.data,
+                    _ => {
+                        return (
+                            Err(RunError::Unsupported("call expects utf8 fn name")),
+                            nodes_executed,
+                        );
+                    }
+                };
+                let Some(callee) = m.fn_pool.iter().find(|cf| {
+                    m.const_pool
+                        .get(cf.name_const as usize)
+                        .map(|c| c.kind == CONST_UTF8 && c.data == *name_bytes)
+                        .unwrap_or(false)
+                }) else {
+                    return (
+                        Err(RunError::Unsupported("unknown call target fn")),
+                        nodes_executed,
+                    );
+                };
+                if (callee.cap_mask & !n.cap_mask) != 0 {
+                    return (Err(RunError::CapDenied("call")), nodes_executed);
+                }
+                let mut call_args = Vec::with_capacity(n.args.len() - 1);
+                let mut call_metas = Vec::with_capacity(n.args.len() - 1);
+                for a in &n.args[1..] {
+                    match read_arg(a, &vals) {
+                        Ok(v) => call_args.push(v),
+                        Err(e) => return (Err(e), nodes_executed),
+                    }
+                    call_metas.push(read_meta(a, &meta_vals));
+                }
+                let (cres, cexec) = exec_nodes_traced(
+                    m,
+                    &callee.nodes,
+                    callee.param_ty_ids.len(),
+                    &call_args,
+                    &call_metas,
+                    rule_revoked,
+                    io_root,
+                    stdio_out,
+                    call_depth + 1,
+                );
+                nodes_executed += cexec;
+                match cres {
+                    Ok(mut ret_v) => {
+                        if n.out_ty_ids.len() == 1 {
+                            match ret_v.pop() {
+                                Some(single) => single,
+                                None => {
+                                    return (
+                                        Err(RunError::Unsupported("empty call return")),
+                                        nodes_executed,
+                                    );
+                                }
+                            }
+                        } else {
+                            RuntimeVal::Tuple(ret_v)
+                        }
+                    }
+                    Err(e) => return (Err(e), nodes_executed),
+                }
+            }
             OP_RET => {
                 let mut ret_vals = Vec::with_capacity(n.args.len());
                 for a in &n.args {
@@ -2354,7 +2446,7 @@ fn exec_qir_module_traced(
     io_root: Option<&Path>,
     stdio_out: &mut Vec<u8>,
 ) -> (Result<Vec<RuntimeVal>, RunError>, usize) {
-    let f = match m.fn_pool.first() {
+    let f = match entry_fn(m) {
         Some(f) => f,
         None => return (Err(RunError::Unsupported("empty fn_pool")), 0),
     };
@@ -2367,6 +2459,7 @@ fn exec_qir_module_traced(
         rule_revoked,
         io_root,
         stdio_out,
+        0,
     )
 }
 
@@ -2442,7 +2535,15 @@ pub fn run_qnl_file_monitored_cli(path: &str, raw_args: &[String]) -> (String, b
     };
     let validate_us = t_val.elapsed().as_micros();
 
-    let f = &decoded.fn_pool[0];
+    let Some(f) = entry_fn(&decoded) else {
+        return (
+            format!(
+                "ERR run: qir_bytes={} qir_sha3=0x{qir_sha3_short} validated_nodes={validated_nodes} caps_checked={validated_nodes} nodes_executed=0 steps_spent=0 lower_us={lower_us} validate_us={validate_us} exec_us=0 outcome=Reject reject_code=EmptyFnPool",
+                bin.len()
+            ),
+            false,
+        );
+    };
     if raw_args.len() != f.param_ty_ids.len() {
         let code = format_reject_code(&RunError::ArityMismatch {
             expected: f.param_ty_ids.len(),
@@ -3167,5 +3268,64 @@ export fn $w(%io0 : IoTok) -> (Bool, IoTok) [site=@(s0), cap=fs_rw, fuel=(4,4,4,
         let written = td.join("cdqn_m27_io_write.tmp");
         assert_eq!(std::fs::read(&written).unwrap(), b"qn_host_ok");
         let _ = std::fs::remove_file(&written);
+    }
+
+    #[test]
+    fn m28b_call_a8_cap_denial_linear_reuse_and_depth_limit() {
+        let s7 = std::fs::read_to_string("../examples/07_multi_fn_call.qnl").unwrap();
+        assert_eq!(
+            run_qnl_qir_with_policy(&s7, &[RuntimeVal::Int(3), RuntimeVal::Fuel(10)], &[]),
+            Ok(vec![RuntimeVal::Int(101), RuntimeVal::Fuel(8)])
+        );
+
+        // A8: caller with cap=none MUST NOT call callee requiring cap=share.
+        let esc = "\
+QNL:SRC:1
+template $t_none [site=@(s0), cap=none, fuel=(2,2,2,0,64,0)]
+template $t_sh   [site=@(s0), cap=share, fuel=(2,2,2,0,64,0)]
+fn $priv(%x : Int<64>) -> (Int<64>) [site=@(s0), cap=share, fuel=(4,4,4,0,64,0)] {
+  %y : Int<64> = share(%x, @(s0,s1)) [use=$t_sh]
+  ret(%y) [use=$t_sh]
+}
+export fn $main(%a : Int<64>) -> (Int<64>) [site=@(s0), cap=none, fuel=(4,4,4,0,64,0)] {
+  %r : Int<64> = call($priv, %a) [use=$t_none]
+  ret(%r) [use=$t_none]
+}
+";
+        assert_eq!(
+            run_qnl_qir_with_policy(esc, &[RuntimeVal::Int(1)], &[]),
+            Err(RunError::Bin(QirBinError::CapDenied(CAP_SHARE)))
+        );
+
+        // Linear Fuel token reused across two call args rejected at validate_module.
+        let lin = "\
+QNL:SRC:1
+template $t [site=@(s0), cap=none, fuel=(2,2,2,0,64,0)]
+fn $pair(%a : Fuel, %b : Fuel) -> (Fuel, Fuel) [site=@(s0), cap=none, fuel=(4,4,4,0,64,0)] {
+  ret(%a, %b) [use=$t]
+}
+export fn $main(%f0 : Fuel) -> (Fuel, Fuel) [site=@(s0), cap=none, fuel=(4,4,4,0,64,0)] {
+  %x,%y : Fuel, Fuel = call($pair, %f0, %f0) [use=$t]
+  ret(%x, %y) [use=$t]
+}
+";
+        assert_eq!(
+            run_qnl_qir_with_policy(lin, &[RuntimeVal::Fuel(5)], &[]),
+            Err(RunError::Bin(QirBinError::LinearTokenReused(0)))
+        );
+
+        // Infinite recursion halts deterministically at MAX_CALL_DEPTH.
+        let rec = "\
+QNL:SRC:1
+template $t [site=@(s0), cap=none, fuel=(2,2,2,0,64,0)]
+export fn $loop_rec(%x : Int<64>) -> (Int<64>) [site=@(s0), cap=none, fuel=(4,4,4,0,64,0)] {
+  %y : Int<64> = call($loop_rec, %x) [use=$t]
+  ret(%y) [use=$t]
+}
+";
+        assert_eq!(
+            run_qnl_qir_with_policy(rec, &[RuntimeVal::Int(0)], &[]),
+            Err(RunError::Halt(EvalHalt::Exhausted("call_depth")))
+        );
     }
 }
