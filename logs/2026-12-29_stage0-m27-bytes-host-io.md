@@ -94,4 +94,4 @@ New file (untracked, intended): `examples/06_bytes_host_io.qnl`.
 
 ## Status
 - **Status:** DONE
-- **Commit:** <pending>
+- **Commit:** 76230fa4c1cb2a112c030c9e5412bcd944e1f042
