@@ -109,4 +109,4 @@ Rules:
 | 2026-12-29_stage0-m28a-module-manifest | 2026-12-29 | stage0-m28a-module-manifest | DONE | src/src/module.rs, src/src/exposer.rs, src/src/main.rs, logs/ | 8c66a46fbeefd2d118622a67e10fa227ce817bff | logs/2026-12-29_stage0-m28a-module-manifest.md |
 | 2026-12-29_sync-and-checkpoint-v14 | 2026-12-29 | sync-and-checkpoint-v14 | DONE | docs/BOC_CONTEXT.md, README.md, logs/ | 9b57bdc069443bbdc9c28b3f82cf102a405011d7 | logs/2026-12-29_sync-and-checkpoint-v14.md |
 | 2026-12-29_stage0-m28b-op-call | 2026-12-29 | stage0-m28b-op-call | DONE | examples/07_multi_fn_call.qnl, examples/README.md, src/src/qexpr.rs, src/src/qir_bin.rs, src/src/runner.rs, logs/ | 41bfadaf26d2de6699a70c1fe4a5fe5476c57889 | logs/2026-12-29_stage0-m28b-op-call.md |
-| 2026-12-29_sync-and-checkpoint-v15 | 2026-12-29 | sync-and-checkpoint-v15 | IN_PROGRESS | docs/BOC_CONTEXT.md, README.md, logs/ | pending | logs/2026-12-29_sync-and-checkpoint-v15.md |
+| 2026-12-29_sync-and-checkpoint-v15 | 2026-12-29 | sync-and-checkpoint-v15 | DONE | docs/BOC_CONTEXT.md, README.md, logs/ | c2b3786168c2d82d98605069b74da0dff194b831 | logs/2026-12-29_sync-and-checkpoint-v15.md |
