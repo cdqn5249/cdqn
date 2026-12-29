@@ -9,6 +9,7 @@ use crate::mod_pk::{crt_recon, ModPkError, ModPkRing};
 use crate::receipt::{sha3_256, to_hex};
 use crate::qexpr::{check_qexpr, DEFAULT_MAX_SOURCE_BYTES};
 use crate::qir_bin::{
+    decode_match_subregion, encode_match_subregion, OP_MATCH, OP_VARIANT, TY_VARIANT,
     decode_loop_subregion, encode_loop_subregion, CAP_SHARE, OP_LOOP, OP_REWRITE, OP_SHARE, OP_TENSOR_IDX, TY_TENSOR,
     decode_module_qir, encode_module_qir, validate_module, ArgRef, ConstEntry, FnRec, NodeRec,
     QirBinError, QirModule, TypeEntry, ALG_SHA3_256, CAP_NONE, MODE_CHECKED, MODE_CMP_EQ,
@@ -73,6 +74,8 @@ fn type_tag_from_str(s: &str) -> u8 {
         TY_MOD_PK
     } else if t.starts_with("Tensor<") {
         TY_TENSOR
+    } else if t.starts_with("Variant<") {
+        TY_VARIANT
     } else {
         TY_TUPLE
     }
@@ -239,6 +242,479 @@ fn parse_lit_const(pb: &mut PoolBuilder, args_str: &str) -> Result<u32, RunError
         return Ok(pb.add_const(CONST_SCALED, buf));
     }
     Ok(pb.add_const(CONST_INT, val.to_le_bytes().to_vec()))
+}
+
+fn parse_lit_const_typed(
+    pb: &mut PoolBuilder,
+    args_str: &str,
+    ty_hint: &str,
+) -> Result<u32, RunError> {
+    let parts = split_top_level(args_str, ',');
+    let first = parts
+        .first()
+        .ok_or(RunError::Unsupported("empty lit()"))?
+        .trim();
+    if ty_hint.trim() == "ExactReal" {
+        if let Some((num_s, den_s)) = first.split_once('/') {
+            let n = num_s
+                .trim()
+                .parse::<i64>()
+                .map_err(|_| RunError::Unsupported("bad exact rat num"))?;
+            let d = den_s
+                .trim()
+                .parse::<i64>()
+                .map_err(|_| RunError::Unsupported("bad exact rat den"))?;
+            let mut z: i32 = 4;
+            for p in parts.iter().skip(1) {
+                if let Some(zv) = p.trim().strip_prefix("z=") {
+                    z = zv
+                        .parse::<i32>()
+                        .map_err(|_| RunError::Unsupported("bad z= in lit"))?;
+                }
+            }
+            let mut buf = Vec::with_capacity(21);
+            buf.push(2u8);
+            buf.extend_from_slice(&z.to_le_bytes());
+            buf.extend_from_slice(&n.to_le_bytes());
+            buf.extend_from_slice(&d.to_le_bytes());
+            return Ok(pb.add_const(CONST_SYMEXPR, buf));
+        }
+    }
+    parse_lit_const(pb, args_str)
+}
+
+fn scan_captured_vars(
+    body_lines: &[String],
+    ignore_names: &[&str],
+    outer_env: &HashMap<String, u32>,
+) -> Vec<String> {
+    let mut captured: Vec<String> = Vec::new();
+    for bl in body_lines {
+        let code = bl.split('#').next().unwrap_or(bl).trim();
+        if code.is_empty() || code == "}" {
+            continue;
+        }
+        let scan_slice = if let Some((_, rhs)) = code.split_once("=>") {
+            rhs
+        } else if let Some(ar) = code.strip_prefix("ret(") {
+            ar.strip_suffix(')').unwrap_or(ar)
+        } else if let Some((_, rhs)) = code.split_once('=') {
+            rhs
+        } else {
+            continue;
+        };
+        let bytes = scan_slice.as_bytes();
+        let mut idx = 0usize;
+        while idx < bytes.len() {
+            if bytes[idx] == b'%' {
+                let start = idx;
+                idx += 1;
+                while idx < bytes.len()
+                    && (bytes[idx].is_ascii_alphanumeric() || bytes[idx] == b'_')
+                {
+                    idx += 1;
+                }
+                if idx > start + 1 {
+                    let tok = &scan_slice[start..idx];
+                    if !ignore_names.contains(&tok)
+                        && outer_env.contains_key(tok)
+                        && !captured.iter().any(|c| c == tok)
+                    {
+                        captured.push(tok.to_string());
+                    }
+                }
+            } else {
+                idx += 1;
+            }
+        }
+    }
+    captured
+}
+
+fn bool3_arm_tag(pat: &str) -> Result<u16, RunError> {
+    let pt = pat.trim();
+    if pt.starts_with("False(") || pt == "False" {
+        Ok(0)
+    } else if pt.starts_with("True(") || pt == "True" {
+        Ok(1)
+    } else if pt.starts_with("Indeterminate(") || pt == "Indeterminate" {
+        Ok(2)
+    } else {
+        Err(RunError::Unsupported("unsupported match arm pattern"))
+    }
+}
+
+fn bool3_arm_payload_ty(tag: u16) -> u8 {
+    match tag {
+        0 | 1 => TY_BOOL,
+        _ => TY_BOOL3,
+    }
+}
+
+fn lower_match_region(
+    pb: &mut PoolBuilder,
+    tpl_caps: &HashMap<String, String>,
+    site_c: u32,
+    ret_tid: u32,
+    scr_name: &str,
+    match_lines: &[String],
+    match_cap_mask: u32,
+    out_tids: &[u32],
+    outer_nodes: &[NodeRec],
+    outer_env: &HashMap<String, u32>,
+) -> Result<(NodeRec, Vec<u32>), RunError> {
+    let scr_nid = *outer_env
+        .get(scr_name)
+        .ok_or(RunError::Unsupported("unknown match scrutinee"))?;
+    let captured_names = scan_captured_vars(match_lines, &[], outer_env);
+    let mut match_args = Vec::with_capacity(1 + captured_names.len());
+    match_args.push(ArgRef {
+        is_node: 1,
+        idx: scr_nid,
+    });
+    for cn in &captured_names {
+        match_args.push(ArgRef {
+            is_node: 1,
+            idx: outer_env[cn],
+        });
+    }
+
+    let line_refs: Vec<&str> = match_lines.iter().map(|s| s.as_str()).collect();
+    let mut arms: Vec<(u16, Vec<NodeRec>)> = Vec::new();
+    let mut j = 0usize;
+    while j < line_refs.len() {
+        let raw = line_refs[j];
+        let trimmed = raw.split('#').next().unwrap_or(raw).trim();
+        if trimmed.is_empty() || trimmed == "}" {
+            j += 1;
+            continue;
+        }
+        let (pat, arm_rhs) = trimmed
+            .split_once("=>")
+            .ok_or(RunError::Unsupported("expected => in match arm"))?;
+        let tag = bool3_arm_tag(pat)?;
+        let arm_bind = if let (Some(o), Some(c)) = (pat.find('('), pat.find(')')) {
+            pat[o + 1..c].trim().to_string()
+        } else {
+            "%_".to_string()
+        };
+        let arm_rhs_t = arm_rhs.trim();
+
+        // Build arm body header OP_CONSTs: [arm_bind, captured_names...].
+        let mut body_nodes: Vec<NodeRec> = Vec::new();
+        let mut body_env: HashMap<String, u32> = HashMap::new();
+        {
+            let b_tid = pb.add_type(bool3_arm_payload_ty(tag));
+            let b_c = pb.add_const(CONST_UTF8, arm_bind.as_bytes().to_vec());
+            let nid = body_nodes.len() as u32;
+            body_nodes.push(NodeRec {
+                out_ty_ids: vec![b_tid],
+                opcode: OP_CONST,
+                mode: MODE_NONE,
+                args: vec![ArgRef {
+                    is_node: 0,
+                    idx: b_c,
+                }],
+                site_const: site_c,
+                cap_mask: match_cap_mask,
+                fuel: [1, 1, 1, 0, 64, 0],
+                sub_region: vec![],
+            });
+            if arm_bind != "%_" {
+                body_env.insert(arm_bind, nid);
+            }
+        }
+        for cn in &captured_names {
+            let outer_nid = outer_env[cn];
+            let outer_ty = outer_nodes[outer_nid as usize].out_ty_ids[0];
+            let cname = pb.add_const(CONST_UTF8, cn.as_bytes().to_vec());
+            let nid = body_nodes.len() as u32;
+            body_nodes.push(NodeRec {
+                out_ty_ids: vec![outer_ty],
+                opcode: OP_CONST,
+                mode: MODE_NONE,
+                args: vec![ArgRef {
+                    is_node: 0,
+                    idx: cname,
+                }],
+                site_const: site_c,
+                cap_mask: match_cap_mask,
+                fuel: [1, 1, 1, 0, 64, 0],
+                sub_region: vec![],
+            });
+            body_env.insert(cn.clone(), nid);
+        }
+
+        if arm_rhs_t == "{" || arm_rhs_t.ends_with('{') {
+            let (arm_lines, arm_end) = collect_brace_block(&line_refs, j)?;
+            let mut k = 0usize;
+            while k < arm_lines.len() {
+                let al = &arm_lines[k];
+                let ac = strip_comment_and_card(al);
+                if ac.is_empty() || ac == "}" {
+                    k += 1;
+                    continue;
+                }
+                let acap = cap_mask_from_card(extract_card_str(al), tpl_caps);
+                if let Some(after_r) = ac.strip_prefix("ret(") {
+                    let inner = after_r
+                        .strip_suffix(')')
+                        .ok_or(RunError::Unsupported("bad arm ret()"))?;
+                    let mut r_args = Vec::new();
+                    for a in split_top_level(inner, ',') {
+                        let nid = *body_env
+                            .get(a.trim())
+                            .ok_or(RunError::Unsupported("unknown arm ret arg"))?;
+                        r_args.push(ArgRef {
+                            is_node: 1,
+                            idx: nid,
+                        });
+                    }
+                    body_nodes.push(NodeRec {
+                        out_ty_ids: vec![ret_tid],
+                        opcode: OP_RET,
+                        mode: MODE_NONE,
+                        args: r_args,
+                        site_const: site_c,
+                        cap_mask: acap,
+                        fuel: [1, 1, 1, 0, 64, 0],
+                        sub_region: vec![],
+                    });
+                    k += 1;
+                    continue;
+                }
+                let (blhs, bafter) = ac
+                    .split_once(':')
+                    .ok_or(RunError::Unsupported("expected : in match arm"))?;
+                let (bty, brhs) = bafter
+                    .split_once('=')
+                    .ok_or(RunError::Unsupported("expected = in match arm"))?;
+                let brhs_t = brhs.trim();
+                let mut bout_tids = Vec::new();
+                for t in split_top_level(bty, ',') {
+                    bout_tids.push(pb.add_type_str(&t)?);
+                }
+                let blhs_vars = split_top_level(blhs, ',');
+
+                if let Some(sub_m) = brhs_t.strip_prefix("match(") {
+                    let p_c = sub_m
+                        .find(')')
+                        .ok_or(RunError::Unsupported("bad nested match()"))?;
+                    let sub_scr = sub_m[..p_c].trim();
+                    let arm_refs: Vec<&str> = arm_lines.iter().map(|s| s.as_str()).collect();
+                    let (sub_lines, sub_end) = collect_brace_block(&arm_refs, k)?;
+                    let sub_cap = cap_mask_from_card(extract_card_str(arm_refs[sub_end]), tpl_caps);
+                    let (mnode, _) = lower_match_region(
+                        pb,
+                        tpl_caps,
+                        site_c,
+                        ret_tid,
+                        sub_scr,
+                        &sub_lines,
+                        sub_cap,
+                        &bout_tids,
+                        &body_nodes,
+                        &body_env,
+                    )?;
+                    let mnid = body_nodes.len() as u32;
+                    body_nodes.push(mnode);
+                    if blhs_vars.len() == 1 {
+                        body_env.insert(blhs_vars[0].clone(), mnid);
+                    } else {
+                        for (slot, var) in blhs_vars.iter().enumerate() {
+                            let slot_c =
+                                pb.add_const(CONST_INT, (slot as i64).to_le_bytes().to_vec());
+                            let pnid = body_nodes.len() as u32;
+                            body_nodes.push(NodeRec {
+                                out_ty_ids: vec![bout_tids[slot]],
+                                opcode: OP_PROJ,
+                                mode: MODE_NONE,
+                                args: vec![
+                                    ArgRef {
+                                        is_node: 1,
+                                        idx: mnid,
+                                    },
+                                    ArgRef {
+                                        is_node: 0,
+                                        idx: slot_c,
+                                    },
+                                ],
+                                site_const: site_c,
+                                cap_mask: sub_cap,
+                                fuel: [1, 1, 1, 0, 64, 0],
+                                sub_region: vec![],
+                            });
+                            body_env.insert(var.clone(), pnid);
+                        }
+                    }
+                    k = sub_end + 1;
+                    continue;
+                }
+
+                let op_o = brhs_t
+                    .find('(')
+                    .ok_or(RunError::Unsupported("expected op in match arm"))?;
+                let op_c = brhs_t
+                    .rfind(')')
+                    .ok_or(RunError::Unsupported("missing ) in match arm"))?;
+                let bop_name = brhs_t[..op_o].trim();
+                let bop_args_s = &brhs_t[op_o + 1..op_c];
+                let (bop, bmode, mut bargs) = match bop_name {
+                    "variant" => (OP_VARIANT, MODE_NONE, Vec::new()),
+                    "refine" => (OP_REFINE, MODE_NONE, Vec::new()),
+                    "cmp_gt" => (OP_CMP, MODE_CMP_GT, Vec::new()),
+                    "cmp_lt" => (OP_CMP, MODE_CMP_LT, Vec::new()),
+                    "cmp_eq" => (OP_CMP, MODE_CMP_EQ, Vec::new()),
+                    "sub_chk" => (OP_SUB, MODE_CHECKED, Vec::new()),
+                    "add_chk" => (OP_ADD, MODE_CHECKED, Vec::new()),
+                    _ => return Err(RunError::Unsupported("unsupported op in match arm")),
+                };
+                for (ai, a) in split_top_level(bop_args_s, ',').iter().enumerate() {
+                    let at = a.trim();
+                    if bop_name == "variant" && ai == 0 {
+                        let cid = pb.add_const(CONST_UTF8, at.as_bytes().to_vec());
+                        bargs.push(ArgRef {
+                            is_node: 0,
+                            idx: cid,
+                        });
+                    } else if at.starts_with('%') {
+                        let nid = *body_env
+                            .get(at)
+                            .ok_or(RunError::Unsupported("unknown match arm %arg"))?;
+                        bargs.push(ArgRef {
+                            is_node: 1,
+                            idx: nid,
+                        });
+                    } else {
+                        let v = at
+                            .parse::<i64>()
+                            .map_err(|_| RunError::Unsupported("bad match arm literal"))?;
+                        let cid = pb.add_const(CONST_INT, v.to_le_bytes().to_vec());
+                        bargs.push(ArgRef {
+                            is_node: 0,
+                            idx: cid,
+                        });
+                    }
+                }
+                let bnid = body_nodes.len() as u32;
+                body_nodes.push(NodeRec {
+                    out_ty_ids: bout_tids.clone(),
+                    opcode: bop,
+                    mode: bmode,
+                    args: bargs,
+                    site_const: site_c,
+                    cap_mask: acap,
+                    fuel: [1, 1, 1, 0, 64, 0],
+                    sub_region: vec![],
+                });
+                if blhs_vars.len() == 1 {
+                    body_env.insert(blhs_vars[0].clone(), bnid);
+                } else {
+                    for (slot, var) in blhs_vars.iter().enumerate() {
+                        let slot_c =
+                            pb.add_const(CONST_INT, (slot as i64).to_le_bytes().to_vec());
+                        let pnid = body_nodes.len() as u32;
+                        body_nodes.push(NodeRec {
+                            out_ty_ids: vec![bout_tids[slot]],
+                            opcode: OP_PROJ,
+                            mode: MODE_NONE,
+                            args: vec![
+                                ArgRef {
+                                    is_node: 1,
+                                    idx: bnid,
+                                },
+                                ArgRef {
+                                    is_node: 0,
+                                    idx: slot_c,
+                                },
+                            ],
+                            site_const: site_c,
+                            cap_mask: acap,
+                            fuel: [1, 1, 1, 0, 64, 0],
+                            sub_region: vec![],
+                        });
+                        body_env.insert(var.clone(), pnid);
+                    }
+                }
+                k += 1;
+            }
+            arms.push((tag, body_nodes));
+            j = arm_end + 1;
+        } else {
+            // Inline single-expression arm, e.g. `True(%b) => variant(Exact, %b)`.
+            let op_o = arm_rhs_t
+                .find('(')
+                .ok_or(RunError::Unsupported("bad inline match arm"))?;
+            let op_c = arm_rhs_t
+                .rfind(')')
+                .ok_or(RunError::Unsupported("bad inline match arm"))?;
+            let bop_name = arm_rhs_t[..op_o].trim();
+            let bop_args_s = &arm_rhs_t[op_o + 1..op_c];
+            if bop_name != "variant" {
+                return Err(RunError::Unsupported("inline match arm supports variant only"));
+            }
+            let mut bargs = Vec::new();
+            for (ai, a) in split_top_level(bop_args_s, ',').iter().enumerate() {
+                let at = a.trim();
+                if ai == 0 {
+                    let cid = pb.add_const(CONST_UTF8, at.as_bytes().to_vec());
+                    bargs.push(ArgRef {
+                        is_node: 0,
+                        idx: cid,
+                    });
+                } else {
+                    let nid = *body_env
+                        .get(at)
+                        .ok_or(RunError::Unsupported("unknown inline arm %arg"))?;
+                    bargs.push(ArgRef {
+                        is_node: 1,
+                        idx: nid,
+                    });
+                }
+            }
+            let v_nid = body_nodes.len() as u32;
+            body_nodes.push(NodeRec {
+                out_ty_ids: vec![out_tids[0]],
+                opcode: OP_VARIANT,
+                mode: MODE_NONE,
+                args: bargs,
+                site_const: site_c,
+                cap_mask: match_cap_mask,
+                fuel: [1, 1, 1, 0, 64, 0],
+                sub_region: vec![],
+            });
+            body_nodes.push(NodeRec {
+                out_ty_ids: vec![ret_tid],
+                opcode: OP_RET,
+                mode: MODE_NONE,
+                args: vec![ArgRef {
+                    is_node: 1,
+                    idx: v_nid,
+                }],
+                site_const: site_c,
+                cap_mask: match_cap_mask,
+                fuel: [1, 1, 1, 0, 64, 0],
+                sub_region: vec![],
+            });
+            arms.push((tag, body_nodes));
+            j += 1;
+        }
+    }
+
+    let sub_region = encode_match_subregion(&arms);
+    Ok((
+        NodeRec {
+            out_ty_ids: out_tids.to_vec(),
+            opcode: OP_MATCH,
+            mode: MODE_NONE,
+            args: match_args,
+            site_const: site_c,
+            cap_mask: match_cap_mask,
+            fuel: [1, 1, 1, 0, 64, 0],
+            sub_region,
+        },
+        out_tids.to_vec(),
+    ))
 }
 
 /// Lowers a straight-line 02-v4 Qexpr function into a Spec 16 QirModule.
@@ -658,6 +1134,58 @@ pub fn lower_qexpr_to_qir(src: &str) -> Result<QirModule, RunError> {
             i = end_idx + 1;
             continue;
         }
+        if let Some(after_match) = rhs_t.strip_prefix("match(") {
+            let p_c = after_match
+                .find(')')
+                .ok_or(RunError::Unsupported("bad match()"))?;
+            let scr_name = after_match[..p_c].trim();
+            let (match_lines, end_idx) = collect_brace_block(&lines, i)?;
+            let match_cap_mask = cap_mask_from_card(extract_card_str(lines[end_idx]), &tpl_caps);
+            let (mnode, m_tids) = lower_match_region(
+                &mut pb,
+                &tpl_caps,
+                site_c,
+                ret_tid,
+                scr_name,
+                &match_lines,
+                match_cap_mask,
+                &out_tids,
+                &nodes,
+                &env,
+            )?;
+            let op_nid = nodes.len() as u32;
+            nodes.push(mnode);
+            if lhs_vars.len() == 1 {
+                env.insert(lhs_vars[0].clone(), op_nid);
+            } else {
+                for (slot, var) in lhs_vars.iter().enumerate() {
+                    let slot_c = pb.add_const(CONST_INT, (slot as i64).to_le_bytes().to_vec());
+                    let proj_nid = nodes.len() as u32;
+                    nodes.push(NodeRec {
+                        out_ty_ids: vec![m_tids[slot]],
+                        opcode: OP_PROJ,
+                        mode: MODE_NONE,
+                        args: vec![
+                            ArgRef {
+                                is_node: 1,
+                                idx: op_nid,
+                            },
+                            ArgRef {
+                                is_node: 0,
+                                idx: slot_c,
+                            },
+                        ],
+                        site_const: site_c,
+                        cap_mask: match_cap_mask,
+                        fuel: [1, 1, 1, 0, 64, 0],
+                        sub_region: vec![],
+                    });
+                    env.insert(var.clone(), proj_nid);
+                }
+            }
+            i = end_idx + 1;
+            continue;
+        }
         let op_open = rhs_t
             .find('(')
             .ok_or(RunError::Unsupported("expected op(...)"))?;
@@ -669,7 +1197,7 @@ pub fn lower_qexpr_to_qir(src: &str) -> Result<QirModule, RunError> {
 
         let (opcode, mode, mut op_args) = match op_name {
             "lit" => {
-                let cid = parse_lit_const(&mut pb, args_str)?;
+                let cid = parse_lit_const_typed(&mut pb, args_str, ty_part)?;
                 (
                     OP_CONST,
                     MODE_NONE,
@@ -851,21 +1379,62 @@ fn eval_const(c: &ConstEntry) -> Result<RuntimeVal, RunError> {
             ))
         }
         CONST_SYMEXPR => {
+            let kind = c
+                .data
+                .first()
+                .copied()
+                .ok_or(RunError::Unsupported("truncated const entry"))?;
             let z = read_i32_le(&c.data, 1)?;
             if !(0..=24).contains(&z) {
                 return Err(RunError::Halt(EvalHalt::Exhausted("z_max")));
             }
-            let (e_lo, e_hi) = e_enclosure(8).map_err(RunError::Halt)?;
-            let (lo, _) = e_lo.to_dyadic_bracket(z).map_err(RunError::Halt)?;
-            let (_, hi) = e_hi.to_dyadic_bracket(z).map_err(RunError::Halt)?;
-            Ok(RuntimeVal::ExactReal {
-                z,
-                lo,
-                hi,
-                is_e: true,
-            })
+            if kind == 1 {
+                let (e_lo, e_hi) = e_enclosure(8).map_err(RunError::Halt)?;
+                let (lo, _) = e_lo.to_dyadic_bracket(z).map_err(RunError::Halt)?;
+                let (_, hi) = e_hi.to_dyadic_bracket(z).map_err(RunError::Halt)?;
+                Ok(RuntimeVal::ExactReal {
+                    z,
+                    lo,
+                    hi,
+                    is_e: true,
+                })
+            } else if kind == 2 {
+                let n = read_i64_le(&c.data, 5)? as i128;
+                let d = read_i64_le(&c.data, 13)? as i128;
+                let r = Rat::new(n, d).map_err(RunError::Halt)?;
+                let (lo, hi) = r.to_dyadic_bracket(z).map_err(RunError::Halt)?;
+                Ok(RuntimeVal::ExactReal {
+                    z,
+                    lo,
+                    hi,
+                    is_e: false,
+                })
+            } else {
+                Err(RunError::Unsupported("unknown symexpr const tag"))
+            }
         }
         _ => Err(RunError::Unsupported("unexpected const kind")),
+    }
+}
+
+fn eval_const_meta(c: &ConstEntry) -> Option<ExactMeta> {
+    if c.kind != CONST_SYMEXPR {
+        return None;
+    }
+    match c.data.first().copied()? {
+        1 => Some(ExactMeta {
+            is_e: true,
+            offset_rat: None,
+        }),
+        2 => {
+            let n = read_i64_le(&c.data, 5).ok()? as i128;
+            let d = read_i64_le(&c.data, 13).ok()? as i128;
+            Some(ExactMeta {
+                is_e: false,
+                offset_rat: Some((n, d)),
+            })
+        }
+        _ => None,
     }
 }
 
@@ -996,6 +1565,7 @@ fn exec_nodes_traced(
     nodes: &[NodeRec],
     param_count: usize,
     inputs: &[RuntimeVal],
+    meta_in: &[Option<ExactMeta>],
     rule_revoked: &[&str],
 ) -> (Result<Vec<RuntimeVal>, RunError>, usize) {
     if inputs.len() != param_count {
@@ -1009,6 +1579,14 @@ fn exec_nodes_traced(
     }
 
     let mut vals: Vec<RuntimeVal> = Vec::with_capacity(nodes.len());
+    let mut meta_vals: Vec<Option<ExactMeta>> = Vec::with_capacity(nodes.len());
+    let read_meta = |a: &ArgRef, mv: &[Option<ExactMeta>]| -> Option<ExactMeta> {
+        if a.is_node == 1 {
+            mv.get(a.idx as usize).copied().flatten()
+        } else {
+            m.const_pool.get(a.idx as usize).and_then(eval_const_meta)
+        }
+    };
     let mut param_cursor = 0usize;
     let mut nodes_executed = 0usize;
 
@@ -1022,13 +1600,16 @@ fn exec_nodes_traced(
 
     for n in nodes {
         nodes_executed += 1;
+        let mut out_meta: Option<ExactMeta> = None;
         let out = match n.opcode {
             OP_CONST => {
                 if param_cursor < param_count {
+                    out_meta = meta_in.get(param_cursor).copied().flatten();
                     let pv = inputs[param_cursor].clone();
                     param_cursor += 1;
                     pv
                 } else {
+                    out_meta = eval_const_meta(&m.const_pool[n.args[0].idx as usize]);
                     match eval_const(&m.const_pool[n.args[0].idx as usize]) {
                         Ok(v) => v,
                         Err(e) => return (Err(e), nodes_executed),
@@ -1068,7 +1649,13 @@ fn exec_nodes_traced(
                     Err(e) => return (Err(e), nodes_executed),
                 };
                 match tup {
-                    RuntimeVal::Tuple(elems) => elems[slot].clone(),
+                    RuntimeVal::Tuple(elems) => {
+                        let v = elems[slot].clone();
+                        if slot == 0 && n.args[0].is_node == 1 {
+                            out_meta = meta_vals.get(n.args[0].idx as usize).copied().flatten();
+                        }
+                        v
+                    }
                     _ => return (Err(RunError::Unsupported("proj on non-tuple")), nodes_executed),
                 }
             }
@@ -1091,6 +1678,36 @@ fn exec_nodes_traced(
                             return (Err(RunError::Halt(EvalHalt::Exhausted("steps"))), nodes_executed);
                         }
                         RuntimeVal::Fuel(f_rem - c)
+                    }
+                    (
+                        RuntimeVal::ExactReal {
+                            z: az,
+                            lo: alo,
+                            hi: ahi,
+                            is_e: ae,
+                        },
+                        RuntimeVal::ExactReal {
+                            lo: blo, hi: bhi, ..
+                        },
+                        OP_SUB,
+                        MODE_CHECKED,
+                    ) => {
+                        let am = read_meta(&n.args[0], &meta_vals);
+                        let bm = read_meta(&n.args[1], &meta_vals);
+                        if let (Some(a_m), Some(b_m)) = (am, bm) {
+                            if a_m.is_e && !b_m.is_e {
+                                out_meta = Some(ExactMeta {
+                                    is_e: true,
+                                    offset_rat: b_m.offset_rat,
+                                });
+                            }
+                        }
+                        RuntimeVal::ExactReal {
+                            z: az,
+                            lo: alo - bhi,
+                            hi: ahi - blo,
+                            is_e: ae,
+                        }
                     }
                     (RuntimeVal::Int(a), RuntimeVal::Int(b), OP_ADD, MODE_CHECKED) => match a.checked_add(b) {
                         Some(v) => RuntimeVal::Int(v),
@@ -1180,6 +1797,7 @@ fn exec_nodes_traced(
                     Ok(b) => b,
                     Err(e) => return (Err(RunError::Halt(e)), nodes_executed),
                 };
+                out_meta = Some(ExactMeta { is_e: false, offset_rat: Some((r.num, r.den)) });
                 RuntimeVal::ExactReal { z, lo, hi, is_e: false }
             }
             OP_REFINE => {
@@ -1203,27 +1821,32 @@ fn exec_nodes_traced(
                 if !(0..=24).contains(&target_z) {
                     return (Err(RunError::Halt(EvalHalt::Exhausted("z_max"))), nodes_executed);
                 }
-                match er {
-                    RuntimeVal::ExactReal { is_e: true, .. } => {
-                        let (e_lo, e_hi) = match e_enclosure(8) {
-                            Ok(pair) => pair,
-                            Err(e) => return (Err(RunError::Halt(e)), nodes_executed),
-                        };
-                        let (lo, _) = match e_lo.to_dyadic_bracket(target_z) {
-                            Ok(b) => b,
-                            Err(e) => return (Err(RunError::Halt(e)), nodes_executed),
-                        };
-                        let (_, hi) = match e_hi.to_dyadic_bracket(target_z) {
-                            Ok(b) => b,
-                            Err(e) => return (Err(RunError::Halt(e)), nodes_executed),
-                        };
-                        RuntimeVal::Tuple(vec![
-                            RuntimeVal::ExactReal { z: target_z, lo, hi, is_e: true },
-                            RuntimeVal::Fuel(f_rem - 1),
-                        ])
+                let em = read_meta(&n.args[0], &meta_vals).unwrap_or(match er {
+                    RuntimeVal::ExactReal { is_e: true, .. } => ExactMeta {
+                        is_e: true,
+                        offset_rat: None,
+                    },
+                    _ => {
+                        return (
+                            Err(RunError::Unsupported("refine missing exact meta")),
+                            nodes_executed,
+                        );
                     }
-                    _ => return (Err(RunError::Unsupported("refine only supports e in Stage-0")), nodes_executed),
-                }
+                });
+                let (lo, hi) = match eval_exact_enclosure(em, target_z) {
+                    Ok(b) => b,
+                    Err(e) => return (Err(e), nodes_executed),
+                };
+                out_meta = Some(em);
+                RuntimeVal::Tuple(vec![
+                    RuntimeVal::ExactReal {
+                        z: target_z,
+                        lo,
+                        hi,
+                        is_e: em.is_e,
+                    },
+                    RuntimeVal::Fuel(f_rem - 1),
+                ])
             }
             OP_MOD_ADD | OP_MOD_SUB | OP_MOD_MUL | OP_MOD_NEG | OP_MOD_INV | OP_MOD_POW
             | OP_BAL | OP_VP_K | OP_HENSEL_STEP | OP_CRT_PAIR => {
@@ -1320,8 +1943,14 @@ fn exec_nodes_traced(
                     body_in.extend(state_vals.iter().cloned());
                     body_in.push(RuntimeVal::Int(iter as i64));
                     body_in.extend(captured_vals.iter().cloned());
-                    let (bres, bexec) =
-                        exec_nodes_traced(m, &body, header_cnt, &body_in, rule_revoked);
+                    let (bres, bexec) = exec_nodes_traced(
+                        m,
+                        &body,
+                        header_cnt,
+                        &body_in,
+                        &vec![None; header_cnt],
+                        rule_revoked,
+                    );
                     nodes_executed += bexec;
                     match bres {
                         Ok(next_state) => state_vals = next_state,
@@ -1329,6 +1958,94 @@ fn exec_nodes_traced(
                     }
                 }
                 RuntimeVal::Tuple(state_vals)
+            }
+            OP_VARIANT => {
+                let tag_bytes = match m.const_pool.get(n.args[0].idx as usize) {
+                    Some(c) if c.kind == CONST_UTF8 => &c.data,
+                    _ => {
+                        return (
+                            Err(RunError::Unsupported("variant expects utf8 tag")),
+                            nodes_executed,
+                        );
+                    }
+                };
+                let tag = match std::str::from_utf8(tag_bytes) {
+                    Ok(s) => s.to_string(),
+                    Err(_) => {
+                        return (
+                            Err(RunError::Unsupported("variant tag utf8")),
+                            nodes_executed,
+                        );
+                    }
+                };
+                let payload = match read_arg(&n.args[1], &vals) {
+                    Ok(v) => v,
+                    Err(e) => return (Err(e), nodes_executed),
+                };
+                RuntimeVal::Variant {
+                    tag,
+                    payload: Box::new(payload),
+                }
+            }
+            OP_MATCH => {
+                let arms = match decode_match_subregion(&n.sub_region) {
+                    Ok(a) => a,
+                    Err(e) => return (Err(RunError::Bin(e)), nodes_executed),
+                };
+                let scr = match read_arg(&n.args[0], &vals) {
+                    Ok(v) => v,
+                    Err(e) => return (Err(e), nodes_executed),
+                };
+                let (want_tag, arm_payload) = match scr {
+                    RuntimeVal::Bool3(1, _, _) => (1u16, RuntimeVal::Bool(true)),
+                    RuntimeVal::Bool3(0, _, _) => (0u16, RuntimeVal::Bool(false)),
+                    RuntimeVal::Bool3(_, lo, hi) => (2u16, RuntimeVal::Bool3(2, lo, hi)),
+                    _ => {
+                        return (
+                            Err(RunError::Unsupported("match expects Bool3")),
+                            nodes_executed,
+                        );
+                    }
+                };
+                let Some((_t, body)) = arms.iter().find(|(t, _)| *t == want_tag) else {
+                    return (
+                        Err(RunError::Unsupported("non-exhaustive match")),
+                        nodes_executed,
+                    );
+                };
+                let header_cnt = n.args.len(); // [scr_payload, captured...]
+                let mut arm_in = Vec::with_capacity(header_cnt);
+                let mut arm_meta = Vec::with_capacity(header_cnt);
+                arm_in.push(arm_payload);
+                arm_meta.push(None);
+                for a in &n.args[1..] {
+                    match read_arg(a, &vals) {
+                        Ok(v) => arm_in.push(v),
+                        Err(e) => return (Err(e), nodes_executed),
+                    }
+                    arm_meta.push(read_meta(a, &meta_vals));
+                }
+                let (ares, aexec) =
+                    exec_nodes_traced(m, body, header_cnt, &arm_in, &arm_meta, rule_revoked);
+                nodes_executed += aexec;
+                match ares {
+                    Ok(mut out_v) => {
+                        if n.out_ty_ids.len() == 1 {
+                            match out_v.pop() {
+                                Some(single) => single,
+                                None => {
+                                    return (
+                                        Err(RunError::Unsupported("empty match arm return")),
+                                        nodes_executed,
+                                    );
+                                }
+                            }
+                        } else {
+                            RuntimeVal::Tuple(out_v)
+                        }
+                    }
+                    Err(e) => return (Err(e), nodes_executed),
+                }
             }
             OP_RET => {
                 let mut ret_vals = Vec::with_capacity(n.args.len());
@@ -1343,6 +2060,7 @@ fn exec_nodes_traced(
             _ => return (Err(RunError::Unsupported("unsupported runtime opcode")), nodes_executed),
         };
         vals.push(out);
+        meta_vals.push(out_meta);
     }
 
     (Err(RunError::Unsupported("function ended without ret()")), nodes_executed)
@@ -1357,7 +2075,14 @@ fn exec_qir_module_traced(
         Some(f) => f,
         None => return (Err(RunError::Unsupported("empty fn_pool")), 0),
     };
-    exec_nodes_traced(m, &f.nodes, f.param_ty_ids.len(), inputs, rule_revoked)
+    exec_nodes_traced(
+        m,
+        &f.nodes,
+        f.param_ty_ids.len(),
+        inputs,
+        &vec![None; f.param_ty_ids.len()],
+        rule_revoked,
+    )
 }
 
 /// Executes a decoded + validated Spec 16 QirModule's first function.

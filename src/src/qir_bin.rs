@@ -424,6 +424,42 @@ pub(crate) fn decode_loop_subregion(bytes: &[u8]) -> Result<(u64, Vec<NodeRec>),
     Ok((iters, body))
 }
 
+pub(crate) fn encode_match_subregion(arms: &[(u16, Vec<NodeRec>)]) -> Vec<u8> {
+    let mut sr = Vec::new();
+    put_u16(&mut sr, arms.len() as u16);
+    for (tag, body) in arms {
+        put_u16(&mut sr, *tag);
+        put_u32(&mut sr, body.len() as u32);
+        for bn in body {
+            encode_node(&mut sr, bn);
+        }
+    }
+    sr
+}
+
+pub(crate) fn decode_match_subregion(
+    bytes: &[u8],
+) -> Result<Vec<(u16, Vec<NodeRec>)>, QirBinError> {
+    let mut sr = Reader::new(bytes);
+    let raw_arms = sr.u16()? as usize;
+    let arm_cnt = sr.checked_count(raw_arms, 6)?;
+    let mut arms = Vec::with_capacity(arm_cnt);
+    for _ in 0..arm_cnt {
+        let tag = sr.u16()?;
+        let raw_body = sr.u32()? as usize;
+        let body_cnt = sr.checked_count(raw_body, 65)?;
+        let mut body = Vec::with_capacity(body_cnt);
+        for _ in 0..body_cnt {
+            body.push(decode_node(&mut sr, &[])?);
+        }
+        arms.push((tag, body));
+    }
+    if sr.pos != bytes.len() {
+        return Err(QirBinError::InvalidTag("trailing match sub_region bytes"));
+    }
+    Ok(arms)
+}
+
 fn validate_nodes(
     m: &QirModule,
     nodes: &[NodeRec],
@@ -463,6 +499,12 @@ fn validate_nodes(
         if n.opcode == OP_LOOP {
             let (_iters, body) = decode_loop_subregion(&n.sub_region)?;
             total += validate_nodes(m, &body, n.cap_mask, is_mcu, depth + 1)?;
+        }
+        if n.opcode == OP_MATCH {
+            let arms = decode_match_subregion(&n.sub_region)?;
+            for (_tag, body) in &arms {
+                total += validate_nodes(m, body, n.cap_mask, is_mcu, depth + 1)?;
+            }
         }
 
         let mut produces_linear = false;
