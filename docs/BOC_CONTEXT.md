@@ -20,8 +20,10 @@ When choosing between valid implementation or specification options:
 ## 3. Architectural & Process Rules (Locked)
 - **Specs `00`?`20` frozen:** No new `spec/*.md` files without explicit `OVERRIDE_SPEC` while Stage-0 catches up.
 - **Strict Executor-Only Policy (`logs/PREAMBLE.md`):** Automated executors apply only exact verbatim edits, never invent fixes/workarounds or silence warnings (`#[allow(...)]` / dummy calls), and report raw unfiltered stdout/stderr + exit codes.
-- **Workflow telemetry over unit-test count:** Prioritize end-to-end monitored CLI runs (`qir_bytes`, `qir_sha3`, `validated_nodes`, `caps_checked`, `nodes_executed`, `steps_spent`, `lower_us`, `validate_us`, `exec_us`, `outcome`, `reject_code`, `--write-receipt`).
+- **Workflow telemetry over unit-test count:** Prioritize end-to-end monitored CLI runs (`qir_bytes`, `qir_sha3`, `validated_nodes`, `caps_checked`, `nodes_executed`, `steps_spent`, `lower_us`, `validate_us`, `exec_us`, `io_bytes`, `outcome`, `reject_code`, `--write-receipt`).
 - **Single execution pipeline:** Dual-path `exec_qnl_structured` permanently retired (`M26`, `46d781d`). All `*.qnl` execution goes through `lower_qexpr_to_qir ? encode/decode_module_qir ? validate_module ? exec_qir_module_traced`.
+- **Unified Module Manifest (`M28a`, `8c66a46`):** Keep per-Qn `QnCard` hashes minimal/cache-invariant; surface module-level `Dependencies / Capabilities / Constraints / Lineage / Limitations` once per module at the top of `expose <file> [summary|audit]`.
+- **`Constraints` vs `Limitations`:** Keep distinct (`Constraints` = enforceable budgets/invariants; `Limitations` = inherent G?del/Richardson/silicon boundaries).
 - **`Anchor` = `A7` only:** Data-dependency dominance node (`Down_dep(%a)`, `Spec 04 v3` ?2.A.2). Competing `anchor` term discarded.
 - **Human UI deferred (pure `qnlang` only):** No HTML/JS/browser renderer; UI waits until `qnlangc` matures (`Qn ? Qn` + minimal `Spec 16 v2` host sink).
 - **Built-in agent docs in `exposer`:** Offline `guide` and `op-sig [name]` live in `exposer.rs`.
@@ -37,14 +39,16 @@ When choosing between valid implementation or specification options:
 ## 5. Current Verified Baseline (as of `2026-12-29`)
 - **Specs:** `00`?`20` active (`08` local-only), incl. `11.v3`, `16.v2`, `17.v2` (`d3cac0a`), `18.v2` (`3d0dcfd`), `19.v1` (`81cb236`), `20.v1` (`413b252`).
 - **Lean 4 (`proofs/`):** 4 pure-`Init` files incl. `qn_qm_mod_pk.lean` (`8b7a2a8`).
-- **Fixtures (`examples/01`?`05`):** All 5 run through `check` / `expose` / `QNL\0QIR` `run`:
-  - `01_div_qr_exact_int.qnl` (`qir_sha3=0x79112cf9dff5a37b`), `02_exact_real_refine_e.qnl` (`0xa788400308628aa1`), `03_tensor_share_loop.qnl` (`0xa8ccaa06f50fe143`), `04_mod_pk_hensel.qnl` (`0xbdde96783cc4124d`), `05_crt_wrap_sat_audit.qnl` (`0x6931bfb4d276d84e`, counter-validation).
-- **Stage-0 `src/` (`58/58` tests, `M19`?`M26` + `ex05`):**
-  - `M20` (`09e984b`), `M21` (`04d9831`), `M21b` (`fc692dc`): `PREAMBLE.md` raw-output + strict executor-only guards; structured `run` telemetry (`lower_us`/`validate_us`/`exec_us`, `nodes_executed`, `steps_spent`, `outcome`, `reject_code`).
-  - `M22` (`520ea9c`), `M24` (`35d419e`), `M25` (`7e9cf74`), `M26` (`46d781d`): `Mod[p,k]`, `OP_LOOP`/`OP_TENSOR_IDX`/`OP_REWRITE`/`OP_SHARE`, `OP_VARIANT`/`OP_MATCH`/`ExactReal` `e - r` lowered & executed on `QNL\0QIR`; per-slot `OP_PROJ` linear check; dual-path `exec_qnl_structured` retired (`+41/?563` lines).
-  - `M23` (`eb4a0a5`): `run --write-receipt <path>` appends hash-chained `QNL:RCP:1` records (`Val`/`Trap`/`Reject`), verified via `expose-full-demo --receipt` (`records=4` on `ex05` `257acd7`).
-- **Tracked Stage-0 Gaps / Next `qir:v1` Freeze Blockers:**
-  1. `ModPkError::ExhaustedFuel` currently reports `outcome=Reject` (`ModPk(ExhaustedFuel)`) instead of `outcome=Trap` (`Exhausted(steps)`).
-  2. `sub_wrap`/`sub_sat`/`mul_wrap`/`mul_sat` lower in `lower_qexpr_to_qir` but are unimplemented in `exec_nodes_traced`.
-  3. `expose-full-demo --receipt` verifies chain integrity without cross-checking `record.qir_sha3` vs exposed module.
-  4. `Bytes<N>` + Host I/O (`0x30?0x33`), `OP_CALL` (`0x0E`) multi-fn validation/execution, variant-scrutinee `OP_MATCH`, `tensor_mk`/`contract`, and per-card `b_max`/`z_max` enforcement.
+- **Fixtures (`examples/01`?`06`):** All 6 run through `check` / `expose` (with Module Manifest) / single `QNL\0QIR` `run`:
+  - `01_div_qr_exact_int.qnl` (`qir_sha3=0x79112cf9dff5a37b`), `02_exact_real_refine_e.qnl` (`0xa788400308628aa1`), `03_tensor_share_loop.qnl` (`0xa8ccaa06f50fe143`), `04_mod_pk_hensel.qnl` (`0xbdde96783cc4124d`), `05_crt_wrap_sat_audit.qnl` (`0x6931bfb4d276d84e`), `06_bytes_host_io.qnl` (`0xb636a9d72c5c446e`).
+- **Stage-0 `src/` (`63/63` tests, `M19`?`M28a`):**
+  - `M20`?`M21b` (`09e984b`, `04d9831`, `fc692dc`): `PREAMBLE.md` raw-output + strict executor-only policy; structured `run` telemetry.
+  - `M22`?`M26` (`520ea9c`, `eb4a0a5`, `35d419e`, `7e9cf74`, `46d781d`): `Mod[p,k]`, `run --write-receipt`, `OP_LOOP`/`OP_TENSOR_IDX`/`OP_REWRITE`/`OP_SHARE`, `OP_VARIANT`/`OP_MATCH`/`ExactReal` `e - r`, per-slot `OP_PROJ` linear check, dual-path retired (`+41/?563` lines).
+  - `ex05` (`257acd7`): counter-validation (`add_wrap`/`add_sat`, `mod_inv`, `mod_pow`, `crt_pair`, `Int` `loop`, `records=4` receipt chain).
+  - `M26b` (`856d3f7` / `2fcea3d`): `ModPkError::ExhaustedFuel` ? `Trap(Exhausted("steps"))`, `sub_wrap`/`sub_sat`/`mul_wrap`/`mul_sat`, `expose_full.rs` `qir_sha3` receipt binding check (`matched`/`MISMATCH`/`unpinned`).
+  - `M27` (`76230fa` / `d0cdcb9`): `Bytes<N>` (`0x0E`), `IoTok` (`0x10`), `bytes_slice` (`0x30`), workspace-confined `io_read`/`io_write`/`io_print` (`0x31?0x33`), MCU ban & traversal denial.
+  - `M28a` (`8c66a46` / `b4a21ca`): `module.rs` 64-hex `sha3-256`, `|`-split/comment-aware `cap=`, `parse_imports`/`extract_module_caps`; unified Module Manifest header in `exposer.rs` + `main.rs` (`render_audit` marked `#[cfg(test)]`).
+- **Remaining `qir:v1` Freeze Blockers / Next Candidates:**
+  1. `M28b`: `OP_CALL` (`0x0E`) multi-function lowering, inter-fn `Caps`/`Fuel`/linearity validation, and execution.
+  2. `M29`: `Variant` `OP_MATCH` (`Ok`/`Err` for `io_read`), per-card `b_max`/`z_max` bounds (replacing hardcoded `Scaled2` `(24, 64)`), `io_read` size cap & symlink check.
+  3. Cross-module `import` elaboration (`Spec 15` `pcr_prev` + `export`-site cap intersection + `QNL:PKG:1` semver/binding) and remaining ops (`tensor_mk`/`contract`, `unit_i`, `apply_lemma`).
