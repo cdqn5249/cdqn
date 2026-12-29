@@ -2366,12 +2366,6 @@ fn card_has_cap(cap_val: Option<&str>, needed: &str) -> bool {
     }
 }
 
-fn card_fuel_steps(card: &str) -> Option<u64> {
-    let tuple = card_field(card, "fuel")?;
-    let first = tuple.split(',').next()?.trim();
-    first.parse::<u64>().ok()
-}
-
 fn cap_mask_from_card(card: &str, tpl_caps: &HashMap<String, String>) -> u32 {
     let cap_val = card_field(card, "cap").or_else(|| {
         card_field(card, "use").and_then(|u| tpl_caps.get(u).map(|s| s.as_str()))
@@ -2383,537 +2377,22 @@ fn cap_mask_from_card(card: &str, tpl_caps: &HashMap<String, String>) -> u32 {
     }
 }
 
-struct ExecCtx<'a> {
-    rule_revoked: &'a [&'a str],
-    tpl_caps: &'a HashMap<String, String>,
-    fn_cap: Option<&'a str>,
-    steps_budget: u64,
-}
-
-fn eval_simple_op(
-    op_name: &str,
-    args_str: &str,
-    ty_hint: &str,
-    env: &HashMap<String, RuntimeVal>,
-    meta: &mut HashMap<String, ExactMeta>,
-    out_vars: &[String],
-    node_card: &str,
-    ctx: &ExecCtx<'_>,
-) -> Result<Vec<RuntimeVal>, RunError> {
-    let read_val = |tok: &str| -> Result<RuntimeVal, RunError> {
-        let t = tok.trim();
-        if let Some(v) = env.get(t) {
-            Ok(v.clone())
-        } else if let Ok(n) = t.parse::<i64>() {
-            Ok(RuntimeVal::Int(n))
-        } else {
-            Err(RunError::Unsupported("unknown arg in structured runner"))
-        }
-    };
-
-    let args = split_top_level(args_str, ',');
-    match op_name {
-        "lit" => {
-            let first = args.first().ok_or(RunError::Unsupported("empty lit"))?.trim();
-            let mut z: i32 = 4;
-            let mut has_z = false;
-            for p in args.iter().skip(1) {
-                if let Some(zv) = p.trim().strip_prefix("z=") {
-                    z = zv.parse::<i32>().map_err(|_| RunError::Unsupported("bad z="))?;
-                    has_z = true;
-                }
-            }
-            if first == "e" {
-                let em = ExactMeta { is_e: true, offset_rat: None };
-                let (lo, hi) = eval_exact_enclosure(em, z)?;
-                if let Some(v) = out_vars.first() { meta.insert(v.clone(), em); }
-                Ok(vec![RuntimeVal::ExactReal { z, lo, hi, is_e: true }])
-            } else if let Some((ns, ds)) = first.split_once('/') {
-                let n = ns.trim().parse::<i128>().map_err(|_| RunError::Unsupported("bad rat num"))?;
-                let d = ds.trim().parse::<i128>().map_err(|_| RunError::Unsupported("bad rat den"))?;
-                if ty_hint.trim() == "ExactReal" || has_z {
-                    let em = ExactMeta { is_e: false, offset_rat: Some((n, d)) };
-                    let (lo, hi) = eval_exact_enclosure(em, z)?;
-                    if let Some(v) = out_vars.first() { meta.insert(v.clone(), em); }
-                    Ok(vec![RuntimeVal::ExactReal { z, lo, hi, is_e: false }])
-                } else {
-                    if let Some(v) = out_vars.first() {
-                        meta.insert(v.clone(), ExactMeta { is_e: false, offset_rat: Some((n, d)) });
-                    }
-                    Ok(vec![RuntimeVal::Rat(Rat::new(n, d).map_err(RunError::Halt)?)])
-                }
-            } else {
-                let k = first.parse::<i64>().map_err(|_| RunError::Unsupported("bad int lit"))?;
-                if has_z || ty_hint.trim().starts_with("Scaled<") {
-                    Ok(vec![RuntimeVal::Scaled(
-                        Scaled2::new(k as i128, z, 24, 64).map_err(RunError::Halt)?,
-                    )])
-                } else {
-                    Ok(vec![RuntimeVal::Int(k)])
-                }
-            }
-        }
-        "to_rat" => match read_val(&args[0])? {
-            RuntimeVal::Int(a) => Ok(vec![RuntimeVal::Rat(Rat::new(a as i128, 1).map_err(RunError::Halt)?)]),
-            RuntimeVal::Rat(r) => Ok(vec![RuntimeVal::Rat(r)]),
-            _ => Err(RunError::Unsupported("to_rat expects Int/Rat")),
-        },
-        "to_real" => {
-            let z = args.get(1)
-                .and_then(|s| s.trim().strip_prefix("z="))
-                .ok_or(RunError::Unsupported("to_real expects z="))?
-                .parse::<i32>()
-                .map_err(|_| RunError::Unsupported("bad z="))?;
-            let em = *meta.get(args[0].trim()).ok_or(RunError::Unsupported("missing rat meta"))?;
-            let (lo, hi) = eval_exact_enclosure(em, z)?;
-            if let Some(v) = out_vars.first() { meta.insert(v.clone(), em); }
-            Ok(vec![RuntimeVal::ExactReal { z, lo, hi, is_e: false }])
-        }
-        "sub_chk" => {
-            let a = read_val(&args[0])?;
-            let b = read_val(&args[1])?;
-            match (a, b) {
-                (RuntimeVal::Fuel(f), RuntimeVal::Int(cost)) => {
-                    let c = u64::try_from(cost).map_err(|_| RunError::Halt(EvalHalt::TrapOverflow))?;
-                    if f < c { return Err(RunError::Halt(EvalHalt::Exhausted("steps"))); }
-                    Ok(vec![RuntimeVal::Fuel(f - c)])
-                }
-                (RuntimeVal::Int(x), RuntimeVal::Int(y)) => Ok(vec![RuntimeVal::Int(
-                    x.checked_sub(y).ok_or(RunError::Halt(EvalHalt::TrapOverflow))?,
-                )]),
-                (
-                    RuntimeVal::ExactReal { z: az, lo: alo, hi: ahi, is_e: ae },
-                    RuntimeVal::ExactReal { lo: blo, hi: bhi, .. },
-                ) => {
-                    let ma = meta.get(args[0].trim()).copied();
-                    let mb = meta.get(args[1].trim()).copied();
-                    if let (Some(a_m), Some(b_m)) = (ma, mb) {
-                        if a_m.is_e && !b_m.is_e {
-                            if let Some(v) = out_vars.first() {
-                                meta.insert(v.clone(), ExactMeta { is_e: true, offset_rat: b_m.offset_rat });
-                            }
-                        }
-                    }
-                    Ok(vec![RuntimeVal::ExactReal {
-                        z: az,
-                        lo: alo - bhi,
-                        hi: ahi - blo,
-                        is_e: ae,
-                    }])
-                }
-                _ => Err(RunError::Unsupported("sub_chk unsupported operands")),
-            }
-        }
-        "add_chk" => match (read_val(&args[0])?, read_val(&args[1])?) {
-            (RuntimeVal::Int(x), RuntimeVal::Int(y)) => Ok(vec![RuntimeVal::Int(
-                x.checked_add(y).ok_or(RunError::Halt(EvalHalt::TrapOverflow))?,
-            )]),
-            (RuntimeVal::Scaled(x), RuntimeVal::Scaled(y)) => Ok(vec![RuntimeVal::Scaled(
-                x.add_chk(y, 24, 64).map_err(RunError::Halt)?,
-            )]),
-            _ => Err(RunError::Unsupported("add_chk unsupported operands")),
-        },
-        "mul_chk" => match (read_val(&args[0])?, read_val(&args[1])?) {
-            (RuntimeVal::Int(x), RuntimeVal::Int(y)) => Ok(vec![RuntimeVal::Int(
-                x.checked_mul(y).ok_or(RunError::Halt(EvalHalt::TrapOverflow))?,
-            )]),
-            (RuntimeVal::Scaled(x), RuntimeVal::Scaled(y)) => Ok(vec![RuntimeVal::Scaled(
-                x.mul_chk(y, 24, 64).map_err(RunError::Halt)?,
-            )]),
-            _ => Err(RunError::Unsupported("mul_chk unsupported operands")),
-        },
-        "cmp_gt" => match (read_val(&args[0])?, read_val(&args[1])?) {
-            (RuntimeVal::Int(x), RuntimeVal::Int(y)) => Ok(vec![RuntimeVal::Bool(x > y)]),
-            (
-                RuntimeVal::ExactReal { lo: alo, hi: ahi, .. },
-                RuntimeVal::ExactReal { lo: blo, hi: bhi, .. },
-            ) => {
-                let dlo = alo - bhi;
-                let dhi = ahi - blo;
-                if dlo > 0 { Ok(vec![RuntimeVal::Bool3(1, dlo, dhi)]) }
-                else if dhi < 0 { Ok(vec![RuntimeVal::Bool3(0, dlo, dhi)]) }
-                else { Ok(vec![RuntimeVal::Bool3(2, dlo, dhi)]) }
-            }
-            _ => Err(RunError::Unsupported("cmp_gt unsupported operands")),
-        },
-        "refine" => {
-            let _er = read_val(&args[0])?;
-            let target_z = args[1].trim().parse::<i32>().map_err(|_| RunError::Unsupported("bad target_z"))?;
-            let f_rem = match read_val(&args[2])? {
-                RuntimeVal::Fuel(x) => x,
-                _ => return Err(RunError::Unsupported("refine expects Fuel")),
-            };
-            if f_rem == 0 {
-                return Err(RunError::Halt(EvalHalt::Exhausted("steps")));
-            }
-            let em = *meta.get(args[0].trim()).ok_or(RunError::Unsupported("missing exact meta"))?;
-            let (lo, hi) = eval_exact_enclosure(em, target_z)?;
-            if let Some(v) = out_vars.first() { meta.insert(v.clone(), em); }
-            Ok(vec![
-                RuntimeVal::ExactReal { z: target_z, lo, hi, is_e: em.is_e },
-                RuntimeVal::Fuel(f_rem - 1),
-            ])
-        }
-        "variant" => {
-            let tag = args[0].trim().to_string();
-            let payload = read_val(&args[1])?;
-            if let Some(em) = meta.get(args[1].trim()).copied() {
-                if let Some(v) = out_vars.first() { meta.insert(v.clone(), em); }
-            }
-            Ok(vec![RuntimeVal::Variant { tag, payload: Box::new(payload) }])
-        }
-        "tensor_idx" => {
-            let t = read_val(&args[0])?;
-            let idx = match read_val(&args[1])? {
-                RuntimeVal::Int(i) if i >= 0 => i as usize,
-                _ => return Err(RunError::Unsupported("tensor_idx expects non-negative Int")),
-            };
-            match t {
-                RuntimeVal::Tensor(elems) => elems
-                    .get(idx)
-                    .cloned()
-                    .map(|e| vec![e])
-                    .ok_or(RunError::Halt(EvalHalt::TrapOverflow)),
-                _ => Err(RunError::Unsupported("tensor_idx expects Tensor")),
-            }
-        }
-        "rewrite" => {
-            let rule_id = args[0].trim();
-            if ctx.rule_revoked.contains(&rule_id) {
-                return Err(RunError::RevokedRule(rule_id.to_string()));
-            }
-            if rule_id != "mul_one_scaled" {
-                return Err(RunError::Unsupported("unknown rewrite rule"));
-            }
-            let old_v = read_val(&args[1])?;
-            let new_v = read_val(&args[2])?;
-            let ok = match (&old_v, &new_v) {
-                (RuntimeVal::Scaled(a), RuntimeVal::Scaled(b)) => scaled2_eq_exact(*a, *b),
-                _ => old_v == new_v,
-            };
-            if !ok {
-                return Err(RunError::Unsupported("rewrite precondition failed"));
-            }
-            Ok(vec![new_v])
-        }
-        "mod_add" | "mod_sub" | "mod_mul" => {
-            let ring = parse_ring_and_arg(&read_val(&args[0])?, &read_val(&args[1])?)?;
-            let a = mod_residue_strict(&ring, &read_val(&args[2])?)?;
-            let b = mod_residue_strict(&ring, &read_val(&args[3])?)?;
-            let r = match op_name {
-                "mod_add" => ring.mod_add(a, b),
-                "mod_sub" => ring.mod_sub(a, b),
-                _ => ring.mod_mul(a, b),
-            };
-            Ok(vec![RuntimeVal::ModPk { p: ring.p, k: ring.k, r }])
-        }
-        "mod_neg" | "mod_inv" => {
-            let ring = parse_ring_and_arg(&read_val(&args[0])?, &read_val(&args[1])?)?;
-            let a = mod_residue_strict(&ring, &read_val(&args[2])?)?;
-            let r = if op_name == "mod_neg" {
-                ring.mod_neg(a)
-            } else {
-                ring.mod_inv(a).map_err(RunError::ModPk)?
-            };
-            Ok(vec![RuntimeVal::ModPk { p: ring.p, k: ring.k, r }])
-        }
-        "mod_pow" => {
-            let ring = parse_ring_and_arg(&read_val(&args[0])?, &read_val(&args[1])?)?;
-            let a = mod_residue_strict(&ring, &read_val(&args[2])?)?;
-            let exp = match read_val(&args[3])? {
-                RuntimeVal::Int(e) if e >= 0 => e as u64,
-                _ => return Err(RunError::Unsupported("mod_pow expects non-negative Int exp")),
-            };
-            let fuel = match read_val(&args[4])? {
-                RuntimeVal::Fuel(f) => f,
-                _ => return Err(RunError::Unsupported("mod_pow expects Fuel")),
-            };
-            let (r, rem) = ring.mod_pow(a, exp, fuel).map_err(RunError::ModPk)?;
-            Ok(vec![
-                RuntimeVal::ModPk { p: ring.p, k: ring.k, r },
-                RuntimeVal::Fuel(rem),
-            ])
-        }
-        "bal" => {
-            let ring = parse_ring_and_arg(&read_val(&args[0])?, &read_val(&args[1])?)?;
-            let a = mod_residue_strict(&ring, &read_val(&args[2])?)?;
-            let v = ring.bal(a).map_err(RunError::ModPk)?;
-            let out = i64::try_from(v).map_err(|_| RunError::Halt(EvalHalt::TrapOverflow))?;
-            Ok(vec![RuntimeVal::Int(out)])
-        }
-        "vp_k" => {
-            let ring = parse_ring_and_arg(&read_val(&args[0])?, &read_val(&args[1])?)?;
-            let a = mod_residue_strict(&ring, &read_val(&args[2])?)?;
-            Ok(vec![RuntimeVal::Int(ring.vp_k(a) as i64)])
-        }
-        "hensel_step" => {
-            let ring = parse_ring_and_arg(&read_val(&args[0])?, &read_val(&args[1])?)?;
-            let r = mod_residue_strict(&ring, &read_val(&args[2])?)?;
-            let f_r = match read_val(&args[3])? {
-                RuntimeVal::Int(x) => x as i128,
-                _ => return Err(RunError::Unsupported("hensel_step expects Int f_r")),
-            };
-            let df_r = match read_val(&args[4])? {
-                RuntimeVal::Int(x) => x as i128,
-                _ => return Err(RunError::Unsupported("hensel_step expects Int df_r")),
-            };
-            let (next, r_next) = ring.hensel_step(r, f_r, df_r).map_err(RunError::ModPk)?;
-            Ok(vec![RuntimeVal::ModPk { p: next.p, k: next.k, r: r_next }])
-        }
-        "crt_pair" => {
-            let r1_ring = parse_ring_and_arg(&read_val(&args[0])?, &read_val(&args[1])?)?;
-            let v1 = mod_residue_strict(&r1_ring, &read_val(&args[2])?)?;
-            let r2_ring = parse_ring_and_arg(&read_val(&args[3])?, &read_val(&args[4])?)?;
-            let v2 = mod_residue_strict(&r2_ring, &read_val(&args[5])?)?;
-            let (r, m) = crt_recon(&[(r1_ring, v1), (r2_ring, v2)]).map_err(RunError::ModPk)?;
-            let r_i = i64::try_from(r).map_err(|_| RunError::Halt(EvalHalt::TrapOverflow))?;
-            let m_i = i64::try_from(m).map_err(|_| RunError::Halt(EvalHalt::TrapOverflow))?;
-            Ok(vec![RuntimeVal::Int(r_i), RuntimeVal::Int(m_i)])
-        }
-        "share" => {
-            let node_cap = card_field(node_card, "cap").or_else(|| {
-                card_field(node_card, "use").and_then(|u| ctx.tpl_caps.get(u).map(|s| s.as_str()))
-            });
-            if !card_has_cap(node_cap, "share") || !card_has_cap(ctx.fn_cap, "share") {
-                return Err(RunError::CapDenied("share"));
-            }
-            Ok(vec![read_val(&args[0])?])
-        }
-        _ => Err(RunError::Unsupported("unsupported op in structured runner")),
-    }
-}
-
-fn eval_block(
-    lines: &[&str],
-    env: &mut HashMap<String, RuntimeVal>,
-    meta: &mut HashMap<String, ExactMeta>,
-    ctx: &mut ExecCtx<'_>,
-) -> Result<Vec<RuntimeVal>, RunError> {
-    let mut i = 0usize;
-    while i < lines.len() {
-        let code = strip_comment_and_card(lines[i]);
-        let node_card = extract_card_str(lines[i]);
-        if code.is_empty() || code == "}" {
-            i += 1;
-            continue;
-        }
-        if let Some(after_ret) = code.strip_prefix("ret(") {
-            let inner = after_ret.strip_suffix(')').ok_or(RunError::Unsupported("bad ret()"))?;
-            let mut out = Vec::new();
-            for a in split_top_level(inner, ',') {
-                out.push(env.get(a.trim()).cloned().ok_or(RunError::Unsupported("unknown ret arg"))?);
-            }
-            return Ok(out);
-        }
-
-        let (lhs, after_colon) = code.split_once(':').ok_or(RunError::Unsupported("expected :"))?;
-        let (ty_part, rhs) = after_colon.split_once('=').ok_or(RunError::Unsupported("expected ="))?;
-        let lhs_vars = split_top_level(lhs, ',');
-        let rhs_t = rhs.trim();
-
-        if let Some(after_match) = rhs_t.strip_prefix("match(") {
-            let p_close = after_match.find(')').ok_or(RunError::Unsupported("bad match()"))?;
-            let scr_name = after_match[..p_close].trim();
-            let scr = env.get(scr_name).cloned().ok_or(RunError::Unsupported("unknown match scrutinee"))?;
-            ctx.steps_budget = ctx
-                .steps_budget
-                .checked_sub(1)
-                .ok_or(RunError::Halt(EvalHalt::Exhausted("steps")))?;
-            let (arm_tag, arm_payload) = match scr {
-                RuntimeVal::Bool3(1, _, _) => ("True", RuntimeVal::Bool(true)),
-                RuntimeVal::Bool3(0, _, _) => ("False", RuntimeVal::Bool(false)),
-                RuntimeVal::Bool3(_, lo, hi) => ("Indeterminate", RuntimeVal::Bool3(2, lo, hi)),
-                _ => return Err(RunError::Unsupported("match expects Bool3")),
-            };
-            let (body_lines, end_idx) = collect_brace_block(lines, i)?;
-            let body_refs: Vec<&str> = body_lines.iter().map(|s| s.as_str()).collect();
-            let mut matched_vals: Option<Vec<RuntimeVal>> = None;
-            let mut j = 0usize;
-            while j < body_refs.len() {
-                let aline = body_refs[j].split('#').next().unwrap_or(body_refs[j]).trim();
-                if aline.is_empty() || aline == "}" {
-                    j += 1;
-                    continue;
-                }
-                if let Some((pat, arm_rhs)) = aline.split_once("=>") {
-                    let pt = pat.trim();
-                    let arm_rhs_t = arm_rhs.trim();
-                    if arm_rhs_t == "{" || arm_rhs_t.ends_with('{') {
-                        let (sub_lines, sub_end) = collect_brace_block(&body_refs, j)?;
-                        if pt.starts_with(arm_tag) {
-                            let mut sub_env = env.clone();
-                            let mut sub_meta = meta.clone();
-                            if let (Some(o), Some(c)) = (pt.find('('), pt.find(')')) {
-                                let bname = pt[o + 1..c].trim();
-                                if bname != "%_" {
-                                    sub_env.insert(bname.to_string(), arm_payload.clone());
-                                }
-                            }
-                            let sub_refs: Vec<&str> = sub_lines.iter().map(|s| s.as_str()).collect();
-                            matched_vals = Some(eval_block(&sub_refs, &mut sub_env, &mut sub_meta, ctx)?);
-                        }
-                        j = sub_end + 1;
-                    } else {
-                        if pt.starts_with(arm_tag) {
-                            let mut sub_env = env.clone();
-                            let mut sub_meta = meta.clone();
-                            if let (Some(o), Some(c)) = (pt.find('('), pt.find(')')) {
-                                let bname = pt[o + 1..c].trim();
-                                if bname != "%_" {
-                                    sub_env.insert(bname.to_string(), arm_payload.clone());
-                                }
-                            }
-                            let op_o = arm_rhs_t.find('(').ok_or(RunError::Unsupported("bad inline arm"))?;
-                            let op_c = arm_rhs_t.rfind(')').ok_or(RunError::Unsupported("bad inline arm"))?;
-                            let op_n = arm_rhs_t[..op_o].trim();
-                            let op_a = &arm_rhs_t[op_o + 1..op_c];
-                            matched_vals = Some(eval_simple_op(op_n, op_a, ty_part, &sub_env, &mut sub_meta, &lhs_vars, extract_card_str(body_refs[j]), ctx)?);
-                        }
-                        j += 1;
-                    }
-                } else {
-                    j += 1;
-                }
-            }
-            let vals = matched_vals.ok_or(RunError::Unsupported("non-exhaustive match"))?;
-            for (v, val) in lhs_vars.iter().zip(vals.into_iter()) {
-                env.insert(v.clone(), val);
-            }
-            i = end_idx + 1;
-            continue;
-        }
-
-        if let Some(after_loop) = rhs_t.strip_prefix("loop(") {
-            let l_close = after_loop.rfind(')').ok_or(RunError::Unsupported("bad loop()"))?;
-            let header_parts = split_top_level(&after_loop[..l_close], ',');
-            let count = header_parts[0].trim().parse::<i64>().map_err(|_| RunError::Unsupported("bad loop count"))?;
-            let idx_name = header_parts[1].trim().strip_prefix("idx=").ok_or(RunError::Unsupported("bad loop idx="))?.trim();
-            let state_raw = header_parts[2].trim().strip_prefix("state=").ok_or(RunError::Unsupported("bad loop state="))?.trim();
-            let state_inner = state_raw.strip_prefix('(').and_then(|s| s.strip_suffix(')')).ok_or(RunError::Unsupported("bad state tuple"))?;
-            let mut state_names = Vec::new();
-            let mut state_vals = Vec::new();
-            for pair in split_top_level(state_inner, ',') {
-                let (sn, init_n) = pair.split_once('=').ok_or(RunError::Unsupported("bad state binding"))?;
-                state_names.push(sn.trim().to_string());
-                state_vals.push(env.get(init_n.trim()).cloned().ok_or(RunError::Unsupported("unknown loop init"))?);
-            }
-            let (body_lines, end_idx) = collect_brace_block(lines, i)?;
-            let body_refs: Vec<&str> = body_lines.iter().map(|s| s.as_str()).collect();
-            for iter in 0..count {
-                ctx.steps_budget = ctx
-                    .steps_budget
-                    .checked_sub(1)
-                    .ok_or(RunError::Halt(EvalHalt::Exhausted("steps")))?;
-                let mut l_env = env.clone();
-                let mut l_meta = meta.clone();
-                l_env.insert(idx_name.to_string(), RuntimeVal::Int(iter));
-                for (sn, sv) in state_names.iter().zip(state_vals.iter()) {
-                    l_env.insert(sn.clone(), sv.clone());
-                }
-                state_vals = eval_block(&body_refs, &mut l_env, &mut l_meta, ctx)?;
-            }
-            for (v, val) in lhs_vars.iter().zip(state_vals.into_iter()) {
-                env.insert(v.clone(), val);
-            }
-            i = end_idx + 1;
-            continue;
-        }
-
-        let op_o = rhs_t.find('(').ok_or(RunError::Unsupported("expected op("))?;
-        let op_c = rhs_t.rfind(')').ok_or(RunError::Unsupported("expected )"))?;
-        let op_name = rhs_t[..op_o].trim();
-        let op_args = &rhs_t[op_o + 1..op_c];
-        let vals = eval_simple_op(op_name, op_args, ty_part, env, meta, &lhs_vars, node_card, ctx)?;
-        for (v, val) in lhs_vars.iter().zip(vals.into_iter()) {
-            env.insert(v.clone(), val);
-        }
-        i += 1;
-    }
-    Err(RunError::Unsupported("block ended without ret()"))
-}
-
-/// Validates (`check_qexpr`) and executes structured `Qexpr` with explicit `Spec 20`
-/// policy enforcement (`rule_revoked`, `cap=share`, and `fn` `fuel` debit on `match`/`loop`).
-pub fn exec_qnl_structured_with_policy(
+fn run_qnl_qir_with_policy(
     src: &str,
     inputs: &[RuntimeVal],
     rule_revoked: &[&str],
 ) -> Result<Vec<RuntimeVal>, RunError> {
-    check_qexpr(src, DEFAULT_MAX_SOURCE_BYTES)
-        .map_err(|e| RunError::Parse(format!("{}:{}: {}", e.line, e.col, e.message)))?;
-    let lines: Vec<&str> = src.lines().collect();
-
-    let mut tpl_caps: HashMap<String, String> = HashMap::new();
-    for &l in &lines {
-        let t = l.trim();
-        if let Some(rest) = t.strip_prefix("template $") {
-            let end = rest
-                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
-                .unwrap_or(rest.len());
-            let name = format!("${}", &rest[..end]);
-            let card = extract_card_str(t);
-            if let Some(cap) = card_field(card, "cap") {
-                tpl_caps.insert(name, cap.to_string());
-            }
-        }
-    }
-
-    let start = lines
-        .iter()
-        .position(|l| {
-            let t = l.trim();
-            t.starts_with("export fn $") || t.starts_with("fn $")
-        })
-        .ok_or(RunError::Unsupported("no fn found"))?;
-    let mut header = String::new();
-    let mut body_open = start;
-    for (j, l) in lines.iter().enumerate().skip(start) {
-        header.push(' ');
-        header.push_str(l.trim());
-        if l.contains('{') {
-            body_open = j;
-            break;
-        }
-    }
-    let fn_card = extract_card_str(&header);
-    let fn_cap = card_field(fn_card, "cap");
-    let steps_budget = card_fuel_steps(fn_card)
-        .ok_or(RunError::Unsupported("fn missing fuel=(steps,...) card"))?;
-
-    let p_open = header.find('(').ok_or(RunError::Unsupported("missing ("))?;
-    let p_close = header.find(')').ok_or(RunError::Unsupported("missing )"))?;
-    let params = split_top_level(&header[p_open + 1..p_close], ',');
-    if params.len() != inputs.len() {
-        return Err(RunError::ArityMismatch {
-            expected: params.len(),
-            got: inputs.len(),
-        });
-    }
-    let mut env = HashMap::new();
-    let mut meta = HashMap::new();
-    for (p, val) in params.iter().zip(inputs.iter()) {
-        let (pname, _) = p.split_once(':').ok_or(RunError::Unsupported("bad param"))?;
-        env.insert(pname.trim().to_string(), val.clone());
-    }
-    let mut ctx = ExecCtx {
-        rule_revoked,
-        tpl_caps: &tpl_caps,
-        fn_cap,
-        steps_budget,
-    };
-    let (body_lines, _) = collect_brace_block(&lines, body_open)?;
-    let body_refs: Vec<&str> = body_lines.iter().map(|s| s.as_str()).collect();
-    eval_block(&body_refs, &mut env, &mut meta, &mut ctx)
-}
-
-pub fn exec_qnl_structured(src: &str, inputs: &[RuntimeVal]) -> Result<Vec<RuntimeVal>, RunError> {
-    exec_qnl_structured_with_policy(src, inputs, &[])
+    let m = lower_qexpr_to_qir(src)?;
+    let bin = encode_module_qir(&m);
+    let dec = decode_module_qir(&bin, &[]).map_err(RunError::Bin)?;
+    validate_module(&dec, false).map_err(RunError::Bin)?;
+    exec_qir_module_traced(&dec, inputs, rule_revoked).0
 }
 
 pub fn run_qm_demo() -> Result<String, RunError> {
     let s2 = std::fs::read_to_string("../examples/02_exact_real_refine_e.qnl")
         .map_err(|e| RunError::Parse(format!("io: {e}")))?;
-    let r2 = exec_qnl_structured(&s2, &[RuntimeVal::Fuel(5)])?;
+    let r2 = run_qnl_qir_with_policy(&s2, &[RuntimeVal::Fuel(5)], &[])?;
     let s3 = std::fs::read_to_string("../examples/03_tensor_share_loop.qnl")
         .map_err(|e| RunError::Parse(format!("io: {e}")))?;
     let vec_in = RuntimeVal::Tensor(vec![
@@ -2922,12 +2401,13 @@ pub fn run_qm_demo() -> Result<String, RunError> {
         RuntimeVal::Scaled(Scaled2::new(3, 4, 24, 64).map_err(RunError::Halt)?),
         RuntimeVal::Scaled(Scaled2::new(4, 4, 24, 64).map_err(RunError::Halt)?),
     ]);
-    let r3 = exec_qnl_structured(&s3, &[vec_in, RuntimeVal::Fuel(10)])?;
+    let r3 = run_qnl_qir_with_policy(&s3, &[vec_in, RuntimeVal::Fuel(10)], &[])?;
     let s4 = std::fs::read_to_string("../examples/04_mod_pk_hensel.qnl")
         .map_err(|e| RunError::Parse(format!("io: {e}")))?;
-    let r4 = exec_qnl_structured(
+    let r4 = run_qnl_qir_with_policy(
         &s4,
         &[RuntimeVal::Int(3), RuntimeVal::Int(-5), RuntimeVal::Fuel(10)],
+        &[],
     )?;
     Ok(format!("OK qm_demo: ex02={r2:?} ex03={r3:?} ex04={r4:?}"))
 }
@@ -3019,7 +2499,7 @@ export fn $e_gt(%f0 : Fuel) -> (Bool3, Fuel) [site=@(s0), cap=none, fuel=(10,10,
     fn runs_example02_exact_real_refine_e_from_disk() {
         let src = std::fs::read_to_string("../examples/02_exact_real_refine_e.qnl").unwrap();
         assert_eq!(
-            exec_qnl_structured(&src, &[RuntimeVal::Fuel(5)]),
+            run_qnl_qir_with_policy(&src, &[RuntimeVal::Fuel(5)], &[]),
             Ok(vec![
                 RuntimeVal::Variant {
                     tag: "Exact".to_string(),
@@ -3029,7 +2509,7 @@ export fn $e_gt(%f0 : Fuel) -> (Bool3, Fuel) [site=@(s0), cap=none, fuel=(10,10,
             ])
         );
         assert_eq!(
-            exec_qnl_structured(&src, &[RuntimeVal::Fuel(0)]),
+            run_qnl_qir_with_policy(&src, &[RuntimeVal::Fuel(0)], &[]),
             Err(RunError::Halt(EvalHalt::Exhausted("steps")))
         );
     }
@@ -3044,14 +2524,14 @@ export fn $e_gt(%f0 : Fuel) -> (Bool3, Fuel) [site=@(s0), cap=none, fuel=(10,10,
             RuntimeVal::Scaled(Scaled2::new(4, 4, 24, 64).unwrap()),
         ]);
         assert_eq!(
-            exec_qnl_structured(&src, &[vec_in.clone(), RuntimeVal::Fuel(10)]),
+            run_qnl_qir_with_policy(&src, &[vec_in.clone(), RuntimeVal::Fuel(10)], &[]),
             Ok(vec![
                 RuntimeVal::Scaled(Scaled2::new(10, 4, 24, 64).unwrap()),
                 RuntimeVal::Fuel(6),
             ])
         );
         assert_eq!(
-            exec_qnl_structured(&src, &[vec_in, RuntimeVal::Fuel(2)]),
+            run_qnl_qir_with_policy(&src, &[vec_in, RuntimeVal::Fuel(2)], &[]),
             Err(RunError::Halt(EvalHalt::Exhausted("steps")))
         );
     }
@@ -3060,9 +2540,10 @@ export fn $e_gt(%f0 : Fuel) -> (Bool3, Fuel) [site=@(s0), cap=none, fuel=(10,10,
     fn runs_example04_mod_pk_hensel_from_disk() {
         let src = std::fs::read_to_string("../examples/04_mod_pk_hensel.qnl").unwrap();
         assert_eq!(
-            exec_qnl_structured(
+            run_qnl_qir_with_policy(
                 &src,
-                &[RuntimeVal::Int(3), RuntimeVal::Int(-5), RuntimeVal::Fuel(10)]
+                &[RuntimeVal::Int(3), RuntimeVal::Int(-5), RuntimeVal::Fuel(10)],
+                &[],
             ),
             Ok(vec![
                 RuntimeVal::ModPk { p: 7, k: 2, r: 10 },
@@ -3071,16 +2552,18 @@ export fn $e_gt(%f0 : Fuel) -> (Bool3, Fuel) [site=@(s0), cap=none, fuel=(10,10,
             ])
         );
         assert_eq!(
-            exec_qnl_structured(
+            run_qnl_qir_with_policy(
                 &src,
-                &[RuntimeVal::Int(1), RuntimeVal::Int(-5), RuntimeVal::Fuel(10)]
+                &[RuntimeVal::Int(1), RuntimeVal::Int(-5), RuntimeVal::Fuel(10)],
+                &[],
             ),
             Err(RunError::ModPk(ModPkError::NotARoot))
         );
         assert_eq!(
-            exec_qnl_structured(
+            run_qnl_qir_with_policy(
                 &src,
-                &[RuntimeVal::Int(3), RuntimeVal::Int(-5), RuntimeVal::Fuel(1)]
+                &[RuntimeVal::Int(3), RuntimeVal::Int(-5), RuntimeVal::Fuel(1)],
+                &[],
             ),
             Err(RunError::Halt(EvalHalt::Exhausted("steps")))
         );
@@ -3105,7 +2588,7 @@ export fn $m(%f0 : Fuel) -> (Mod<7,2>, Int<64>, Int<64>, Int<64>, Fuel) [site=@(
 }
 ";
         assert_eq!(
-            exec_qnl_structured(qnl, &[RuntimeVal::Fuel(10)]),
+            run_qnl_qir_with_policy(qnl, &[RuntimeVal::Fuel(10)], &[]),
             Ok(vec![
                 RuntimeVal::ModPk { p: 7, k: 2, r: 43 },
                 RuntimeVal::Int(1),
@@ -3124,7 +2607,7 @@ export fn $x() -> (Mod<5,1>) [site=@(s0), cap=none, fuel=(4,4,4,0,64,0)] {
 }
 ";
         assert_eq!(
-            exec_qnl_structured(bad, &[]),
+            run_qnl_qir_with_policy(bad, &[], &[]),
             Err(RunError::Unsupported("cross-ring Mod[p,k] mismatch"))
         );
     }
@@ -3151,7 +2634,7 @@ export fn $bad(%x : Scaled<2,4>) -> (Scaled<2,4>) [site=@(s0), cap=none, fuel=(4
 }
 ";
         assert_eq!(
-            exec_qnl_structured(bad_rewrite, &[RuntimeVal::Scaled(Scaled2::new(4, 4, 24, 64).unwrap())]),
+            run_qnl_qir_with_policy(bad_rewrite, &[RuntimeVal::Scaled(Scaled2::new(4, 4, 24, 64).unwrap())], &[]),
             Err(RunError::Unsupported("rewrite precondition failed"))
         );
 
@@ -3165,7 +2648,7 @@ export fn $z(%f0 : Fuel) -> (ExactReal, Fuel) [site=@(s0), cap=none, fuel=(4,4,4
 }
 ";
         assert_eq!(
-            exec_qnl_structured(bad_z, &[RuntimeVal::Fuel(5)]),
+            run_qnl_qir_with_policy(bad_z, &[RuntimeVal::Fuel(5)], &[]),
             Err(RunError::Halt(EvalHalt::Exhausted("z_max")))
         );
 
@@ -3186,8 +2669,8 @@ export fn $d(%a : Int<64>, %b : Int<64>) -> (Int<64>, Int<64>) [site=@(s0), cap=
     }
 
     #[test]
-    fn m19_spec20_rule_revoked_cap_share_and_match_fuel() {
-        // 1. Revoked rewrite rule rejected on real Example 03.
+    fn m19_spec20_rule_revoked_and_cap_share_via_qir() {
+        // 1. Revoked rewrite rule rejected on real Example 03 via QNL\0QIR.
         let s3 = std::fs::read_to_string("../examples/03_tensor_share_loop.qnl").unwrap();
         let vec_in = RuntimeVal::Tensor(vec![
             RuntimeVal::Scaled(Scaled2::new(1, 4, 24, 64).unwrap()),
@@ -3196,15 +2679,11 @@ export fn $d(%a : Int<64>, %b : Int<64>) -> (Int<64>, Int<64>) [site=@(s0), cap=
             RuntimeVal::Scaled(Scaled2::new(4, 4, 24, 64).unwrap()),
         ]);
         assert_eq!(
-            exec_qnl_structured_with_policy(
-                &s3,
-                &[vec_in, RuntimeVal::Fuel(10)],
-                &["mul_one_scaled"]
-            ),
+            run_qnl_qir_with_policy(&s3, &[vec_in, RuntimeVal::Fuel(10)], &["mul_one_scaled"]),
             Err(RunError::RevokedRule("mul_one_scaled".to_string()))
         );
 
-        // 2. share denied when node card lacks cap=share.
+        // 2. share denied at validate_module when node card lacks cap=share.
         let no_node_cap = "\
 QNL:SRC:1
 template $t [site=@(s0), cap=none, fuel=(1,1,1,0,64,0)]
@@ -3214,11 +2693,11 @@ export fn $s(%x : Int<64>) -> (Int<64>) [site=@(s0), cap=share, fuel=(4,4,4,0,64
 }
 ";
         assert_eq!(
-            exec_qnl_structured(no_node_cap, &[RuntimeVal::Int(7)]),
-            Err(RunError::CapDenied("share"))
+            run_qnl_qir_with_policy(no_node_cap, &[RuntimeVal::Int(7)], &[]),
+            Err(RunError::Bin(QirBinError::CapDenied(0)))
         );
 
-        // 3. share denied when fn card lacks cap=share (no cap escalation).
+        // 3. share denied at validate_module when fn card lacks cap=share (no cap escalation).
         let no_fn_cap = "\
 QNL:SRC:1
 template $t [site=@(s0), cap=share, fuel=(1,1,1,0,64,0)]
@@ -3228,17 +2707,16 @@ export fn $s(%x : Int<64>) -> (Int<64>) [site=@(s0), cap=none, fuel=(4,4,4,0,64,
 }
 ";
         assert_eq!(
-            exec_qnl_structured(no_fn_cap, &[RuntimeVal::Int(7)]),
-            Err(RunError::CapDenied("share"))
+            run_qnl_qir_with_policy(no_fn_cap, &[RuntimeVal::Int(7)], &[]),
+            Err(RunError::Bin(QirBinError::CapDenied(CAP_SHARE)))
         );
 
-        // 4. match dispatch debits fn fuel=(steps,...) budget deterministically.
-        let zero_match_fuel = std::fs::read_to_string("../examples/02_exact_real_refine_e.qnl")
-            .unwrap()
-            .replace("fuel=(24,24,24,0,1024,24)", "fuel=(1,24,24,0,1024,24)");
+        // 4. Runtime OP_SHARE defense-in-depth rejects missing CAP_SHARE even if validator bypassed.
+        let mut m = lower_qexpr_to_qir(no_node_cap).unwrap();
+        m.fn_pool[0].nodes[1].cap_mask = 0;
         assert_eq!(
-            exec_qnl_structured(&zero_match_fuel, &[RuntimeVal::Fuel(5)]),
-            Err(RunError::Halt(EvalHalt::Exhausted("steps")))
+            exec_qir_module(&m, &[RuntimeVal::Int(7)]),
+            Err(RunError::CapDenied("share"))
         );
     }
 }
