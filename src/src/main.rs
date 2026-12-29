@@ -362,11 +362,20 @@ fn main() {
         },
         Some("run") => {
             let Some(path) = args.get(2) else {
-                eprintln!("usage: qnlangc-stage0 run <path.qnl> [int_args...]");
+                eprintln!("usage: qnlangc-stage0 run <path.qnl> [--write-receipt <path>] [int_args...]");
                 std::process::exit(2);
             };
-            let mut parsed = Vec::with_capacity(args.len().saturating_sub(3));
-            for a in &args[3..] {
+            let (receipt_path, arg_start) = if args.get(3).map(|s| s.as_str()) == Some("--write-receipt") {
+                let Some(rp) = args.get(4) else {
+                    eprintln!("usage: qnlangc-stage0 run <path.qnl> [--write-receipt <path>] [int_args...]");
+                    std::process::exit(2);
+                };
+                (Some(rp.as_str()), 5usize)
+            } else {
+                (None, 3usize)
+            };
+            let mut parsed = Vec::with_capacity(args.len().saturating_sub(arg_start));
+            for a in &args[arg_start..] {
                 match a.parse::<i64>() {
                     Ok(v) => parsed.push(v),
                     Err(e) => {
@@ -376,10 +385,24 @@ fn main() {
                 }
             }
             let (line, ok) = runner::run_qnl_file_monitored(path, &parsed);
+            let out_line = match receipt_path {
+                Some(rp) => {
+                    let payload = format!("file={path} {}", line.trim());
+                    match receipt::append_receipt_record(rp, &payload) {
+                        Ok((id, tip)) => format!("{line} receipt_id={id} receipt_tip=0x{}", &tip[..16]),
+                        Err(e) => {
+                            eprintln!("{line}");
+                            eprintln!("ERR receipt_append: {e}");
+                            std::process::exit(1);
+                        }
+                    }
+                }
+                None => line,
+            };
             if ok {
-                println!("{line}");
+                println!("{out_line}");
             } else {
-                eprintln!("{line}");
+                eprintln!("{out_line}");
                 std::process::exit(1);
             }
         }
@@ -439,7 +462,7 @@ fn main() {
         }
         _ => {
             println!(
-                "qnlangc-stage0 0.1.0 (use `cargo test`, `bench`, `check <path.qnl>`, `run <path.qnl> [args...]`, `eval-examples`, `receipt`, `expose <path.qnl> [summary|audit]`, `wal-demo`, `cache-demo`, `kernel-demo`, `module-demo`, `qir-demo`, `wtc-demo`, `expose-full-demo [--receipt <path>]`, `qm-demo`, `mod-pk-demo`, `guide`, or `op-sig [name]`)"
+                "qnlangc-stage0 0.1.0 (use `cargo test`, `bench`, `check <path.qnl>`, `run <path.qnl> [--write-receipt <path>] [args...]`, `eval-examples`, `receipt`, `expose <path.qnl> [summary|audit]`, `wal-demo`, `cache-demo`, `kernel-demo`, `module-demo`, `qir-demo`, `wtc-demo`, `expose-full-demo [--receipt <path>]`, `qm-demo`, `mod-pk-demo`, `guide`, or `op-sig [name]`)"
             );
         }
     }

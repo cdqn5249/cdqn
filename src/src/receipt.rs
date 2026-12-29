@@ -178,6 +178,52 @@ pub fn verify_receipt_chain(doc: &str) -> Result<usize, String> {
     Ok(count)
 }
 
+/// Verifies any existing `QNL:RCP:1` chain at `path` (refusing to append to a
+/// tampered file), then appends one hash-chained `sha3-256` record.
+/// Returns `(record_id, digest_hex)`.
+pub fn append_receipt_record(path: &str, payload: &str) -> Result<(usize, String), String> {
+    let clean_payload = payload.replace(['\r', '\n'], " ");
+    let (mut doc, count, prev) = match std::fs::read_to_string(path) {
+        Ok(existing) => {
+            let normalized = if existing.ends_with('\n') {
+                existing
+            } else {
+                format!("{existing}\n")
+            };
+            let n = verify_receipt_chain(&normalized)?;
+            let last_prev = normalized
+                .lines()
+                .rev()
+                .find(|l| !l.trim().is_empty())
+                .and_then(|l| l.strip_prefix("record alg=sha3-256 prev=0x"))
+                .and_then(|s| s.split_once(" digest=0x"))
+                .and_then(|(_, rest)| rest.split_once(" sig=local-unsigned "))
+                .map(|(dig, _)| dig.to_string())
+                .unwrap_or_else(|| "0".repeat(64));
+            (normalized, n, last_prev)
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            ("QNL:RCP:1\n".to_string(), 0usize, "0".repeat(64))
+        }
+        Err(e) => return Err(format!("io read {path}: {e}")),
+    };
+
+    let full_payload = format!("id={count} dialect=local {clean_payload}");
+    let digest = to_hex(&sha3_256(format!("{prev}|{full_payload}").as_bytes()));
+    doc.push_str(&format!(
+        "record alg=sha3-256 prev=0x{prev} digest=0x{digest} sig=local-unsigned {full_payload}\n"
+    ));
+
+    if let Some(parent) = std::path::Path::new(path).parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| format!("io mkdir {}: {e}", parent.display()))?;
+        }
+    }
+    std::fs::write(path, &doc).map_err(|e| format!("io write {path}: {e}"))?;
+    Ok((count, digest))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
