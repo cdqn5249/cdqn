@@ -1,0 +1,16 @@
+QNL:SRC:1
+# Example 06 (v4): Spec 16 v2 / 17 v2 Bytes<N>, bytes_slice (0x30), linear IoTok (0x31/0x33), MCU ban
+
+template $host_io [site=@(s0), cap=fs_ro|stdio, fuel=(4,4,4,0,4096,0)]
+
+export fn $read_header_slice(%io0 : IoTok, %f0 : Fuel) -> (Variant<Ok(Bytes<4096>), Err(UInt<16>)>, Bytes<16>, IoTok, Fuel)
+  [site=@(s0), cap=fs_ro|stdio, fuel=(8,8,8,0,4096,0),
+   why="Demonstrates workspace-confined io_read, bounded bytes_slice, and linear IoTok threading"] {
+  %path : Bytes<64> = lit("examples/01_div_qr_exact_int.qnl") [use=$host_io]
+  %res,%io1 : Variant<Ok(Bytes<4096>), Err(UInt<16>)>, IoTok = io_read(%path, %io0) [use=$host_io]
+  %hdr_lit : Bytes<16> = lit("QNL:SRC:1_HOST") [use=$host_io]
+  %hdr : Bytes<16> = bytes_slice(%hdr_lit, 0, 9) [use=$host_io]
+  %io2 : IoTok = io_print(%hdr, %io1) [use=$host_io]
+  %f1 : Fuel = sub_chk(%f0, 1) [use=$host_io]
+  ret(%res, %hdr, %io2, %f1) [use=$host_io]
+}

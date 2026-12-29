@@ -349,6 +349,7 @@ mod tests {
             "../examples/03_tensor_share_loop.qnl",
             "../examples/04_mod_pk_hensel.qnl",
             "../examples/05_crt_wrap_sat_audit.qnl",
+            "../examples/06_bytes_host_io.qnl",
         ] {
             let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{path}: {e}"));
             let res = check_qexpr(&text, DEFAULT_MAX_SOURCE_BYTES);

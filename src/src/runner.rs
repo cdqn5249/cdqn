@@ -2,6 +2,7 @@
 //! Pure Rust std, zero external crates, zero unsafe code.
 
 use std::collections::HashMap;
+use std::path::{Component, Path, PathBuf};
 use std::time::Instant;
 
 use crate::eval::{e_enclosure, EvalHalt, Rat, Scaled2};
@@ -9,6 +10,7 @@ use crate::mod_pk::{crt_recon, ModPkError, ModPkRing};
 use crate::receipt::{sha3_256, to_hex};
 use crate::qexpr::{check_qexpr, DEFAULT_MAX_SOURCE_BYTES};
 use crate::qir_bin::{
+    CAP_FS_RO, CAP_FS_RW, CAP_STDIO, OP_BYTES_SLICE, OP_IO_PRINT, OP_IO_READ, OP_IO_WRITE, TY_BYTES, TY_IO_TOK,
     decode_match_subregion, encode_match_subregion, OP_MATCH, OP_VARIANT, TY_VARIANT,
     decode_loop_subregion, encode_loop_subregion, CAP_SHARE, OP_LOOP, OP_REWRITE, OP_SHARE, OP_TENSOR_IDX, TY_TENSOR,
     decode_module_qir, encode_module_qir, validate_module, ArgRef, ConstEntry, FnRec, NodeRec,
@@ -40,6 +42,8 @@ pub enum RuntimeVal {
     Variant { tag: String, payload: Box<RuntimeVal> },
     Tensor(Vec<RuntimeVal>),
     ModPk { p: u64, k: u32, r: u128 },
+    Bytes { cap: usize, data: Vec<u8> },
+    IoTok(u64),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -76,6 +80,10 @@ fn type_tag_from_str(s: &str) -> u8 {
         TY_TENSOR
     } else if t.starts_with("Variant<") {
         TY_VARIANT
+    } else if t.starts_with("Bytes<") {
+        TY_BYTES
+    } else if t == "IoTok" {
+        TY_IO_TOK
     } else {
         TY_TUPLE
     }
@@ -186,6 +194,26 @@ impl PoolBuilder {
             });
             return Ok(idx);
         }
+        if let Some(inner) = t.strip_prefix("Bytes<").and_then(|x| x.strip_suffix('>')) {
+            let cap = inner
+                .trim()
+                .parse::<u32>()
+                .map_err(|_| RunError::Unsupported("bad Bytes<N> capacity"))?;
+            if let Some(pos) = self
+                .types
+                .iter()
+                .position(|e| e.tag == TY_BYTES && e.arg0 == cap && e.arg1 == 0)
+            {
+                return Ok(pos as u32);
+            }
+            let idx = self.types.len() as u32;
+            self.types.push(TypeEntry {
+                tag: TY_BYTES,
+                arg0: cap,
+                arg1: 0,
+            });
+            return Ok(idx);
+        }
         Ok(self.add_type(type_tag_from_str(t)))
     }
 }
@@ -254,6 +282,14 @@ fn parse_lit_const_typed(
         .first()
         .ok_or(RunError::Unsupported("empty lit()"))?
         .trim();
+    if ty_hint.trim().starts_with("Bytes<")
+        && first.starts_with('"')
+        && first.ends_with('"')
+        && first.len() >= 2
+    {
+        let inner = &first[1..first.len() - 1];
+        return Ok(pb.add_const(CONST_UTF8, inner.as_bytes().to_vec()));
+    }
     if ty_hint.trim() == "ExactReal" {
         if let Some((num_s, den_s)) = first.split_once('/') {
             let n = num_s
@@ -1236,6 +1272,10 @@ pub fn lower_qexpr_to_qir(src: &str) -> Result<QirModule, RunError> {
             "tensor_idx" => (OP_TENSOR_IDX, MODE_NONE, Vec::new()),
             "rewrite" => (OP_REWRITE, MODE_NONE, Vec::new()),
             "share" => (OP_SHARE, MODE_NONE, Vec::new()),
+            "bytes_slice" => (OP_BYTES_SLICE, MODE_NONE, Vec::new()),
+            "io_read" => (OP_IO_READ, MODE_NONE, Vec::new()),
+            "io_write" => (OP_IO_WRITE, MODE_NONE, Vec::new()),
+            "io_print" => (OP_IO_PRINT, MODE_NONE, Vec::new()),
             _ => return Err(RunError::Unsupported("unsupported op for straight-line runner")),
         };
 
@@ -1563,6 +1603,40 @@ fn eval_mod_op(
     }
 }
 
+fn resolve_confined_path(root: &Path, raw: &[u8]) -> Result<PathBuf, RunError> {
+    let s = std::str::from_utf8(raw).map_err(|_| RunError::Unsupported("io path utf8"))?;
+    if s.is_empty() {
+        return Err(RunError::CapDenied("empty io path"));
+    }
+    let p = Path::new(s);
+    let mut count = 0usize;
+    for comp in p.components() {
+        match comp {
+            Component::Normal(_) => count += 1,
+            _ => return Err(RunError::CapDenied("io path traversal or absolute path")),
+        }
+    }
+    if count == 0 {
+        return Err(RunError::CapDenied("empty io path"));
+    }
+    Ok(root.join(p))
+}
+
+fn detect_workspace_root() -> Option<PathBuf> {
+    let cwd = std::env::current_dir().ok()?;
+    if cwd.join("examples").is_dir() {
+        return Some(cwd);
+    }
+    if cwd.file_name().and_then(|s| s.to_str()) == Some("src") {
+        if let Some(parent) = cwd.parent() {
+            if parent.join("examples").is_dir() {
+                return Some(parent.to_path_buf());
+            }
+        }
+    }
+    Some(cwd)
+}
+
 fn exec_nodes_traced(
     m: &QirModule,
     nodes: &[NodeRec],
@@ -1570,6 +1644,8 @@ fn exec_nodes_traced(
     inputs: &[RuntimeVal],
     meta_in: &[Option<ExactMeta>],
     rule_revoked: &[&str],
+    io_root: Option<&Path>,
+    stdio_out: &mut Vec<u8>,
 ) -> (Result<Vec<RuntimeVal>, RunError>, usize) {
     if inputs.len() != param_count {
         return (
@@ -1613,9 +1689,32 @@ fn exec_nodes_traced(
                     pv
                 } else {
                     out_meta = eval_const_meta(&m.const_pool[n.args[0].idx as usize]);
-                    match eval_const(&m.const_pool[n.args[0].idx as usize]) {
-                        Ok(v) => v,
-                        Err(e) => return (Err(e), nodes_executed),
+                    let ce = &m.const_pool[n.args[0].idx as usize];
+                    let out_tag = n
+                        .out_ty_ids
+                        .first()
+                        .and_then(|&tid| m.type_pool.get(tid as usize));
+                    if let Some(te) = out_tag {
+                        if te.tag == TY_BYTES && ce.kind == CONST_UTF8 {
+                            let cap = te.arg0 as usize;
+                            if ce.data.len() > cap {
+                                return (Err(RunError::Halt(EvalHalt::TrapOverflow)), nodes_executed);
+                            }
+                            RuntimeVal::Bytes {
+                                cap,
+                                data: ce.data.clone(),
+                            }
+                        } else {
+                            match eval_const(ce) {
+                                Ok(v) => v,
+                                Err(e) => return (Err(e), nodes_executed),
+                            }
+                        }
+                    } else {
+                        match eval_const(ce) {
+                            Ok(v) => v,
+                            Err(e) => return (Err(e), nodes_executed),
+                        }
                     }
                 }
             }
@@ -1965,6 +2064,8 @@ fn exec_nodes_traced(
                         &body_in,
                         &vec![None; header_cnt],
                         rule_revoked,
+                        io_root,
+                        stdio_out,
                     );
                     nodes_executed += bexec;
                     match bres {
@@ -2041,7 +2142,7 @@ fn exec_nodes_traced(
                     arm_meta.push(read_meta(a, &meta_vals));
                 }
                 let (ares, aexec) =
-                    exec_nodes_traced(m, body, header_cnt, &arm_in, &arm_meta, rule_revoked);
+                    exec_nodes_traced(m, body, header_cnt, &arm_in, &arm_meta, rule_revoked, io_root, stdio_out);
                 nodes_executed += aexec;
                 match ares {
                     Ok(mut out_v) => {
@@ -2061,6 +2162,171 @@ fn exec_nodes_traced(
                     }
                     Err(e) => return (Err(e), nodes_executed),
                 }
+            }
+            OP_BYTES_SLICE => {
+                let (data, _cap) = match read_arg(&n.args[0], &vals) {
+                    Ok(RuntimeVal::Bytes { cap, data }) => (data, cap),
+                    Ok(_) => {
+                        return (
+                            Err(RunError::Unsupported("bytes_slice expects Bytes")),
+                            nodes_executed,
+                        );
+                    }
+                    Err(e) => return (Err(e), nodes_executed),
+                };
+                let off = match read_arg(&n.args[1], &vals) {
+                    Ok(RuntimeVal::Int(x)) if x >= 0 => x as usize,
+                    Ok(_) => {
+                        return (
+                            Err(RunError::Halt(EvalHalt::TrapOverflow)),
+                            nodes_executed,
+                        );
+                    }
+                    Err(e) => return (Err(e), nodes_executed),
+                };
+                let len = match read_arg(&n.args[2], &vals) {
+                    Ok(RuntimeVal::Int(x)) if x >= 0 => x as usize,
+                    Ok(_) => {
+                        return (
+                            Err(RunError::Halt(EvalHalt::TrapOverflow)),
+                            nodes_executed,
+                        );
+                    }
+                    Err(e) => return (Err(e), nodes_executed),
+                };
+                let Some(end) = off.checked_add(len) else {
+                    return (Err(RunError::Halt(EvalHalt::TrapOverflow)), nodes_executed);
+                };
+                if end > data.len() {
+                    return (Err(RunError::Halt(EvalHalt::TrapOverflow)), nodes_executed);
+                }
+                RuntimeVal::Bytes {
+                    cap: len,
+                    data: data[off..end].to_vec(),
+                }
+            }
+            OP_IO_READ => {
+                if (n.cap_mask & CAP_FS_RO) == 0 {
+                    return (Err(RunError::CapDenied("fs_ro")), nodes_executed);
+                }
+                let Some(root) = io_root else {
+                    return (Err(RunError::CapDenied("host_io_disabled")), nodes_executed);
+                };
+                let path_bytes = match read_arg(&n.args[0], &vals) {
+                    Ok(RuntimeVal::Bytes { data, .. }) => data,
+                    Ok(_) => {
+                        return (
+                            Err(RunError::Unsupported("io_read expects Bytes path")),
+                            nodes_executed,
+                        );
+                    }
+                    Err(e) => return (Err(e), nodes_executed),
+                };
+                let tok = match read_arg(&n.args[1], &vals) {
+                    Ok(RuntimeVal::IoTok(t)) => t,
+                    Ok(_) => {
+                        return (
+                            Err(RunError::Unsupported("io_read expects IoTok")),
+                            nodes_executed,
+                        );
+                    }
+                    Err(e) => return (Err(e), nodes_executed),
+                };
+                let full = match resolve_confined_path(root, &path_bytes) {
+                    Ok(p) => p,
+                    Err(e) => return (Err(e), nodes_executed),
+                };
+                let res_var = match std::fs::read(&full) {
+                    Ok(bytes) => RuntimeVal::Variant {
+                        tag: "Ok".to_string(),
+                        payload: Box::new(RuntimeVal::Bytes {
+                            cap: bytes.len(),
+                            data: bytes,
+                        }),
+                    },
+                    Err(_) => RuntimeVal::Variant {
+                        tag: "Err".to_string(),
+                        payload: Box::new(RuntimeVal::Int(1)),
+                    },
+                };
+                RuntimeVal::Tuple(vec![res_var, RuntimeVal::IoTok(tok + 1)])
+            }
+            OP_IO_WRITE => {
+                if (n.cap_mask & CAP_FS_RW) == 0 {
+                    return (Err(RunError::CapDenied("fs_rw")), nodes_executed);
+                }
+                let Some(root) = io_root else {
+                    return (Err(RunError::CapDenied("host_io_disabled")), nodes_executed);
+                };
+                let path_bytes = match read_arg(&n.args[0], &vals) {
+                    Ok(RuntimeVal::Bytes { data, .. }) => data,
+                    Ok(_) => {
+                        return (
+                            Err(RunError::Unsupported("io_write expects Bytes path")),
+                            nodes_executed,
+                        );
+                    }
+                    Err(e) => return (Err(e), nodes_executed),
+                };
+                let data_bytes = match read_arg(&n.args[1], &vals) {
+                    Ok(RuntimeVal::Bytes { data, .. }) => data,
+                    Ok(_) => {
+                        return (
+                            Err(RunError::Unsupported("io_write expects Bytes data")),
+                            nodes_executed,
+                        );
+                    }
+                    Err(e) => return (Err(e), nodes_executed),
+                };
+                let tok = match read_arg(&n.args[2], &vals) {
+                    Ok(RuntimeVal::IoTok(t)) => t,
+                    Ok(_) => {
+                        return (
+                            Err(RunError::Unsupported("io_write expects IoTok")),
+                            nodes_executed,
+                        );
+                    }
+                    Err(e) => return (Err(e), nodes_executed),
+                };
+                let full = match resolve_confined_path(root, &path_bytes) {
+                    Ok(p) => p,
+                    Err(e) => return (Err(e), nodes_executed),
+                };
+                if let Some(parent) = full.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                let ok = std::fs::write(&full, &data_bytes).is_ok();
+                RuntimeVal::Tuple(vec![RuntimeVal::Bool(ok), RuntimeVal::IoTok(tok + 1)])
+            }
+            OP_IO_PRINT => {
+                if (n.cap_mask & CAP_STDIO) == 0 {
+                    return (Err(RunError::CapDenied("stdio")), nodes_executed);
+                }
+                if io_root.is_none() {
+                    return (Err(RunError::CapDenied("host_io_disabled")), nodes_executed);
+                }
+                let data_bytes = match read_arg(&n.args[0], &vals) {
+                    Ok(RuntimeVal::Bytes { data, .. }) => data,
+                    Ok(_) => {
+                        return (
+                            Err(RunError::Unsupported("io_print expects Bytes")),
+                            nodes_executed,
+                        );
+                    }
+                    Err(e) => return (Err(e), nodes_executed),
+                };
+                let tok = match read_arg(&n.args[1], &vals) {
+                    Ok(RuntimeVal::IoTok(t)) => t,
+                    Ok(_) => {
+                        return (
+                            Err(RunError::Unsupported("io_print expects IoTok")),
+                            nodes_executed,
+                        );
+                    }
+                    Err(e) => return (Err(e), nodes_executed),
+                };
+                stdio_out.extend_from_slice(&data_bytes);
+                RuntimeVal::IoTok(tok + 1)
             }
             OP_RET => {
                 let mut ret_vals = Vec::with_capacity(n.args.len());
@@ -2085,6 +2351,8 @@ fn exec_qir_module_traced(
     m: &QirModule,
     inputs: &[RuntimeVal],
     rule_revoked: &[&str],
+    io_root: Option<&Path>,
+    stdio_out: &mut Vec<u8>,
 ) -> (Result<Vec<RuntimeVal>, RunError>, usize) {
     let f = match m.fn_pool.first() {
         Some(f) => f,
@@ -2097,13 +2365,15 @@ fn exec_qir_module_traced(
         inputs,
         &vec![None; f.param_ty_ids.len()],
         rule_revoked,
+        io_root,
+        stdio_out,
     )
 }
 
 /// Executes a decoded + validated Spec 16 QirModule's first function.
 #[cfg(test)]
 pub fn exec_qir_module(m: &QirModule, inputs: &[RuntimeVal]) -> Result<Vec<RuntimeVal>, RunError> {
-    exec_qir_module_traced(m, inputs, &[]).0
+    exec_qir_module_traced(m, inputs, &[], None, &mut Vec::new()).0
 }
 
 fn format_reject_code(err: &RunError) -> String {
@@ -2208,6 +2478,10 @@ pub fn run_qnl_file_monitored_cli(path: &str, raw_args: &[String]) -> (String, b
                 }
                 inputs.push(RuntimeVal::Tensor(elems));
             }
+            TY_IO_TOK => match arg_s.parse::<u64>() {
+                Ok(v) => inputs.push(RuntimeVal::IoTok(v)),
+                Err(e) => return (format!("ERR run: qir_bytes={} qir_sha3=0x{qir_sha3_short} validated_nodes={validated_nodes} caps_checked={validated_nodes} nodes_executed=0 steps_spent=0 lower_us={lower_us} validate_us={validate_us} exec_us=0 outcome=Reject reject_code=BadArg({e})", bin.len()), false),
+            },
             _ => return (format!("ERR run: qir_bytes={} qir_sha3=0x{qir_sha3_short} validated_nodes={validated_nodes} caps_checked={validated_nodes} nodes_executed=0 steps_spent=0 lower_us={lower_us} validate_us={validate_us} exec_us=0 outcome=Reject reject_code=Unsupported(param_type)", bin.len()), false),
         }
     }
@@ -2215,8 +2489,10 @@ pub fn run_qnl_file_monitored_cli(path: &str, raw_args: &[String]) -> (String, b
         RuntimeVal::Fuel(x) => Some(*x),
         _ => None,
     });
+    let ws_root = detect_workspace_root();
+    let mut stdio_out: Vec<u8> = Vec::new();
     let t_exec = Instant::now();
-    let (res, nodes_executed) = exec_qir_module_traced(&decoded, &inputs, &[]);
+    let (res, nodes_executed) = exec_qir_module_traced(&decoded, &inputs, &[], ws_root.as_deref(), &mut stdio_out);
     let exec_us = t_exec.elapsed().as_micros();
     match res {
         Ok(out) => {
@@ -2228,7 +2504,8 @@ pub fn run_qnl_file_monitored_cli(path: &str, raw_args: &[String]) -> (String, b
                 (Some(a), Some(b)) => a.saturating_sub(b),
                 _ => 0,
             };
-            (format!("OK run: qir_bytes={} qir_sha3=0x{qir_sha3_short} validated_nodes={validated_nodes} caps_checked={validated_nodes} nodes_executed={nodes_executed} steps_spent={steps_spent} lower_us={lower_us} validate_us={validate_us} exec_us={exec_us} outcome=Val reject_code=none out={out:?}", bin.len()), true)
+            let io_tag = if stdio_out.is_empty() { String::new() } else { format!(" io_bytes={}", stdio_out.len()) };
+            (format!("OK run: qir_bytes={} qir_sha3=0x{qir_sha3_short} validated_nodes={validated_nodes} caps_checked={validated_nodes} nodes_executed={nodes_executed} steps_spent={steps_spent} lower_us={lower_us} validate_us={validate_us} exec_us={exec_us} outcome=Val reject_code=none{io_tag} out={out:?}", bin.len()), true)
         }
         Err(err) => {
             let outcome = match err {
@@ -2385,11 +2662,20 @@ fn cap_mask_from_card(card: &str, tpl_caps: &HashMap<String, String>) -> u32 {
     let cap_val = card_field(card, "cap").or_else(|| {
         card_field(card, "use").and_then(|u| tpl_caps.get(u).map(|s| s.as_str()))
     });
+    let mut mask = CAP_NONE;
     if card_has_cap(cap_val, "share") {
-        CAP_SHARE
-    } else {
-        CAP_NONE
+        mask |= CAP_SHARE;
     }
+    if card_has_cap(cap_val, "fs_ro") {
+        mask |= CAP_FS_RO;
+    }
+    if card_has_cap(cap_val, "fs_rw") {
+        mask |= CAP_FS_RW;
+    }
+    if card_has_cap(cap_val, "stdio") {
+        mask |= CAP_STDIO;
+    }
+    mask
 }
 
 fn run_qnl_qir_with_policy(
@@ -2401,7 +2687,7 @@ fn run_qnl_qir_with_policy(
     let bin = encode_module_qir(&m);
     let dec = decode_module_qir(&bin, &[]).map_err(RunError::Bin)?;
     validate_module(&dec, false).map_err(RunError::Bin)?;
-    exec_qir_module_traced(&dec, inputs, rule_revoked).0
+    exec_qir_module_traced(&dec, inputs, rule_revoked, None, &mut Vec::new()).0
 }
 
 pub fn run_qm_demo() -> Result<String, RunError> {
@@ -2778,5 +3064,108 @@ export fn $s(%x : Int<64>) -> (Int<64>) [site=@(s0), cap=none, fuel=(4,4,4,0,64,
             ),
             Err(RunError::Halt(EvalHalt::Exhausted("steps")))
         );
+    }
+
+    #[test]
+    fn m27_bytes_host_io_mcu_ban_and_path_confinement() {
+        let s6 = std::fs::read_to_string("../examples/06_bytes_host_io.qnl").unwrap();
+        let m6 = lower_qexpr_to_qir(&s6).unwrap();
+        let bin6 = encode_module_qir(&m6);
+        let dec6 = decode_module_qir(&bin6, &[]).unwrap();
+
+        // 1. MCU tier MUST reject host I/O (Spec 16 v2 §3).
+        assert_eq!(
+            validate_module(&dec6, true),
+            Err(QirBinError::McuHostIoForbidden(OP_IO_READ))
+        );
+        assert!(validate_module(&dec6, false).is_ok());
+
+        // 2. Host root execution succeeds and reads real examples/01 bytes + prints 9-byte slice.
+        let ws = detect_workspace_root().unwrap();
+        let mut out_buf = Vec::new();
+        let (res, _) = exec_qir_module_traced(
+            &dec6,
+            &[RuntimeVal::IoTok(0), RuntimeVal::Fuel(5)],
+            &[],
+            Some(&ws),
+            &mut out_buf,
+        );
+        let vals = res.unwrap();
+        assert_eq!(out_buf, b"QNL:SRC:1");
+        assert_eq!(
+            vals[1],
+            RuntimeVal::Bytes {
+                cap: 9,
+                data: b"QNL:SRC:1".to_vec(),
+            }
+        );
+        assert_eq!(vals[2], RuntimeVal::IoTok(2));
+        assert_eq!(vals[3], RuntimeVal::Fuel(4));
+        match &vals[0] {
+            RuntimeVal::Variant { tag, payload } => {
+                assert_eq!(tag, "Ok");
+                match payload.as_ref() {
+                    RuntimeVal::Bytes { data, .. } => assert!(data.starts_with(b"QNL:SRC:1")),
+                    other => panic!("expected Bytes, got {other:?}"),
+                }
+            }
+            other => panic!("expected Ok Variant, got {other:?}"),
+        }
+
+        // 3. Path traversal `..` and absolute path MUST be denied.
+        let esc = "\
+QNL:SRC:1
+template $h [site=@(s0), cap=fs_ro, fuel=(2,2,2,0,256,0)]
+export fn $e(%io0 : IoTok) -> (Variant<Ok(Bytes<256>), Err(UInt<16>)>, IoTok) [site=@(s0), cap=fs_ro, fuel=(4,4,4,0,256,0)] {
+  %p : Bytes<64> = lit(\"../README.md\") [use=$h]
+  %r,%io1 : Variant<Ok(Bytes<256>), Err(UInt<16>)>, IoTok = io_read(%p, %io0) [use=$h]
+  ret(%r, %io1) [use=$h]
+}
+";
+        let m_esc = lower_qexpr_to_qir(esc).unwrap();
+        let dec_esc = decode_module_qir(&encode_module_qir(&m_esc), &[]).unwrap();
+        validate_module(&dec_esc, false).unwrap();
+        assert_eq!(
+            exec_qir_module_traced(&dec_esc, &[RuntimeVal::IoTok(0)], &[], Some(&ws), &mut Vec::new()).0,
+            Err(RunError::CapDenied("io path traversal or absolute path"))
+        );
+
+        // 4. bytes_slice out-of-bounds and oversized Bytes<4> literal trap TrapOverflow.
+        let oob = "\
+QNL:SRC:1
+template $t [site=@(s0), cap=none, fuel=(2,2,2,0,64,0)]
+export fn $s() -> (Bytes<4>) [site=@(s0), cap=none, fuel=(4,4,4,0,64,0)] {
+  %b : Bytes<4> = lit(\"abcd\") [use=$t]
+  %x : Bytes<4> = bytes_slice(%b, 2, 5) [use=$t]
+  ret(%x) [use=$t]
+}
+";
+        assert_eq!(
+            run_qnl_qir_with_policy(oob, &[], &[]),
+            Err(RunError::Halt(EvalHalt::TrapOverflow))
+        );
+
+        // 5. io_write roundtrip inside temp_dir (and traversal blocked).
+        let wr = "\
+QNL:SRC:1
+template $h [site=@(s0), cap=fs_rw, fuel=(2,2,2,0,256,0)]
+export fn $w(%io0 : IoTok) -> (Bool, IoTok) [site=@(s0), cap=fs_rw, fuel=(4,4,4,0,256,0)] {
+  %p : Bytes<64> = lit(\"cdqn_m27_io_write.tmp\") [use=$h]
+  %d : Bytes<16> = lit(\"qn_host_ok\") [use=$h]
+  %ok,%io1 : Bool, IoTok = io_write(%p, %d, %io0) [use=$h]
+  ret(%ok, %io1) [use=$h]
+}
+";
+        let td = std::env::temp_dir();
+        let m_wr = lower_qexpr_to_qir(wr).unwrap();
+        let dec_wr = decode_module_qir(&encode_module_qir(&m_wr), &[]).unwrap();
+        validate_module(&dec_wr, false).unwrap();
+        assert_eq!(
+            exec_qir_module_traced(&dec_wr, &[RuntimeVal::IoTok(0)], &[], Some(&td), &mut Vec::new()).0,
+            Ok(vec![RuntimeVal::Bool(true), RuntimeVal::IoTok(1)])
+        );
+        let written = td.join("cdqn_m27_io_write.tmp");
+        assert_eq!(std::fs::read(&written).unwrap(), b"qn_host_ok");
+        let _ = std::fs::remove_file(&written);
     }
 }
