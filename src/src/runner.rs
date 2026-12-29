@@ -1502,7 +1502,10 @@ fn eval_mod_op(
                 RuntimeVal::Fuel(f) => f,
                 _ => return Err(RunError::Unsupported("mod_pow expects Fuel")),
             };
-            let (r, rem) = ring.mod_pow(a, exp, fuel).map_err(RunError::ModPk)?;
+            let (r, rem) = ring.mod_pow(a, exp, fuel).map_err(|e| match e {
+                ModPkError::ExhaustedFuel => RunError::Halt(EvalHalt::Exhausted("steps")),
+                other => RunError::ModPk(other),
+            })?;
             Ok(RuntimeVal::Tuple(vec![
                 RuntimeVal::ModPk {
                     p: ring.p,
@@ -1727,6 +1730,18 @@ fn exec_nodes_traced(
                         Some(v) => RuntimeVal::Int(v),
                         None => return (Err(RunError::Halt(EvalHalt::TrapOverflow)), nodes_executed),
                     },
+                    (RuntimeVal::Int(a), RuntimeVal::Int(b), OP_SUB, MODE_WRAP) => {
+                        RuntimeVal::Int(a.wrapping_sub(b))
+                    }
+                    (RuntimeVal::Int(a), RuntimeVal::Int(b), OP_SUB, MODE_SAT) => {
+                        RuntimeVal::Int(a.saturating_sub(b))
+                    }
+                    (RuntimeVal::Int(a), RuntimeVal::Int(b), OP_MUL, MODE_WRAP) => {
+                        RuntimeVal::Int(a.wrapping_mul(b))
+                    }
+                    (RuntimeVal::Int(a), RuntimeVal::Int(b), OP_MUL, MODE_SAT) => {
+                        RuntimeVal::Int(a.saturating_mul(b))
+                    }
                     (RuntimeVal::Scaled(a), RuntimeVal::Scaled(b), OP_ADD, MODE_CHECKED) => {
                         match a.add_chk(b, 24, 64) {
                             Ok(v) => RuntimeVal::Scaled(v),
@@ -2717,6 +2732,51 @@ export fn $s(%x : Int<64>) -> (Int<64>) [site=@(s0), cap=none, fuel=(4,4,4,0,64,
         assert_eq!(
             exec_qir_module(&m, &[RuntimeVal::Int(7)]),
             Err(RunError::CapDenied("share"))
+        );
+    }
+
+    #[test]
+    fn m26b_sub_mul_wrap_sat_and_mod_pow_exhausted_trap() {
+        let qnl = format!(
+            "QNL:SRC:1\ntemplate $t [site=@(s0), cap=none, fuel=(2,2,2,0,64,0)]\n\
+             export fn $ws(%min : Int<64>, %max : Int<64>, %f0 : Fuel) -> (Int<64>, Int<64>, Int<64>, Int<64>, Fuel) [site=@(s0), cap=none, fuel=(8,8,8,0,64,0)] {{\n\
+               %sw : Int<64> = sub_wrap(%min, 1) [use=$t]\n\
+               %ss : Int<64> = sub_sat(%min, 1) [use=$t]\n\
+               %mw : Int<64> = mul_wrap(%max, 2) [use=$t]\n\
+               %ms : Int<64> = mul_sat(%max, 2) [use=$t]\n\
+               %r,%f1 : Mod<7,1>, Fuel = mod_pow(7, 1, 2, 5, %f0) [use=$t]\n\
+               ret(%sw, %ss, %mw, %ms, %f1) [use=$t]\n\
+             }}\n"
+        );
+        assert_eq!(
+            run_qnl_qir_with_policy(
+                &qnl,
+                &[
+                    RuntimeVal::Int(i64::MIN),
+                    RuntimeVal::Int(i64::MAX),
+                    RuntimeVal::Fuel(5),
+                ],
+                &[]
+            ),
+            Ok(vec![
+                RuntimeVal::Int(i64::MAX),
+                RuntimeVal::Int(i64::MIN),
+                RuntimeVal::Int(-2),
+                RuntimeVal::Int(i64::MAX),
+                RuntimeVal::Fuel(2),
+            ])
+        );
+        assert_eq!(
+            run_qnl_qir_with_policy(
+                &qnl,
+                &[
+                    RuntimeVal::Int(i64::MIN),
+                    RuntimeVal::Int(i64::MAX),
+                    RuntimeVal::Fuel(2),
+                ],
+                &[]
+            ),
+            Err(RunError::Halt(EvalHalt::Exhausted("steps")))
         );
     }
 }

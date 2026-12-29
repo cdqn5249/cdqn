@@ -6,7 +6,9 @@
 use std::collections::HashMap;
 
 use crate::exposer::{extract_exposure, ModuleExposure};
-use crate::receipt::{build_receipt_doc, sha3_256, verify_receipt_chain, Stats};
+use crate::qir_bin::encode_module_qir;
+use crate::receipt::{build_receipt_doc, sha3_256, to_hex, verify_receipt_chain, Stats};
+use crate::runner::lower_qexpr_to_qir;
 use crate::wtc::{
     decode_wtc_proof, encode_wtc_proof, verify_wtc_proof, ProofStep, TaggedDigest,
     VerifiedProofSummary, WtcProof, ALG_SHA3_256, RULE_HYP_REF, RULE_REFL, RULE_REWRITE_QBYPASS,
@@ -21,6 +23,7 @@ pub struct FullExposureInput<'a> {
     pub step_why: &'a HashMap<u32, String>,
     pub receipt_doc: Option<&'a str>,
     pub counterexample_note: Option<&'a str>,
+    pub expected_qir_sha3: Option<&'a str>,
 }
 
 fn rule_name(tag: u8) -> &'static str {
@@ -66,6 +69,28 @@ fn check_receipt_status(doc: Option<&str>) -> (&'static str, usize) {
     }
 }
 
+fn check_receipt_module_link(doc: Option<&str>, expected_sha16: Option<&str>) -> (String, bool) {
+    let (Some(text), Some(exp)) = (doc, expected_sha16) else {
+        return ("not_checked".to_string(), false);
+    };
+    let mut saw_pin = false;
+    for line in text.lines().skip(1) {
+        if let Some(pos) = line.find("qir_sha3=0x") {
+            saw_pin = true;
+            let rest = &line[pos + "qir_sha3=".len()..];
+            let got = rest.split_whitespace().next().unwrap_or("");
+            if got != exp {
+                return (format!("MISMATCH (expected={exp}, saw={got})"), true);
+            }
+        }
+    }
+    if saw_pin {
+        (format!("matched (qir_sha3={exp})"), false)
+    } else {
+        ("unpinned (legacy receipt without qir_sha3)".to_string(), false)
+    }
+}
+
 fn render_sheet(
     input: &FullExposureInput<'_>,
     audit: bool,
@@ -75,6 +100,11 @@ fn render_sheet(
         .map_err(|e| format!("wtc verify: {e:?}"))?;
     let proof = decode_wtc_proof(input.wtc_bytes).map_err(|e| format!("wtc decode: {e:?}"))?;
     let (rcp_status, rcp_count) = check_receipt_status(input.receipt_doc);
+    let (link_msg, link_mismatch) = if rcp_status == "verified" {
+        check_receipt_module_link(input.receipt_doc, input.expected_qir_sha3)
+    } else {
+        ("unchecked".to_string(), false)
+    };
 
     let mode = if audit { "audit" } else { "summary" };
     let mut out = String::new();
@@ -100,6 +130,9 @@ fn render_sheet(
         rcp_status,
         rcp_count
     ));
+    if rcp_status == "verified" && input.expected_qir_sha3.is_some() {
+        out.push_str(&format!("Receipt module link: {link_msg}\n"));
+    }
 
     match &input.module.fn_why {
         Some(w) => out.push_str(&format!("Rationale [author note, non-verified]: {w}\n")),
@@ -177,6 +210,9 @@ fn render_sheet(
     if rcp_status != "verified" {
         out.push_str("- No verified empirical receipt attached for silicon bounds.\n");
     }
+    if link_mismatch {
+        out.push_str("- WARNING: attached receipt record(s) belong to a different QIR digest.\n");
+    }
     out.push_str("- Author why= notes are non-hashed and non-verified prose.\n");
     out.push_str("- Deductive proof holds within model assumptions; Goedel/Richardson limits apply.\n");
     Ok((out, sum))
@@ -240,6 +276,12 @@ pub fn run_expose_full_with_receipt(receipt_path: Option<&str>) -> Result<String
     let src = std::fs::read_to_string("../examples/01_div_qr_exact_int.qnl")
         .map_err(|e| format!("io: {e}"))?;
     let module = extract_exposure(&src)?;
+    let expected_sha16 = lower_qexpr_to_qir(&src)
+        .ok()
+        .map(|m| {
+            let dig = to_hex(&sha3_256(&encode_module_qir(&m)));
+            format!("0x{}", &dig[..16])
+        });
     let wtc = demo_wtc();
     let rcp_doc = match receipt_path {
         Some(p) => std::fs::read_to_string(p).map_err(|e| format!("io {p}: {e}"))?,
@@ -264,6 +306,7 @@ pub fn run_expose_full_with_receipt(receipt_path: Option<&str>) -> Result<String
         step_why: &step_why,
         receipt_doc: Some(&rcp_doc),
         counterexample_note: Some("den=0 triggers Halted(Trap(DivByZero))"),
+        expected_qir_sha3: expected_sha16.as_deref(),
     };
     let _ = render_full_summary(&input, &[])?;
     render_full_audit(&input, &[])
@@ -298,6 +341,7 @@ mod tests {
             step_why: &step_why,
             receipt_doc: Some(&rcp_doc),
             counterexample_note: None,
+            expected_qir_sha3: None,
         };
         let sum = render_full_summary(&input, &[]).unwrap();
         assert!(!sum.contains("sha3-256=0x"));
@@ -348,6 +392,7 @@ mod tests {
             step_why: &step_why,
             receipt_doc: None,
             counterexample_note: None,
+            expected_qir_sha3: None,
         };
         let sum = render_full_summary(&input, &[]).unwrap();
         assert!(sum.contains("NOT extractable to runtime"));
@@ -385,5 +430,66 @@ mod tests {
 
         let _ = std::fs::remove_file(&good_path);
         let _ = std::fs::remove_file(&bad_path);
+    }
+
+    #[test]
+    fn receipt_module_link_detects_match_mismatch_and_unpinned() {
+        let src = std::fs::read_to_string("../examples/01_div_qr_exact_int.qnl").unwrap();
+        let module = extract_exposure(&src).unwrap();
+        let wtc = demo_wtc();
+        let step_why = HashMap::new();
+        let expected_dig = to_hex(&sha3_256(&encode_module_qir(&lower_qexpr_to_qir(&src).unwrap())));
+        let expected_tag = format!("0x{}", &expected_dig[..16]);
+
+        let dir = std::env::temp_dir();
+        let p_match = dir.join("cdqn_m26b_match.qnl.receipt");
+        let p_mis = dir.join("cdqn_m26b_mis.qnl.receipt");
+        let _ = std::fs::remove_file(&p_match);
+        let _ = std::fs::remove_file(&p_mis);
+
+        crate::receipt::append_receipt_record(
+            p_match.to_str().unwrap(),
+            &format!("qir_sha3={expected_tag} outcome=Val"),
+        )
+        .unwrap();
+        let doc_match = std::fs::read_to_string(&p_match).unwrap();
+        let out_match = render_full_summary(
+            &FullExposureInput {
+                module: &module,
+                wtc_bytes: &wtc,
+                step_why: &step_why,
+                receipt_doc: Some(&doc_match),
+                counterexample_note: None,
+                expected_qir_sha3: Some(&expected_tag),
+            },
+            &[],
+        )
+        .unwrap();
+        assert!(out_match.contains(&format!("Receipt module link: matched (qir_sha3={expected_tag})")));
+        assert!(!out_match.contains("WARNING: attached receipt record(s)"));
+
+        crate::receipt::append_receipt_record(
+            p_mis.to_str().unwrap(),
+            "qir_sha3=0xdeadbeefcafebabe outcome=Val",
+        )
+        .unwrap();
+        let doc_mis = std::fs::read_to_string(&p_mis).unwrap();
+        let out_mis = render_full_summary(
+            &FullExposureInput {
+                module: &module,
+                wtc_bytes: &wtc,
+                step_why: &step_why,
+                receipt_doc: Some(&doc_mis),
+                counterexample_note: None,
+                expected_qir_sha3: Some(&expected_tag),
+            },
+            &[],
+        )
+        .unwrap();
+        assert!(out_mis.contains("Receipt module link: MISMATCH"));
+        assert!(out_mis.contains("WARNING: attached receipt record(s) belong to a different QIR digest."));
+
+        let _ = std::fs::remove_file(&p_match);
+        let _ = std::fs::remove_file(&p_mis);
     }
 }
