@@ -11,9 +11,11 @@ use crate::qexpr::{check_qexpr, DEFAULT_MAX_SOURCE_BYTES};
 use crate::qir_bin::{
     decode_module_qir, encode_module_qir, validate_module, ArgRef, ConstEntry, FnRec, NodeRec,
     QirBinError, QirModule, TypeEntry, ALG_SHA3_256, CAP_NONE, MODE_CHECKED, MODE_CMP_EQ,
-    MODE_CMP_GT, MODE_CMP_LT, MODE_NONE, MODE_SAT, MODE_WRAP, OP_ADD, OP_CMP, OP_CONST, OP_DIV_QR,
-    OP_MUL, OP_PROJ, OP_REFINE, OP_RET, OP_SUB, OP_TO_RAT, OP_TO_REAL, TY_BOOL, TY_BOOL3,
-    TY_EXACT_REAL, TY_FUEL, TY_INT, TY_MOD_PK, TY_RAT, TY_SCALED, TY_TUPLE,
+    MODE_CMP_GT, MODE_CMP_LT, MODE_NONE, MODE_SAT, MODE_WRAP, OP_ADD, OP_BAL, OP_CMP, OP_CONST,
+    OP_CRT_PAIR, OP_DIV_QR, OP_HENSEL_STEP, OP_MOD_ADD, OP_MOD_INV, OP_MOD_MUL, OP_MOD_NEG,
+    OP_MOD_POW, OP_MOD_SUB, OP_MUL, OP_PROJ, OP_REFINE, OP_RET, OP_SUB, OP_TO_RAT, OP_TO_REAL,
+    OP_VP_K, TY_BOOL, TY_BOOL3, TY_EXACT_REAL, TY_FUEL, TY_INT, TY_MOD_PK, TY_RAT, TY_SCALED,
+    TY_TUPLE,
 };
 
 const CONST_INT: u8 = 0x01;
@@ -147,6 +149,39 @@ impl PoolBuilder {
         });
         idx
     }
+
+    fn add_type_str(&mut self, s: &str) -> Result<u32, RunError> {
+        let t = s.trim();
+        if let Some(inner) = t.strip_prefix("Mod<").and_then(|x| x.strip_suffix('>')) {
+            let (ps, ks) = inner
+                .split_once(',')
+                .ok_or(RunError::Unsupported("bad Mod<p,k> type"))?;
+            let p = ps
+                .trim()
+                .parse::<i64>()
+                .map_err(|_| RunError::Unsupported("bad Mod<p,k> p"))?;
+            let k = ks
+                .trim()
+                .parse::<u32>()
+                .map_err(|_| RunError::Unsupported("bad Mod<p,k> k"))?;
+            let p_cid = self.add_const(CONST_INT, p.to_le_bytes().to_vec());
+            if let Some(pos) = self
+                .types
+                .iter()
+                .position(|e| e.tag == TY_MOD_PK && e.arg0 == p_cid && e.arg1 == k)
+            {
+                return Ok(pos as u32);
+            }
+            let idx = self.types.len() as u32;
+            self.types.push(TypeEntry {
+                tag: TY_MOD_PK,
+                arg0: p_cid,
+                arg1: k,
+            });
+            return Ok(idx);
+        }
+        Ok(self.add_type(type_tag_from_str(t)))
+    }
 }
 
 fn strip_comment_and_card(line: &str) -> &str {
@@ -251,7 +286,7 @@ pub fn lower_qexpr_to_qir(src: &str) -> Result<QirModule, RunError> {
         let (pname, pty) = p
             .split_once(':')
             .ok_or(RunError::Unsupported("bad param syntax"))?;
-        let tid = pb.add_type(type_tag_from_str(pty));
+        let tid = pb.add_type_str(pty)?;
         param_ty_ids.push(tid);
         let pc = pb.add_const(CONST_UTF8, pname.trim().as_bytes().to_vec());
         let n_id = nodes.len() as u32;
@@ -324,10 +359,10 @@ pub fn lower_qexpr_to_qir(src: &str) -> Result<QirModule, RunError> {
         let op_name = rhs_t[..op_open].trim();
         let args_str = &rhs_t[op_open + 1..op_close];
 
-        let out_tids: Vec<u32> = split_top_level(ty_part, ',')
-            .into_iter()
-            .map(|t| pb.add_type(type_tag_from_str(&t)))
-            .collect();
+        let mut out_tids: Vec<u32> = Vec::new();
+        for t in split_top_level(ty_part, ',') {
+            out_tids.push(pb.add_type_str(&t)?);
+        }
         let lhs_vars = split_top_level(lhs, ',');
 
         let (opcode, mode, mut op_args) = match op_name {
@@ -358,6 +393,16 @@ pub fn lower_qexpr_to_qir(src: &str) -> Result<QirModule, RunError> {
             "to_rat" => (OP_TO_RAT, MODE_NONE, Vec::new()),
             "to_real" => (OP_TO_REAL, MODE_NONE, Vec::new()),
             "refine" => (OP_REFINE, MODE_NONE, Vec::new()),
+            "mod_add" => (OP_MOD_ADD, MODE_NONE, Vec::new()),
+            "mod_sub" => (OP_MOD_SUB, MODE_NONE, Vec::new()),
+            "mod_mul" => (OP_MOD_MUL, MODE_NONE, Vec::new()),
+            "mod_neg" => (OP_MOD_NEG, MODE_NONE, Vec::new()),
+            "mod_inv" => (OP_MOD_INV, MODE_NONE, Vec::new()),
+            "mod_pow" => (OP_MOD_POW, MODE_NONE, Vec::new()),
+            "bal" => (OP_BAL, MODE_NONE, Vec::new()),
+            "vp_k" => (OP_VP_K, MODE_NONE, Vec::new()),
+            "hensel_step" => (OP_HENSEL_STEP, MODE_NONE, Vec::new()),
+            "crt_pair" => (OP_CRT_PAIR, MODE_NONE, Vec::new()),
             _ => return Err(RunError::Unsupported("unsupported op for straight-line runner")),
         };
 
@@ -502,6 +547,128 @@ fn eval_const(c: &ConstEntry) -> Result<RuntimeVal, RunError> {
             })
         }
         _ => Err(RunError::Unsupported("unexpected const kind")),
+    }
+}
+
+fn eval_mod_op(
+    m: &QirModule,
+    n: &NodeRec,
+    vals: &[RuntimeVal],
+) -> Result<RuntimeVal, RunError> {
+    let read_i = |i: usize| -> Result<RuntimeVal, RunError> {
+        let a = n
+            .args
+            .get(i)
+            .ok_or(RunError::Unsupported("missing mod_pk arg"))?;
+        if a.is_node == 1 {
+            vals.get(a.idx as usize)
+                .cloned()
+                .ok_or(RunError::Unsupported("mod_pk node arg out of bounds"))
+        } else {
+            let c = m
+                .const_pool
+                .get(a.idx as usize)
+                .ok_or(RunError::Unsupported("mod_pk const arg out of bounds"))?;
+            eval_const(c)
+        }
+    };
+
+    match n.opcode {
+        OP_MOD_ADD | OP_MOD_SUB | OP_MOD_MUL => {
+            let ring = parse_ring_and_arg(&read_i(0)?, &read_i(1)?)?;
+            let a = mod_residue_strict(&ring, &read_i(2)?)?;
+            let b = mod_residue_strict(&ring, &read_i(3)?)?;
+            let r = match n.opcode {
+                OP_MOD_ADD => ring.mod_add(a, b),
+                OP_MOD_SUB => ring.mod_sub(a, b),
+                _ => ring.mod_mul(a, b),
+            };
+            Ok(RuntimeVal::ModPk {
+                p: ring.p,
+                k: ring.k,
+                r,
+            })
+        }
+        OP_MOD_NEG | OP_MOD_INV => {
+            let ring = parse_ring_and_arg(&read_i(0)?, &read_i(1)?)?;
+            let a = mod_residue_strict(&ring, &read_i(2)?)?;
+            let r = if n.opcode == OP_MOD_NEG {
+                ring.mod_neg(a)
+            } else {
+                ring.mod_inv(a).map_err(RunError::ModPk)?
+            };
+            Ok(RuntimeVal::ModPk {
+                p: ring.p,
+                k: ring.k,
+                r,
+            })
+        }
+        OP_MOD_POW => {
+            let ring = parse_ring_and_arg(&read_i(0)?, &read_i(1)?)?;
+            let a = mod_residue_strict(&ring, &read_i(2)?)?;
+            let exp = match read_i(3)? {
+                RuntimeVal::Int(e) if e >= 0 => e as u64,
+                _ => return Err(RunError::Unsupported("mod_pow expects non-negative Int exp")),
+            };
+            let fuel = match read_i(4)? {
+                RuntimeVal::Fuel(f) => f,
+                _ => return Err(RunError::Unsupported("mod_pow expects Fuel")),
+            };
+            let (r, rem) = ring.mod_pow(a, exp, fuel).map_err(RunError::ModPk)?;
+            Ok(RuntimeVal::Tuple(vec![
+                RuntimeVal::ModPk {
+                    p: ring.p,
+                    k: ring.k,
+                    r,
+                },
+                RuntimeVal::Fuel(rem),
+            ]))
+        }
+        OP_BAL => {
+            let ring = parse_ring_and_arg(&read_i(0)?, &read_i(1)?)?;
+            let a = mod_residue_strict(&ring, &read_i(2)?)?;
+            let v = ring.bal(a).map_err(RunError::ModPk)?;
+            let out = i64::try_from(v).map_err(|_| RunError::Halt(EvalHalt::TrapOverflow))?;
+            Ok(RuntimeVal::Int(out))
+        }
+        OP_VP_K => {
+            let ring = parse_ring_and_arg(&read_i(0)?, &read_i(1)?)?;
+            let a = mod_residue_strict(&ring, &read_i(2)?)?;
+            Ok(RuntimeVal::Int(ring.vp_k(a) as i64))
+        }
+        OP_HENSEL_STEP => {
+            let ring = parse_ring_and_arg(&read_i(0)?, &read_i(1)?)?;
+            let r = mod_residue_strict(&ring, &read_i(2)?)?;
+            let f_r = match read_i(3)? {
+                RuntimeVal::Int(x) => x as i128,
+                _ => return Err(RunError::Unsupported("hensel_step expects Int f_r")),
+            };
+            let df_r = match read_i(4)? {
+                RuntimeVal::Int(x) => x as i128,
+                _ => return Err(RunError::Unsupported("hensel_step expects Int df_r")),
+            };
+            let (next, r_next) = ring.hensel_step(r, f_r, df_r).map_err(RunError::ModPk)?;
+            Ok(RuntimeVal::ModPk {
+                p: next.p,
+                k: next.k,
+                r: r_next,
+            })
+        }
+        OP_CRT_PAIR => {
+            let r1_ring = parse_ring_and_arg(&read_i(0)?, &read_i(1)?)?;
+            let v1 = mod_residue_strict(&r1_ring, &read_i(2)?)?;
+            let r2_ring = parse_ring_and_arg(&read_i(3)?, &read_i(4)?)?;
+            let v2 = mod_residue_strict(&r2_ring, &read_i(5)?)?;
+            let (r, m_tot) =
+                crt_recon(&[(r1_ring, v1), (r2_ring, v2)]).map_err(RunError::ModPk)?;
+            let r_i = i64::try_from(r).map_err(|_| RunError::Halt(EvalHalt::TrapOverflow))?;
+            let m_i = i64::try_from(m_tot).map_err(|_| RunError::Halt(EvalHalt::TrapOverflow))?;
+            Ok(RuntimeVal::Tuple(vec![
+                RuntimeVal::Int(r_i),
+                RuntimeVal::Int(m_i),
+            ]))
+        }
+        _ => Err(RunError::Unsupported("unexpected mod_pk opcode")),
     }
 }
 
@@ -738,6 +905,13 @@ fn exec_qir_module_traced(
                         ])
                     }
                     _ => return (Err(RunError::Unsupported("refine only supports e in Stage-0")), nodes_executed),
+                }
+            }
+            OP_MOD_ADD | OP_MOD_SUB | OP_MOD_MUL | OP_MOD_NEG | OP_MOD_INV | OP_MOD_POW
+            | OP_BAL | OP_VP_K | OP_HENSEL_STEP | OP_CRT_PAIR => {
+                match eval_mod_op(m, n, &vals) {
+                    Ok(v) => v,
+                    Err(e) => return (Err(e), nodes_executed),
                 }
             }
             OP_RET => {
