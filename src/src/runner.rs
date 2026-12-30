@@ -2691,7 +2691,7 @@ pub fn run_qnl_file_monitored_cli(path: &str, raw_args: &[String]) -> (String, b
                 _ => 0,
             };
             let io_tag = if stdio_out.is_empty() { String::new() } else { format!(" io_bytes={}", stdio_out.len()) };
-            (format!("OK run: qir_bytes={} qir_sha3=0x{qir_sha3_short} validated_nodes={validated_nodes} caps_checked={validated_nodes} nodes_executed={nodes_executed} steps_spent={steps_spent} lower_us={lower_us} validate_us={validate_us} exec_us={exec_us} outcome=Val reject_code=none{io_tag} out={out:?}", bin.len()), true)
+            (format!("OK run: qir_bytes={} qir_sha3=0x{qir_sha3_short} validated_nodes={validated_nodes} caps_checked={validated_nodes} nodes_executed={nodes_executed} steps_spent={steps_spent} lower_us={lower_us} validate_us={validate_us} exec_us={exec_us} outcome=Val reject_code=none{io_tag} out={}", bin.len(), fmt_runtime_out(&out)), true)
         }
         Err(err) => {
             let outcome = match err {
@@ -2899,6 +2899,55 @@ fn fuel_from_card(
         }
     }
     Ok(fallback)
+}
+
+fn fmt_bytes_summary(cap: usize, data: &[u8]) -> String {
+    let digest = to_hex(&sha3_256(data));
+    let short = &digest[..16];
+    if data.len() <= 32 {
+        if let Ok(s) = std::str::from_utf8(data) {
+            return format!(
+                "Bytes(cap={cap}, len={}, text=\"{}\", sha3=0x{short})",
+                data.len(),
+                s.escape_debug()
+            );
+        }
+    }
+    let head_len = data.len().min(16);
+    let head_bytes = &data[..head_len];
+    let head_text = match std::str::from_utf8(head_bytes) {
+        Ok(s) => format!("head=\"{}...\"", s.escape_debug()),
+        Err(e) if e.valid_up_to() > 0 => {
+            let valid = std::str::from_utf8(&head_bytes[..e.valid_up_to()]).unwrap_or("");
+            format!("head=\"{}...\"", valid.escape_debug())
+        }
+        Err(_) => {
+            let h = to_hex(&data[..data.len().min(8)]);
+            format!("hex=0x{h}")
+        }
+    };
+    format!("Bytes(cap={cap}, len={}, sha3=0x{short}, {head_text})", data.len())
+}
+
+fn fmt_runtime_val(v: &RuntimeVal) -> String {
+    match v {
+        RuntimeVal::Bytes { cap, data } => fmt_bytes_summary(*cap, data),
+        RuntimeVal::Variant { tag, payload } => format!("{tag}({})", fmt_runtime_val(payload)),
+        RuntimeVal::Tuple(items) => {
+            let inner: Vec<String> = items.iter().map(fmt_runtime_val).collect();
+            format!("({})", inner.join(", "))
+        }
+        RuntimeVal::Tensor(items) => {
+            let inner: Vec<String> = items.iter().map(fmt_runtime_val).collect();
+            format!("[{}]", inner.join(", "))
+        }
+        other => format!("{other:?}"),
+    }
+}
+
+fn fmt_runtime_out(vals: &[RuntimeVal]) -> String {
+    let inner: Vec<String> = vals.iter().map(fmt_runtime_val).collect();
+    format!("[{}]", inner.join(", "))
 }
 
 fn run_qnl_qir_with_policy(
@@ -3633,5 +3682,30 @@ export fn $mi(%io0 : IoTok) -> (Variant<Ok(Bytes<8>), Err(UInt<16>)>, IoTok) [si
                 RuntimeVal::IoTok(1),
             ])
         );
+    }
+
+    #[test]
+    fn m29c_fmt_runtime_val_summarizes_bytes() {
+        let small = RuntimeVal::Bytes {
+            cap: 9,
+            data: b"QNL:SRC:1".to_vec(),
+        };
+        let s_out = fmt_runtime_val(&small);
+        assert!(s_out.contains("cap=9, len=9, text=\"QNL:SRC:1\", sha3=0x"));
+        assert!(!s_out.contains("[81, 78"));
+
+        let mut big_data = b"QNL:SRC:1\n".to_vec();
+        big_data.resize(693, b'a');
+        let wrapped = RuntimeVal::Variant {
+            tag: "Ok".to_string(),
+            payload: Box::new(RuntimeVal::Bytes {
+                cap: 693,
+                data: big_data,
+            }),
+        };
+        let w_out = fmt_runtime_out(&[wrapped, RuntimeVal::IoTok(2)]);
+        assert!(w_out.contains("Ok(Bytes(cap=693, len=693, sha3=0x"));
+        assert!(w_out.contains("IoTok(2)"));
+        assert!(!w_out.contains("[81, 78"));
     }
 }
