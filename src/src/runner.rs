@@ -10,7 +10,7 @@ use crate::mod_pk::{crt_recon, ModPkError, ModPkRing};
 use crate::receipt::{sha3_256, to_hex};
 use crate::qexpr::{check_qexpr, DEFAULT_MAX_SOURCE_BYTES};
 use crate::qir_bin::{
-    CAP_FS_RO, CAP_FS_RW, CAP_STDIO, OP_BYTES_SLICE, OP_IO_PRINT, OP_IO_READ, OP_IO_WRITE, TY_BYTES, TY_IO_TOK,
+    CAP_FS_RO, CAP_FS_RW, CAP_STDIO, OP_BYTES_SLICE, OP_IO_PRINT, OP_IO_READ, OP_IO_WRITE, TY_BYTES, TY_IO_TOK, TY_UINT,
     decode_match_subregion, encode_match_subregion, OP_MATCH, OP_VARIANT, TY_VARIANT,
     decode_loop_subregion, encode_loop_subregion, CAP_SHARE, OP_LOOP, OP_REWRITE, OP_SHARE, OP_TENSOR_IDX, TY_TENSOR,
     decode_module_qir, encode_module_qir, validate_module, ArgRef, ConstEntry, FnRec, NodeRec,
@@ -376,6 +376,10 @@ fn bool3_arm_tag(pat: &str) -> Result<u16, RunError> {
         Ok(1)
     } else if pt.starts_with("Indeterminate(") || pt == "Indeterminate" {
         Ok(2)
+    } else if pt.starts_with("Ok(") || pt == "Ok" {
+        Ok(10)
+    } else if pt.starts_with("Err(") || pt == "Err" {
+        Ok(11)
     } else {
         Err(RunError::Unsupported("unsupported match arm pattern"))
     }
@@ -384,6 +388,8 @@ fn bool3_arm_tag(pat: &str) -> Result<u16, RunError> {
 fn bool3_arm_payload_ty(tag: u16) -> u8 {
     match tag {
         0 | 1 => TY_BOOL,
+        10 => TY_BYTES,
+        11 => TY_UINT,
         _ => TY_BOOL3,
     }
 }
@@ -604,6 +610,7 @@ fn lower_match_region(
                     "cmp_eq" => (OP_CMP, MODE_CMP_EQ, Vec::new()),
                     "sub_chk" => (OP_SUB, MODE_CHECKED, Vec::new()),
                     "add_chk" => (OP_ADD, MODE_CHECKED, Vec::new()),
+                    "bytes_slice" => (OP_BYTES_SLICE, MODE_NONE, Vec::new()),
                     _ => return Err(RunError::Unsupported("unsupported op in match arm")),
                 };
                 for (ai, a) in split_top_level(bop_args_s, ',').iter().enumerate() {
@@ -1622,17 +1629,33 @@ fn resolve_confined_path(root: &Path, raw: &[u8]) -> Result<PathBuf, RunError> {
         return Err(RunError::CapDenied("empty io path"));
     }
     let p = Path::new(s);
+    let canon_root = std::fs::canonicalize(root)
+        .map_err(|_| RunError::CapDenied("io root unavailable"))?;
+    let mut cur = canon_root.clone();
     let mut count = 0usize;
     for comp in p.components() {
         match comp {
-            Component::Normal(_) => count += 1,
+            Component::Normal(seg) => {
+                cur.push(seg);
+                if let Ok(meta) = std::fs::symlink_metadata(&cur) {
+                    if meta.file_type().is_symlink() {
+                        return Err(RunError::CapDenied("io symlink denied"));
+                    }
+                }
+                count += 1;
+            }
             _ => return Err(RunError::CapDenied("io path traversal or absolute path")),
         }
     }
     if count == 0 {
         return Err(RunError::CapDenied("empty io path"));
     }
-    Ok(root.join(p))
+    if let Ok(canon_cur) = std::fs::canonicalize(&cur) {
+        if !canon_cur.starts_with(&canon_root) {
+            return Err(RunError::CapDenied("io path escapes root"));
+        }
+    }
+    Ok(cur)
 }
 
 fn detect_workspace_root() -> Option<PathBuf> {
@@ -2138,9 +2161,19 @@ fn exec_nodes_traced(
                     RuntimeVal::Bool3(1, _, _) => (1u16, RuntimeVal::Bool(true)),
                     RuntimeVal::Bool3(0, _, _) => (0u16, RuntimeVal::Bool(false)),
                     RuntimeVal::Bool3(_, lo, hi) => (2u16, RuntimeVal::Bool3(2, lo, hi)),
+                    RuntimeVal::Variant { tag, payload } => match tag.as_str() {
+                        "Ok" => (10u16, *payload),
+                        "Err" => (11u16, *payload),
+                        _ => {
+                            return (
+                                Err(RunError::Unsupported("unsupported variant match tag")),
+                                nodes_executed,
+                            );
+                        }
+                    },
                     _ => {
                         return (
-                            Err(RunError::Unsupported("match expects Bool3")),
+                            Err(RunError::Unsupported("match expects Bool3 or Variant")),
                             nodes_executed,
                         );
                     }
@@ -2258,13 +2291,34 @@ fn exec_nodes_traced(
                     Ok(p) => p,
                     Err(e) => return (Err(e), nodes_executed),
                 };
-                let res_var = match std::fs::read(&full) {
-                    Ok(bytes) => RuntimeVal::Variant {
+                const MAX_IO_READ_BYTES: u64 = 4096;
+                let res_var = match std::fs::metadata(&full).and_then(|m| {
+                    if m.len() > MAX_IO_READ_BYTES {
+                        Ok(None)
+                    } else {
+                        let f = std::fs::File::open(&full)?;
+                        let mut buf = Vec::new();
+                        std::io::Read::read_to_end(
+                            &mut std::io::Read::take(f, MAX_IO_READ_BYTES + 1),
+                            &mut buf,
+                        )?;
+                        if (buf.len() as u64) > MAX_IO_READ_BYTES {
+                            Ok(None)
+                        } else {
+                            Ok(Some(buf))
+                        }
+                    }
+                }) {
+                    Ok(Some(bytes)) => RuntimeVal::Variant {
                         tag: "Ok".to_string(),
                         payload: Box::new(RuntimeVal::Bytes {
                             cap: bytes.len(),
                             data: bytes,
                         }),
+                    },
+                    Ok(None) => RuntimeVal::Variant {
+                        tag: "Err".to_string(),
+                        payload: Box::new(RuntimeVal::Int(2)),
                     },
                     Err(_) => RuntimeVal::Variant {
                         tag: "Err".to_string(),
@@ -3327,5 +3381,115 @@ export fn $loop_rec(%x : Int<64>) -> (Int<64>) [site=@(s0), cap=none, fuel=(4,4,
             run_qnl_qir_with_policy(rec, &[RuntimeVal::Int(0)], &[]),
             Err(RunError::Halt(EvalHalt::Exhausted("call_depth")))
         );
+    }
+
+    #[test]
+    fn m29a_variant_match_io_read_cap_and_symlink() {
+        let qnl_ok = "\
+QNL:SRC:1
+template $h [site=@(s0), cap=fs_ro, fuel=(2,2,2,0,4096,0)]
+export fn $rm(%io0 : IoTok) -> (Variant<Ok(Bytes<9>), Err(UInt<16>)>, IoTok) [site=@(s0), cap=fs_ro, fuel=(8,8,8,0,4096,0)] {
+  %p : Bytes<64> = lit(\"examples/01_div_qr_exact_int.qnl\") [use=$h]
+  %res,%io1 : Variant<Ok(Bytes<4096>), Err(UInt<16>)>, IoTok = io_read(%p, %io0) [use=$h]
+  %out : Variant<Ok(Bytes<9>), Err(UInt<16>)> = match(%res) {
+    Ok(%b) => {
+      %s : Bytes<9> = bytes_slice(%b, 0, 9) [use=$h]
+      %v : Variant<Ok(Bytes<9>), Err(UInt<16>)> = variant(Ok, %s) [use=$h]
+      ret(%v) [use=$h]
+    }
+    Err(%e) => variant(Err, %e)
+  } [use=$h]
+  ret(%out, %io1) [use=$h]
+}
+";
+        let ws = detect_workspace_root().unwrap();
+        let m_ok = lower_qexpr_to_qir(qnl_ok).unwrap();
+        let d_ok = decode_module_qir(&encode_module_qir(&m_ok), &[]).unwrap();
+        validate_module(&d_ok, false).unwrap();
+        let mut sink = Vec::new();
+        let (r_ok, _) = exec_qir_module_traced(&d_ok, &[RuntimeVal::IoTok(0)], &[], Some(&ws), &mut sink);
+        assert_eq!(
+            r_ok,
+            Ok(vec![
+                RuntimeVal::Variant {
+                    tag: "Ok".to_string(),
+                    payload: Box::new(RuntimeVal::Bytes {
+                        cap: 9,
+                        data: b"QNL:SRC:1".to_vec(),
+                    }),
+                },
+                RuntimeVal::IoTok(1),
+            ])
+        );
+
+        // Missing file -> Err(1); oversized file (> 4096 bytes) -> Err(2).
+        let td = std::env::temp_dir();
+        let big_name = "cdqn_m29a_oversize.tmp";
+        let big_path = td.join(big_name);
+        std::fs::write(&big_path, vec![b'x'; 4097]).unwrap();
+
+        let qnl_big = format!(
+            "QNL:SRC:1\n\
+template $h [site=@(s0), cap=fs_ro, fuel=(2,2,2,0,4096,0)]\n\
+export fn $rb(%io0 : IoTok) -> (Variant<Ok(Bytes<4096>), Err(UInt<16>)>, IoTok) [site=@(s0), cap=fs_ro, fuel=(8,8,8,0,4096,0)] {{\n\
+  %p : Bytes<64> = lit(\"{big_name}\") [use=$h]\n\
+  %res,%io1 : Variant<Ok(Bytes<4096>), Err(UInt<16>)>, IoTok = io_read(%p, %io0) [use=$h]\n\
+  %out : Variant<Ok(Bytes<4096>), Err(UInt<16>)> = match(%res) {{\n\
+    Ok(%b) => variant(Ok, %b)\n\
+    Err(%e) => variant(Err, %e)\n\
+  }} [use=$h]\n\
+  ret(%out, %io1) [use=$h]\n\
+}}\n"
+        );
+        let m_big = lower_qexpr_to_qir(&qnl_big).unwrap();
+        let d_big = decode_module_qir(&encode_module_qir(&m_big), &[]).unwrap();
+        validate_module(&d_big, false).unwrap();
+        let (r_big, _) = exec_qir_module_traced(&d_big, &[RuntimeVal::IoTok(0)], &[], Some(&td), &mut sink);
+        let _ = std::fs::remove_file(&big_path);
+        assert_eq!(
+            r_big,
+            Ok(vec![
+                RuntimeVal::Variant {
+                    tag: "Err".to_string(),
+                    payload: Box::new(RuntimeVal::Int(2)),
+                },
+                RuntimeVal::IoTok(1),
+            ])
+        );
+
+        let qnl_miss = qnl_big.replace(big_name, "cdqn_m29a_missing_file.tmp");
+        let m_miss = lower_qexpr_to_qir(&qnl_miss).unwrap();
+        let d_miss = decode_module_qir(&encode_module_qir(&m_miss), &[]).unwrap();
+        validate_module(&d_miss, false).unwrap();
+        let (r_miss, _) = exec_qir_module_traced(&d_miss, &[RuntimeVal::IoTok(0)], &[], Some(&td), &mut sink);
+        assert_eq!(
+            r_miss,
+            Ok(vec![
+                RuntimeVal::Variant {
+                    tag: "Err".to_string(),
+                    payload: Box::new(RuntimeVal::Int(1)),
+                },
+                RuntimeVal::IoTok(1),
+            ])
+        );
+
+        // Traversal remains denied.
+        assert_eq!(
+            resolve_confined_path(&td, b"../README.md"),
+            Err(RunError::CapDenied("io path traversal or absolute path"))
+        );
+
+        // Symlink confinement check (runs when OS allows unprivileged symlinks).
+        let link_path = td.join("cdqn_m29a_sym.tmp");
+        let _ = std::fs::remove_file(&link_path);
+        #[cfg(unix)]
+        let sym_ok = std::os::unix::fs::symlink(ws.join("README.md"), &link_path).is_ok();
+        #[cfg(windows)]
+        let sym_ok = std::os::windows::fs::symlink_file(ws.join("README.md"), &link_path).is_ok();
+        if sym_ok {
+            let res = resolve_confined_path(&td, b"cdqn_m29a_sym.tmp");
+            let _ = std::fs::remove_file(&link_path);
+            assert_eq!(res, Err(RunError::CapDenied("io symlink denied")));
+        }
     }
 }
