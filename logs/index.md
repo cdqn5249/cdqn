@@ -112,3 +112,4 @@ Rules:
 | 2026-12-29_sync-and-checkpoint-v15 | 2026-12-29 | sync-and-checkpoint-v15 | DONE | docs/BOC_CONTEXT.md, README.md, logs/ | c2b3786168c2d82d98605069b74da0dff194b831 | logs/2026-12-29_sync-and-checkpoint-v15.md |
 | 2026-12-30_stage0-m29a-io-match | 2026-12-30 | stage0-m29a-io-match | DONE | src/src/runner.rs, logs/ | 259286060e9c30a90c220d4b42593997c6acade3 | logs/2026-12-30_stage0-m29a-io-match.md |
 | 2026-12-30_stage0-m29b-card-fuel-bounds | 2026-12-30 | stage0-m29b-card-fuel-bounds | DONE | src/src/runner.rs, src/src/exposer.rs, logs/ | 859b9a84b6e1a9556a7712eae0455a9b2af69bb4 | logs/2026-12-30_stage0-m29b-card-fuel-bounds.md |
+| 2026-12-30_stage0-m29c-fmt-bytes-lf | 2026-12-30 | stage0-m29c-fmt-bytes-lf | DONE | .gitattributes, src/src/runner.rs, logs/ | 60887843003d1015d98ab47a8b83c4302e20ed0a | logs/2026-12-30_stage0-m29c-fmt-bytes-lf.md |
