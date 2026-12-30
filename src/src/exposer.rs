@@ -2,12 +2,13 @@
 //! Computes length-prefixed FIPS 202 SHA3-256 card hashes excluding `why=` and `#`.
 
 use std::collections::HashMap;
+use std::path::Path;
 
 use crate::qexpr::{check_qexpr, DEFAULT_MAX_SOURCE_BYTES};
 use crate::receipt::{sha3_256, to_hex};
 use crate::module::{extract_module_caps, parse_imports};
 use crate::qir_bin::encode_module_qir;
-use crate::runner::lower_qexpr_to_qir;
+use crate::runner::{compute_import_pcr_prev, lower_qexpr_for_expose};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TplCard {
@@ -338,9 +339,13 @@ pub fn render_audit(exp: &ModuleExposure) -> String {
     out
 }
 
-pub fn render_module_manifest(src: &str, exp: &ModuleExposure) -> String {
+pub fn render_module_manifest_at(
+    src: &str,
+    exp: &ModuleExposure,
+    file_path: Option<&Path>,
+) -> String {
     let src_sha16 = &to_hex(&sha3_256(src.as_bytes()))[..16];
-    let qir_sha = match lower_qexpr_to_qir(src) {
+    let qir_sha = match lower_qexpr_for_expose(src, file_path) {
         Ok(m) => {
             let dig = to_hex(&sha3_256(&encode_module_qir(&m)));
             format!("0x{}", &dig[..16])
@@ -377,13 +382,21 @@ pub fn render_module_manifest(src: &str, exp: &ModuleExposure) -> String {
     } else {
         caps.into_iter().collect::<Vec<_>>().join("|")
     };
-    let upstream_str = match &parsed_imps {
-        Ok(imps) if !imps.is_empty() => imps
-            .iter()
-            .map(|im| format!("0x{}", &im.digest_hex[..12]))
-            .collect::<Vec<_>>()
-            .join(", "),
-        _ => "none".to_string(),
+    let (upstream_str, pcr_prev_str) = match &parsed_imps {
+        Ok(imps) if !imps.is_empty() => {
+            let ups = imps
+                .iter()
+                .map(|im| format!("0x{}", &im.digest_hex[..12]))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let pairs: Vec<(String, String)> = imps
+                .iter()
+                .map(|im| (im.alias.clone(), im.digest_hex.clone()))
+                .collect();
+            let pcr = format!("0x{}", &to_hex(&compute_import_pcr_prev(&pairs))[..16]);
+            (ups, pcr)
+        }
+        _ => ("none".to_string(), "none".to_string()),
     };
     let mut out = String::new();
     out.push_str("--- Module Manifest (Dependencies / Capabilities / Constraints / Lineage / Limitations) ---\n");
@@ -396,20 +409,28 @@ pub fn render_module_manifest(src: &str, exp: &ModuleExposure) -> String {
         exp.fn_fuel
     ));
     out.push_str(&format!(
-        "Lineage (Spec 15): upstream=[{upstream_str}] pcr_prev=none\n"
+        "Lineage (Spec 15): upstream=[{upstream_str}] pcr_prev={pcr_prev_str}\n"
     ));
     out.push_str("Limitations (boundaries): static QNL:SRC:1 (no WTC/receipt); Goedel/Richardson & silicon receipt limits apply.\n");
     out
 }
 
-pub fn render_manifest_summary(src: &str, exp: &ModuleExposure) -> String {
+pub fn render_manifest_summary_at(
+    src: &str,
+    exp: &ModuleExposure,
+    file_path: Option<&Path>,
+) -> String {
     let mut out = render_summary(exp);
-    out.push_str(&render_module_manifest(src, exp));
+    out.push_str(&render_module_manifest_at(src, exp, file_path));
     out
 }
 
-pub fn render_manifest_audit(src: &str, exp: &ModuleExposure) -> String {
-    let mut out = render_manifest_summary(src, exp);
+pub fn render_manifest_audit_at(
+    src: &str,
+    exp: &ModuleExposure,
+    file_path: Option<&Path>,
+) -> String {
+    let mut out = render_manifest_summary_at(src, exp, file_path);
     out.push_str("--- Per-Qn Cards (audit) ---\n");
     for c in &exp.cards {
         let deps = if c.up_deps.is_empty() {
@@ -490,7 +511,7 @@ pub fn render_guide() -> String {
     out.push_str("Halting: DivByZero, Exhausted, Indeterminate(Bool3), NonInvertible(p), SingularLift(p).\n");
     out.push_str("No implicit casts across Int / Scaled / Rat / ExactReal / Mod<p,k>.\n");
     out.push_str("CLI: check <p> | run <p> [args] | qm-demo | mod-pk-demo | wtc-demo\n");
-    out.push_str("     expose <p> [summary|audit] | expose-full-demo [--receipt <p>] | guide | op-sig [name]\n");
+    out.push_str("     expose <p> [summary|audit] [--receipt <r>] [--wtc <w>] | guide | op-sig [name]\n");
     out.push_str("Note: guide/op-sig cover language rules only; follow repo logs/PREAMBLE.md for workflow.\n");
     out
 }
@@ -587,12 +608,23 @@ mod tests {
     fn manifest_surfaces_deps_caps_constraints_lineage_and_limitations() {
         let s6 = std::fs::read_to_string("../examples/06_bytes_host_io.qnl").unwrap();
         let exp = extract_exposure(&s6).unwrap();
-        let man = render_manifest_audit(&s6, &exp);
+        let man = render_manifest_audit_at(&s6, &exp, None);
         assert!(man.contains("qir_sha3=0xad8e4535448ac355"));
         assert!(man.contains("Capabilities: declared_caps=[fs_ro|stdio]"));
         assert!(man.contains("Constraints (enforced): fn_fuel=(8,8,8,0,4096,0)"));
         assert!(man.contains("Lineage (Spec 15): upstream=[none]"));
         assert!(man.contains("Limitations (boundaries):"));
         assert!(man.contains("sha3-256=0x"));
+    }
+
+    #[test]
+    fn m32_manifest_computes_pcr_prev_and_qir_sha3_for_example08() {
+        let p = Path::new("../examples/08_import_module.qnl");
+        let s8 = std::fs::read_to_string(p).unwrap();
+        let exp = extract_exposure(&s8).unwrap();
+        let man = render_manifest_audit_at(&s8, &exp, Some(p));
+        assert!(man.contains("qir_sha3=0x135421a7bc7532da"), "{man}");
+        assert!(man.contains("Lineage (Spec 15): upstream=[0xbdd651492f3f] pcr_prev=0x"), "{man}");
+        assert!(!man.contains("pcr_prev=none"), "{man}");
     }
 }

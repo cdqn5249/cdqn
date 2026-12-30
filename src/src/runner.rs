@@ -967,14 +967,7 @@ fn elaborate_qexpr_module(
     }
 
     if !dep_digests.is_empty() {
-        dep_digests.sort();
-        let mut buf = Vec::new();
-        for (alias, dig) in &dep_digests {
-            buf.extend_from_slice(&(alias.len() as u32).to_le_bytes());
-            buf.extend_from_slice(alias.as_bytes());
-            buf.extend_from_slice(dig.as_bytes());
-        }
-        let dep_hash = sha3_256(&buf).to_vec();
+        let dep_hash = compute_import_pcr_prev(&dep_digests).to_vec();
         for f in &mut root_mod.fn_pool {
             if f.up_dep_bytes == vec![0u8; 32] {
                 f.up_dep_bytes = dep_hash.clone();
@@ -994,6 +987,18 @@ pub fn lower_qexpr_to_qir_with_imports(
     lower_qexpr_to_qir_with_imports_and_lock(src, root, profile_caps, None)
 }
 
+pub fn compute_import_pcr_prev(dep_digests: &[(String, String)]) -> [u8; 32] {
+    let mut sorted = dep_digests.to_vec();
+    sorted.sort();
+    let mut buf = Vec::new();
+    for (alias, dig) in &sorted {
+        buf.extend_from_slice(&(alias.len() as u32).to_le_bytes());
+        buf.extend_from_slice(alias.as_bytes());
+        buf.extend_from_slice(dig.as_bytes());
+    }
+    sha3_256(&buf)
+}
+
 pub fn lower_qexpr_to_qir_with_imports_and_lock(
     src: &str,
     root: &Path,
@@ -1008,6 +1013,25 @@ pub fn lower_qexpr_to_qir_with_imports_and_lock(
     let mut graph = HashMap::new();
     let (m, _, _) = elaborate_qexpr_module(src, "<root>", root, profile_caps, &mut graph, 0)?;
     Ok(m)
+}
+
+pub fn lower_qexpr_for_expose(src: &str, file_path: Option<&Path>) -> Result<QirModule, RunError> {
+    if !src.lines().any(|l| l.trim().starts_with("import $")) {
+        return lower_qexpr_to_qir(src);
+    }
+    let root = detect_workspace_root().unwrap_or_else(|| PathBuf::from("."));
+    let prof_caps: BTreeSet<String> = ["share", "fs_ro", "fs_rw", "stdio"]
+        .into_iter()
+        .map(String::from)
+        .collect();
+    let lock_src = file_path
+        .and_then(|p| p.parent())
+        .map(|d| d.join("pkg.qnl.lock"))
+        .filter(|p| p.is_file())
+        .map(std::fs::read_to_string)
+        .transpose()
+        .map_err(|e| RunError::Parse(format!("lock io: {e}")))?;
+    lower_qexpr_to_qir_with_imports_and_lock(src, &root, &prof_caps, lock_src.as_deref())
 }
 
 pub fn lower_qexpr_to_qir(src: &str) -> Result<QirModule, RunError> {
@@ -1928,7 +1952,7 @@ fn resolve_confined_path(root: &Path, raw: &[u8]) -> Result<PathBuf, RunError> {
     Ok(cur)
 }
 
-fn detect_workspace_root() -> Option<PathBuf> {
+pub fn detect_workspace_root() -> Option<PathBuf> {
     let cwd = std::env::current_dir().ok()?;
     if cwd.join("examples").is_dir() {
         return Some(cwd);
@@ -3039,32 +3063,7 @@ pub fn run_qnl_file_monitored_cli(path: &str, raw_args: &[String]) -> (String, b
             );
         }
     };
-    let has_imports = src.lines().any(|l| l.trim().starts_with("import $"));
-    let module = match if has_imports {
-        let root = detect_workspace_root().unwrap_or_else(|| PathBuf::from("."));
-        let prof_caps: BTreeSet<String> = ["share", "fs_ro", "fs_rw", "stdio"]
-            .into_iter()
-            .map(String::from)
-            .collect();
-        let lock_path = Path::new(path).parent().map(|p| p.join("pkg.qnl.lock"));
-        let lock_src = lock_path
-            .as_ref()
-            .filter(|p| p.is_file())
-            .map(std::fs::read_to_string)
-            .transpose()
-            .map_err(|e| RunError::Parse(format!("lock io: {e}")));
-        match lock_src {
-            Ok(opt_lock) => lower_qexpr_to_qir_with_imports_and_lock(
-                &src,
-                &root,
-                &prof_caps,
-                opt_lock.as_deref(),
-            ),
-            Err(e) => Err(e),
-        }
-    } else {
-        lower_qexpr_to_qir(&src)
-    } {
+    let module = match lower_qexpr_for_expose(&src, Some(Path::new(path))) {
         Ok(m) => m,
         Err(err) => {
             let us = t_low.elapsed().as_micros();

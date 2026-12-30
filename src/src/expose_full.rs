@@ -4,11 +4,12 @@
 //! Zero external crates, zero unsafe code, zero AI-generated prose.
 
 use std::collections::HashMap;
+use std::path::Path;
 
-use crate::exposer::{extract_exposure, ModuleExposure};
+use crate::exposer::{extract_exposure, render_manifest_audit_at, render_manifest_summary_at, ModuleExposure};
 use crate::qir_bin::encode_module_qir;
 use crate::receipt::{build_receipt_doc, sha3_256, to_hex, verify_receipt_chain, Stats};
-use crate::runner::lower_qexpr_to_qir;
+use crate::runner::{lower_qexpr_for_expose, lower_qexpr_to_qir};
 use crate::wtc::{
     decode_wtc_proof, encode_wtc_proof, verify_wtc_proof, ProofStep, TaggedDigest,
     VerifiedProofSummary, WtcProof, ALG_SHA3_256, RULE_HYP_REF, RULE_REFL, RULE_REWRITE_QBYPASS,
@@ -312,6 +313,56 @@ pub fn run_expose_full_with_receipt(receipt_path: Option<&str>) -> Result<String
     render_full_audit(&input, &[])
 }
 
+pub fn render_expose_with_attachments(
+    src: &str,
+    file_path: Option<&Path>,
+    audit: bool,
+    receipt_doc: Option<&str>,
+    wtc_bytes: Option<&[u8]>,
+) -> Result<String, String> {
+    let module = extract_exposure(src)?;
+    let expected_sha16 = lower_qexpr_for_expose(src, file_path)
+        .ok()
+        .map(|m| format!("0x{}", &to_hex(&sha3_256(&encode_module_qir(&m)))[..16]));
+    let mut out = if audit {
+        render_manifest_audit_at(src, &module, file_path)
+    } else {
+        render_manifest_summary_at(src, &module, file_path)
+    };
+    if let Some(doc) = receipt_doc {
+        let (rcp_status, rcp_count) = check_receipt_status(Some(doc));
+        let (link_msg, link_mismatch) = if rcp_status == "verified" {
+            check_receipt_module_link(Some(doc), expected_sha16.as_deref())
+        } else {
+            ("unchecked".to_string(), false)
+        };
+        out.push_str(&format!(
+            "Receipt check: status={rcp_status} records={rcp_count} link={link_msg}\n"
+        ));
+        if rcp_status != "verified" || link_mismatch {
+            return Err(out);
+        }
+    }
+    if let Some(wtc) = wtc_bytes {
+        let step_why = HashMap::new();
+        let input = FullExposureInput {
+            module: &module,
+            wtc_bytes: wtc,
+            step_why: &step_why,
+            receipt_doc,
+            counterexample_note: None,
+            expected_qir_sha3: expected_sha16.as_deref(),
+        };
+        let sheet = if audit {
+            render_full_audit(&input, &[])?
+        } else {
+            render_full_summary(&input, &[])?
+        };
+        out.push_str(&sheet);
+    }
+    Ok(out)
+}
+
 pub fn run_expose_full_demo() -> Result<String, String> {
     run_expose_full_with_receipt(None)
 }
@@ -491,5 +542,46 @@ mod tests {
 
         let _ = std::fs::remove_file(&p_match);
         let _ = std::fs::remove_file(&p_mis);
+    }
+
+    #[test]
+    fn m32_expose_with_attachments_checks_receipt_wtc_and_mismatch() {
+        let p = Path::new("../examples/08_import_module.qnl");
+        let src = std::fs::read_to_string(p).unwrap();
+        let wtc = demo_wtc();
+        let rcp_path = std::env::temp_dir().join("cdqn_m32_ex08.qnl.receipt");
+        let _ = std::fs::remove_file(&rcp_path);
+        crate::receipt::append_receipt_record(
+            rcp_path.to_str().unwrap(),
+            "file=examples/08_import_module.qnl qir_sha3=0x135421a7bc7532da outcome=Val",
+        )
+        .unwrap();
+        let rcp_ok = std::fs::read_to_string(&rcp_path).unwrap();
+
+        let out = render_expose_with_attachments(&src, Some(p), true, Some(&rcp_ok), Some(&wtc)).unwrap();
+        assert!(out.contains("qir_sha3=0x135421a7bc7532da"), "{out}");
+        assert!(out.contains("pcr_prev=0x"), "{out}");
+        assert!(out.contains("Receipt check: status=verified records=1 link=matched (qir_sha3=0x135421a7bc7532da)"), "{out}");
+        assert!(out.contains("QNL\\0WTC Proof Steps"), "{out}");
+
+        // Receipt-only (no WTC) passes when matched, fails on tampered chain or wrong qir_sha3.
+        let rcp_only = render_expose_with_attachments(&src, Some(p), false, Some(&rcp_ok), None).unwrap();
+        assert!(rcp_only.contains("link=matched (qir_sha3=0x135421a7bc7532da)"));
+
+        let tampered_rcp = rcp_ok.replace("outcome=Val", "outcome=Trap");
+        assert!(render_expose_with_attachments(&src, Some(p), false, Some(&tampered_rcp), None).is_err());
+
+        let wrong_rcp_path = std::env::temp_dir().join("cdqn_m32_ex08_bad.qnl.receipt");
+        let _ = std::fs::remove_file(&wrong_rcp_path);
+        crate::receipt::append_receipt_record(
+            wrong_rcp_path.to_str().unwrap(),
+            "file=examples/08_import_module.qnl qir_sha3=0xdeadbeefcafebabe outcome=Val",
+        )
+        .unwrap();
+        let wrong_rcp = std::fs::read_to_string(&wrong_rcp_path).unwrap();
+        assert!(render_expose_with_attachments(&src, Some(p), false, Some(&wrong_rcp), None).is_err());
+
+        let _ = std::fs::remove_file(&rcp_path);
+        let _ = std::fs::remove_file(&wrong_rcp_path);
     }
 }

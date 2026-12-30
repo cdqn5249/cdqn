@@ -398,13 +398,44 @@ fn main() {
         }
         Some("expose") => {
             let Some(path) = args.get(2) else {
-                eprintln!("usage: qnlangc-stage0 expose <path.qnl> [summary|audit]");
+                eprintln!("usage: qnlangc-stage0 expose <path.qnl> [summary|audit] [--receipt <path>] [--wtc <path>]");
                 std::process::exit(2);
             };
-            let view = args.get(3).map(|s| s.as_str()).unwrap_or("summary");
-            if view != "summary" && view != "audit" {
-                eprintln!("usage: qnlangc-stage0 expose <path.qnl> [summary|audit]");
-                std::process::exit(2);
+            let mut audit = false;
+            let mut receipt_path: Option<&str> = None;
+            let mut wtc_path: Option<&str> = None;
+            let mut idx = 3usize;
+            while idx < args.len() {
+                match args[idx].as_str() {
+                    "summary" => {
+                        audit = false;
+                        idx += 1;
+                    }
+                    "audit" => {
+                        audit = true;
+                        idx += 1;
+                    }
+                    "--receipt" => {
+                        let Some(rp) = args.get(idx + 1) else {
+                            eprintln!("usage: qnlangc-stage0 expose <path.qnl> [summary|audit] [--receipt <path>] [--wtc <path>]");
+                            std::process::exit(2);
+                        };
+                        receipt_path = Some(rp.as_str());
+                        idx += 2;
+                    }
+                    "--wtc" => {
+                        let Some(wp) = args.get(idx + 1) else {
+                            eprintln!("usage: qnlangc-stage0 expose <path.qnl> [summary|audit] [--receipt <path>] [--wtc <path>]");
+                            std::process::exit(2);
+                        };
+                        wtc_path = Some(wp.as_str());
+                        idx += 2;
+                    }
+                    _ => {
+                        eprintln!("usage: qnlangc-stage0 expose <path.qnl> [summary|audit] [--receipt <path>] [--wtc <path>]");
+                        std::process::exit(2);
+                    }
+                }
             }
             let src = match std::fs::read_to_string(path) {
                 Ok(s) => s,
@@ -413,16 +444,36 @@ fn main() {
                     std::process::exit(1);
                 }
             };
-            match exposer::extract_exposure(&src) {
-                Ok(exp) => {
-                    if view == "audit" {
-                        print!("{}", exposer::render_manifest_audit(&src, &exp));
-                    } else {
-                        print!("{}", exposer::render_manifest_summary(&src, &exp));
+            let rcp_doc = match receipt_path {
+                Some(rp) => match std::fs::read_to_string(rp) {
+                    Ok(s) => Some(s),
+                    Err(e) => {
+                        eprintln!("ERR io: {rp}: {e}");
+                        std::process::exit(1);
                     }
-                }
+                },
+                None => None,
+            };
+            let wtc_bytes = match wtc_path {
+                Some(wp) => match std::fs::read(wp) {
+                    Ok(b) => Some(b),
+                    Err(e) => {
+                        eprintln!("ERR io: {wp}: {e}");
+                        std::process::exit(1);
+                    }
+                },
+                None => None,
+            };
+            match expose_full::render_expose_with_attachments(
+                &src,
+                Some(std::path::Path::new(path)),
+                audit,
+                rcp_doc.as_deref(),
+                wtc_bytes.as_deref(),
+            ) {
+                Ok(out) => print!("{out}"),
                 Err(err) => {
-                    eprintln!("ERR {path}: {err}");
+                    eprintln!("ERR {path}:\n{err}");
                     std::process::exit(1);
                 }
             }
