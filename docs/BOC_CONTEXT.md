@@ -42,7 +42,7 @@ When choosing between valid implementation or specification options:
 - **Lean 4 (`proofs/`):** 4 pure-`Init` files incl. `qn_qm_mod_pk.lean` (`8b7a2a8`).
 - **Fixtures (`examples/01–08`):** All 8 run through `check` / `expose` (with Module Manifest) / single `QNL\0QIR` `run`:
   - `01_div_qr_exact_int.qnl` (`qir_sha3=0x79112cf9dff5a37b`), `02_exact_real_refine_e.qnl` (`0xc59fd2d9716598c4`), `03_tensor_share_loop.qnl` (`0xb8862a9a4e2959ee`), `04_mod_pk_hensel.qnl` (`0x55b22f960f47b13c`), `05_crt_wrap_sat_audit.qnl` (`0x1b09bda16a0a65bd`), `06_bytes_host_io.qnl` (`0xad8e4535448ac355`), `07_multi_fn_call.qnl` (`0xd45a04a14bd86904`), `08_import_module.qnl` (`0x135421a7bc7532da`, `examples/lib/math_helpers.qnl` + `examples/pkg.qnl.lock`).
-- **Stage-0 `src/` (`71/71` tests, `M19`?`M31`):**
+- **Stage-0 `src/` (`73/73` tests, `M19`?`M32b`):**
   - `M20`?`M21b` (`09e984b`, `04d9831`, `fc692dc`): `PREAMBLE.md` raw-output + strict executor-only policy; structured `run` telemetry.
   - `M22`?`M26` (`520ea9c`, `eb4a0a5`, `35d419e`, `7e9cf74`, `46d781d`): `Mod[p,k]`, `run --write-receipt`, `OP_LOOP`/`OP_TENSOR_IDX`/`OP_REWRITE`/`OP_SHARE`, `OP_VARIANT`/`OP_MATCH`/`ExactReal` `e - r`, per-slot `OP_PROJ` linear check, dual-path retired (`+41/?563` lines).
   - `ex05` (`257acd7`): counter-validation (`add_wrap`/`add_sat`, `mod_inv`, `mod_pow`, `crt_pair`, `Int` `loop`, `records=4` receipt chain).
@@ -56,6 +56,8 @@ When choosing between valid implementation or specification options:
   - `M30a` (`25a7f81` / `35f756c`): `Spec 15` cross-module `import` elaboration in `runner.rs` (`lower_qexpr_to_qir_with_imports`, relative/symlink confinement, `sha3-256` verification, `cap_grant ∩ profile_caps`, acyclic DAG check, `export fn` visibility `$alias.fn`, `up_dep_bytes` chaining, `68/68`).
   - `M30b` (`1b4e37d` / `96cfbe0`): strict `QNL:PKG:1` semver (`X.Y.Z`) + 64-hex `sha3-256` + `verify_imports_against_lock` binding (`lower_qexpr_to_qir_with_imports_and_lock`), `examples/08_import_module.qnl` + `examples/lib/math_helpers.qnl` + `examples/pkg.qnl.lock` (`70/70`).
   - `M31` (`b52e437` / `ec4a3df`): remaining non-HAL `qir:v1` runtime ops (`OP_UNIT_I` `0x05`, `OP_TENSOR_MK` `0x11` w/ `b_max`, `OP_TENSOR_CONTRACT` `0x13` checked 1D `Int`/`Scaled2` w/ `b_max`/`z_max`, `OP_APPLY_LEMMA` `0x21` pure registry w/ `Spec 20` `rule_revoked`), `Witness` CLI summary, `exposer.rs` `OP_SIGS` (`71/71`).
+  - `M32a` (`f888c82` / `0501ab6`): shared `compute_import_pcr_prev` + `lower_qexpr_for_expose` (`ex08` prints real `qir_sha3=0x135421a7bc7532da` and `pcr_prev=0x5a554151bb83fe75`), `expose <p> [summary|audit] [--receipt <r>] [--wtc <w>]` verifying receipt chain + `qir_sha3` link + optional `QNL\0WTC` (`73/73`).
+  - `M32b`: LF EOL normalization across 14 `src/src/*.rs` and `examples/*.qnl` files + `README.md` sync.
 - **Post-`M31` `qir:v1` Freeze Audit & Next Candidates:**
   1. `qir:v1` freeze audit / weekly adversarial review (`Spec 11 v3` / `16 v2` / `17 v2` / `18 v2` / `19 v1` / `20 v1` parity, `pcr_prev` receipt chaining across imports, `WTC` proof verification wired to `runner.rs` outputs, `tier: mcu` HAL boundary).
   2. `Qm` Lean 4 proofs (`proofs/`: CRT reconstruction, full Hensel lift, Machin `π`, spectral `φ`).
