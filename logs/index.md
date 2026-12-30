@@ -120,3 +120,4 @@ Rules:
 | 2026-12-30_sync-and-checkpoint-v17 | 2026-12-30 | sync-and-checkpoint-v17 | DONE | docs/BOC_CONTEXT.md, README.md, logs/ | 9fb427f5c6e38a7d215e0e2be95290a5753d6839 | logs/2026-12-30_sync-and-checkpoint-v17.md |
 | 2026-12-30_stage0-m32a-pcr-prev-expose-link | 2026-12-30 | stage0-m32a-pcr-prev-expose-link | DONE | src/src/runner.rs, src/src/exposer.rs, src/src/expose_full.rs, src/src/main.rs, logs/ | f888c82324fc772862e864d4f5f6bff22dfec2e6 | logs/2026-12-30_stage0-m32a-pcr-prev-expose-link.md |
 | 2026-12-30_stage0-m32b-eol-readme | 2026-12-30 | stage0-m32b-eol-readme | DONE | src/src/, examples/, README.md, docs/BOC_CONTEXT.md, logs/ | ef9142708901157c93bd2bcde1e368f6bc46769d | logs/2026-12-30_stage0-m32b-eol-readme.md |
+| 2026-12-30_proofs-qn-qm-crt-and-replay | 2026-12-30 | proofs-qn-qm-crt-and-replay | DONE | proofs/qn_qm_crt_and_replay.lean, logs/ | 84aee506a8e5530a59747201e203422d6e30b5ab | logs/2026-12-30_proofs-qn-qm-crt-and-replay.md |
