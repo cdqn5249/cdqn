@@ -122,3 +122,4 @@ Rules:
 | 2026-12-30_stage0-m32b-eol-readme | 2026-12-30 | stage0-m32b-eol-readme | DONE | src/src/, examples/, README.md, docs/BOC_CONTEXT.md, logs/ | ef9142708901157c93bd2bcde1e368f6bc46769d | logs/2026-12-30_stage0-m32b-eol-readme.md |
 | 2026-12-30_proofs-qn-qm-crt-and-replay | 2026-12-30 | proofs-qn-qm-crt-and-replay | DONE | proofs/qn_qm_crt_and_replay.lean, logs/ | 84aee506a8e5530a59747201e203422d6e30b5ab | logs/2026-12-30_proofs-qn-qm-crt-and-replay.md |
 | 2026-12-30_proofs-qn-spec12-e-and-machin | 2026-12-30 | proofs-qn-spec12-e-and-machin | DONE | proofs/qn_spec12_e_and_machin.lean, logs/ | e89283b8689ce0d8678436528e952a7613a3a81d | logs/2026-12-30_proofs-qn-spec12-e-and-machin.md |
+| 2026-12-30_proofs-qn-qm-spec19-complete | 2026-12-30 | proofs-qn-qm-spec19-complete | DONE | proofs/qn_qm_spec19_complete.lean, logs/ | 3457e7cafafad1c731d4efd5e41c8d8a3952c3bd | logs/2026-12-30_proofs-qn-qm-spec19-complete.md |
