@@ -40,9 +40,9 @@ When choosing between valid implementation or specification options:
 ## 5. Current Verified Baseline (as of `2026-12-30`)
 - **Specs:** `00`?`20` active (`08` local-only), incl. `11.v3`, `16.v2`, `17.v2` (`d3cac0a`), `18.v2` (`3d0dcfd`), `19.v1` (`81cb236`), `20.v1` (`413b252`).
 - **Lean 4 (`proofs/`):** 4 pure-`Init` files incl. `qn_qm_mod_pk.lean` (`8b7a2a8`).
-- **Fixtures (`examples/01`?`07`):** All 7 run through `check` / `expose` (with Module Manifest) / single `QNL\0QIR` `run`:
-  - `01_div_qr_exact_int.qnl` (`qir_sha3=0x79112cf9dff5a37b`), `02_exact_real_refine_e.qnl` (`0xc59fd2d9716598c4`), `03_tensor_share_loop.qnl` (`0xb8862a9a4e2959ee`), `04_mod_pk_hensel.qnl` (`0x55b22f960f47b13c`), `05_crt_wrap_sat_audit.qnl` (`0x1b09bda16a0a65bd`), `06_bytes_host_io.qnl` (`0xad8e4535448ac355`), `07_multi_fn_call.qnl` (`0xd45a04a14bd86904`).
-- **Stage-0 `src/` (`67/67` tests, `M19`?`M29c`):**
+- **Fixtures (`examples/01–08`):** All 8 run through `check` / `expose` (with Module Manifest) / single `QNL\0QIR` `run`:
+  - `01_div_qr_exact_int.qnl` (`qir_sha3=0x79112cf9dff5a37b`), `02_exact_real_refine_e.qnl` (`0xc59fd2d9716598c4`), `03_tensor_share_loop.qnl` (`0xb8862a9a4e2959ee`), `04_mod_pk_hensel.qnl` (`0x55b22f960f47b13c`), `05_crt_wrap_sat_audit.qnl` (`0x1b09bda16a0a65bd`), `06_bytes_host_io.qnl` (`0xad8e4535448ac355`), `07_multi_fn_call.qnl` (`0xd45a04a14bd86904`), `08_import_module.qnl` (`0x135421a7bc7532da`, `examples/lib/math_helpers.qnl` + `examples/pkg.qnl.lock`).
+- **Stage-0 `src/` (`71/71` tests, `M19`?`M31`):**
   - `M20`?`M21b` (`09e984b`, `04d9831`, `fc692dc`): `PREAMBLE.md` raw-output + strict executor-only policy; structured `run` telemetry.
   - `M22`?`M26` (`520ea9c`, `eb4a0a5`, `35d419e`, `7e9cf74`, `46d781d`): `Mod[p,k]`, `run --write-receipt`, `OP_LOOP`/`OP_TENSOR_IDX`/`OP_REWRITE`/`OP_SHARE`, `OP_VARIANT`/`OP_MATCH`/`ExactReal` `e - r`, per-slot `OP_PROJ` linear check, dual-path retired (`+41/?563` lines).
   - `ex05` (`257acd7`): counter-validation (`add_wrap`/`add_sat`, `mod_inv`, `mod_pow`, `crt_pair`, `Int` `loop`, `records=4` receipt chain).
@@ -53,6 +53,10 @@ When choosing between valid implementation or specification options:
   - `M29a` (`2592860` / `85f4f16`): symlink rejection + canonical root check in `resolve_confined_path`, TOCTOU-safe `MAX_IO_READ_BYTES = 4096` cap in `OP_IO_READ` (`Err(2)` oversize / `Err(1)` io error), `Ok`/`Err` Variant `OP_MATCH` tags `10`/`11`, `bytes_slice` inside match arms (`65/65`).
   - `M29b` (`859b9a8` / `42f968b`): real 6-tuple `fuel=(steps,W,T,H,b_max,z_max)` lowered into `FnRec`/`NodeRec` across straight-line/loop/match, per-card `(z_max,b_max)` enforced in `Scaled2` `add_chk`/`mul_chk`, `OP_REFINE`/`eval_exact_enclosure`, and `OP_IO_READ` (`n.fuel[4].min(4096)`); updated `exposer.rs` `ex06` pin (`66/66`).
   - `M29c` (`6088784` / `a257a48`): compact CLI `Bytes` summary (`len`, `cap`, `sha3`, `text`/`head`/`hex` — no raw decimal byte arrays) and `.gitattributes` LF rule (`67/67`).
-- **Remaining `qir:v1` Freeze Blockers / Next Candidates:**
-  1. `M30`: Cross-module `import` elaboration (`Spec 15` `pcr_prev` + `export`-site cap intersection + `call($alias.fn, ...)` + `QNL:PKG:1` semver/binding).
-  2. Remaining runtime ops (`tensor_mk`/`contract`, `unit_i`, `apply_lemma`).
+  - `M30a` (`25a7f81` / `35f756c`): `Spec 15` cross-module `import` elaboration in `runner.rs` (`lower_qexpr_to_qir_with_imports`, relative/symlink confinement, `sha3-256` verification, `cap_grant ∩ profile_caps`, acyclic DAG check, `export fn` visibility `$alias.fn`, `up_dep_bytes` chaining, `68/68`).
+  - `M30b` (`1b4e37d` / `96cfbe0`): strict `QNL:PKG:1` semver (`X.Y.Z`) + 64-hex `sha3-256` + `verify_imports_against_lock` binding (`lower_qexpr_to_qir_with_imports_and_lock`), `examples/08_import_module.qnl` + `examples/lib/math_helpers.qnl` + `examples/pkg.qnl.lock` (`70/70`).
+  - `M31` (`b52e437` / `ec4a3df`): remaining non-HAL `qir:v1` runtime ops (`OP_UNIT_I` `0x05`, `OP_TENSOR_MK` `0x11` w/ `b_max`, `OP_TENSOR_CONTRACT` `0x13` checked 1D `Int`/`Scaled2` w/ `b_max`/`z_max`, `OP_APPLY_LEMMA` `0x21` pure registry w/ `Spec 20` `rule_revoked`), `Witness` CLI summary, `exposer.rs` `OP_SIGS` (`71/71`).
+- **Post-`M31` `qir:v1` Freeze Audit & Next Candidates:**
+  1. `qir:v1` freeze audit / weekly adversarial review (`Spec 11 v3` / `16 v2` / `17 v2` / `18 v2` / `19 v1` / `20 v1` parity, `pcr_prev` receipt chaining across imports, `WTC` proof verification wired to `runner.rs` outputs, `tier: mcu` HAL boundary).
+  2. `Qm` Lean 4 proofs (`proofs/`: CRT reconstruction, full Hensel lift, Machin `π`, spectral `φ`).
+  3. Stage-1 self-hosting prep (minimal `qnlang` bootstrap compiler subset + backend codegen).
