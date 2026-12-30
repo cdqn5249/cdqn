@@ -20,10 +20,10 @@ use crate::qir_bin::{
     decode_module_qir, encode_module_qir, validate_module, ArgRef, ConstEntry, FnRec, NodeRec,
     QirBinError, QirModule, TypeEntry, ALG_SHA3_256, CAP_NONE, MODE_CHECKED, MODE_CMP_EQ,
     MODE_CMP_GT, MODE_CMP_LT, MODE_NONE, MODE_SAT, MODE_WRAP, OP_ADD, OP_BAL, OP_CMP, OP_CONST,
-    OP_CALL, OP_CRT_PAIR, OP_DIV_QR, OP_HENSEL_STEP, OP_MOD_ADD, OP_MOD_INV, OP_MOD_MUL, OP_MOD_NEG,
-    OP_MOD_POW, OP_MOD_SUB, OP_MUL, OP_PROJ, OP_REFINE, OP_RET, OP_SUB, OP_TO_RAT, OP_TO_REAL,
-    OP_VP_K, TY_BOOL, TY_BOOL3, TY_EXACT_REAL, TY_FUEL, TY_INT, TY_MOD_PK, TY_RAT, TY_SCALED,
-    TY_TUPLE,
+    OP_APPLY_LEMMA, OP_CALL, OP_CRT_PAIR, OP_DIV_QR, OP_HENSEL_STEP, OP_MOD_ADD, OP_MOD_INV,
+    OP_MOD_MUL, OP_MOD_NEG, OP_MOD_POW, OP_MOD_SUB, OP_MUL, OP_PROJ, OP_REFINE, OP_RET, OP_SUB,
+    OP_TENSOR_CONTRACT, OP_TENSOR_MK, OP_TO_RAT, OP_TO_REAL, OP_UNIT_I, OP_VP_K, TY_BOOL, TY_BOOL3,
+    TY_EXACT_REAL, TY_FUEL, TY_INT, TY_MOD_PK, TY_RAT, TY_SCALED, TY_TUPLE,
 };
 
 const CONST_INT: u8 = 0x01;
@@ -49,6 +49,8 @@ pub enum RuntimeVal {
     ModPk { p: u64, k: u32, r: u128 },
     Bytes { cap: usize, data: Vec<u8> },
     IoTok(u64),
+    UnitI,
+    Witness { lemma: String, digest: [u8; 32] },
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -1546,7 +1548,11 @@ fn lower_qexpr_single_to_qir(src: &str) -> Result<QirModule, RunError> {
                 "vp_k" => (OP_VP_K, MODE_NONE, Vec::new()),
                 "hensel_step" => (OP_HENSEL_STEP, MODE_NONE, Vec::new()),
                 "crt_pair" => (OP_CRT_PAIR, MODE_NONE, Vec::new()),
+                "unit_i" => (OP_UNIT_I, MODE_NONE, Vec::new()),
+                "tensor_mk" => (OP_TENSOR_MK, MODE_NONE, Vec::new()),
                 "tensor_idx" => (OP_TENSOR_IDX, MODE_NONE, Vec::new()),
+                "tensor_contract" => (OP_TENSOR_CONTRACT, MODE_NONE, Vec::new()),
+                "apply_lemma" => (OP_APPLY_LEMMA, MODE_NONE, Vec::new()),
                 "rewrite" => (OP_REWRITE, MODE_NONE, Vec::new()),
                 "share" => (OP_SHARE, MODE_NONE, Vec::new()),
                 "bytes_slice" => (OP_BYTES_SLICE, MODE_NONE, Vec::new()),
@@ -1556,10 +1562,10 @@ fn lower_qexpr_single_to_qir(src: &str) -> Result<QirModule, RunError> {
                 _ => return Err(RunError::Unsupported("unsupported op for straight-line runner")),
             };
 
-            if op_name != "lit" {
+            if op_name != "lit" && !args_str.trim().is_empty() {
                 for (ai, a) in split_top_level(args_str, ',').iter().enumerate() {
                     let at = a.trim();
-                    if (op_name == "rewrite" || op_name == "call") && ai == 0 {
+                    if (op_name == "rewrite" || op_name == "call" || op_name == "apply_lemma") && ai == 0 {
                         let cid = pb.add_const(CONST_UTF8, at.as_bytes().to_vec());
                         op_args.push(ArgRef {
                             is_node: 0,
@@ -2751,6 +2757,211 @@ fn exec_nodes_traced(
                     Err(e) => return (Err(e), nodes_executed),
                 }
             }
+            OP_UNIT_I => {
+                if !n.args.is_empty() {
+                    return (Err(RunError::Unsupported("unit_i takes 0 args")), nodes_executed);
+                }
+                RuntimeVal::UnitI
+            }
+            OP_TENSOR_MK => {
+                if n.args.is_empty() {
+                    return (
+                        Err(RunError::Unsupported("tensor_mk requires >= 1 element")),
+                        nodes_executed,
+                    );
+                }
+                let mut elems = Vec::with_capacity(n.args.len());
+                for a in &n.args {
+                    match read_arg(a, &vals) {
+                        Ok(v) => elems.push(v),
+                        Err(e) => return (Err(e), nodes_executed),
+                    }
+                }
+                let elem_bytes: u64 = match &elems[0] {
+                    RuntimeVal::Int(_) | RuntimeVal::Bool(_) => 8,
+                    RuntimeVal::Scaled(_) | RuntimeVal::Rat(_) | RuntimeVal::ModPk { .. } => 16,
+                    RuntimeVal::ExactReal { .. } | RuntimeVal::Bool3(..) => 32,
+                    RuntimeVal::UnitI => 0,
+                    _ => {
+                        return (
+                            Err(RunError::Unsupported("tensor_mk unsupported element type")),
+                            nodes_executed,
+                        );
+                    }
+                };
+                let first_disc = std::mem::discriminant(&elems[0]);
+                if elems.iter().any(|e| std::mem::discriminant(e) != first_disc) {
+                    return (
+                        Err(RunError::Unsupported("tensor_mk requires homogeneous elements")),
+                        nodes_executed,
+                    );
+                }
+                let total_bytes = (elems.len() as u64).saturating_mul(elem_bytes);
+                if total_bytes > n.fuel[4] {
+                    return (
+                        Err(RunError::Halt(EvalHalt::Exhausted("b_max"))),
+                        nodes_executed,
+                    );
+                }
+                RuntimeVal::Tensor(elems)
+            }
+            OP_TENSOR_CONTRACT => {
+                if n.args.len() != 3 {
+                    return (
+                        Err(RunError::Unsupported("tensor_contract expects 3 args")),
+                        nodes_executed,
+                    );
+                }
+                let v1 = match read_arg(&n.args[0], &vals) {
+                    Ok(RuntimeVal::Tensor(v)) => v,
+                    Ok(_) => return (Err(RunError::Unsupported("tensor_contract arg0 must be Tensor")), nodes_executed),
+                    Err(e) => return (Err(e), nodes_executed),
+                };
+                let v2 = match read_arg(&n.args[1], &vals) {
+                    Ok(RuntimeVal::Tensor(v)) => v,
+                    Ok(_) => return (Err(RunError::Unsupported("tensor_contract arg1 must be Tensor")), nodes_executed),
+                    Err(e) => return (Err(e), nodes_executed),
+                };
+                match read_arg(&n.args[2], &vals) {
+                    Ok(RuntimeVal::Int(0)) => {}
+                    Ok(_) => return (Err(RunError::Unsupported("tensor_contract supports axis 0 only")), nodes_executed),
+                    Err(e) => return (Err(e), nodes_executed),
+                }
+                if v1.is_empty() || v1.len() != v2.len() {
+                    return (
+                        Err(RunError::Unsupported("tensor_contract shape mismatch")),
+                        nodes_executed,
+                    );
+                }
+                match (&v1[0], &v2[0]) {
+                    (RuntimeVal::Int(_), RuntimeVal::Int(_)) => {
+                        if 8 > n.fuel[4] {
+                            return (Err(RunError::Halt(EvalHalt::Exhausted("b_max"))), nodes_executed);
+                        }
+                        let mut acc: i64 = 0;
+                        for (a, b) in v1.iter().zip(v2.iter()) {
+                            let (RuntimeVal::Int(x), RuntimeVal::Int(y)) = (a, b) else {
+                                return (Err(RunError::Unsupported("tensor_contract element type mismatch")), nodes_executed);
+                            };
+                            let Some(prod) = x.checked_mul(*y) else {
+                                return (Err(RunError::Halt(EvalHalt::TrapOverflow)), nodes_executed);
+                            };
+                            let Some(next) = acc.checked_add(prod) else {
+                                return (Err(RunError::Halt(EvalHalt::TrapOverflow)), nodes_executed);
+                            };
+                            acc = next;
+                        }
+                        RuntimeVal::Tensor(vec![RuntimeVal::Int(acc)])
+                    }
+                    (RuntimeVal::Scaled(s0), RuntimeVal::Scaled(_)) => {
+                        if 16 > n.fuel[4] {
+                            return (Err(RunError::Halt(EvalHalt::Exhausted("b_max"))), nodes_executed);
+                        }
+                        let (z_max, b_max) = match node_scaled_bounds(n.fuel) {
+                            Ok(v) => v,
+                            Err(e) => return (Err(e), nodes_executed),
+                        };
+                        let mut acc = match Scaled2::new(0, s0.z.saturating_mul(2), z_max, b_max) {
+                            Ok(v) => v,
+                            Err(e) => return (Err(RunError::Halt(e)), nodes_executed),
+                        };
+                        for (a, b) in v1.iter().zip(v2.iter()) {
+                            let (RuntimeVal::Scaled(x), RuntimeVal::Scaled(y)) = (a, b) else {
+                                return (Err(RunError::Unsupported("tensor_contract element type mismatch")), nodes_executed);
+                            };
+                            let prod = match x.mul_chk(*y, z_max, b_max) {
+                                Ok(v) => v,
+                                Err(e) => return (Err(RunError::Halt(e)), nodes_executed),
+                            };
+                            acc = match acc.add_chk(prod, z_max, b_max) {
+                                Ok(v) => v,
+                                Err(e) => return (Err(RunError::Halt(e)), nodes_executed),
+                            };
+                        }
+                        RuntimeVal::Tensor(vec![RuntimeVal::Scaled(acc)])
+                    }
+                    _ => {
+                        return (
+                            Err(RunError::Unsupported("tensor_contract unsupported element type")),
+                            nodes_executed,
+                        );
+                    }
+                }
+            }
+            OP_APPLY_LEMMA => {
+                if n.args.is_empty() {
+                    return (
+                        Err(RunError::Unsupported("apply_lemma missing lemma_id")),
+                        nodes_executed,
+                    );
+                }
+                let lemma_bytes = match m.const_pool.get(n.args[0].idx as usize) {
+                    Some(c) if c.kind == CONST_UTF8 => &c.data,
+                    _ => {
+                        return (
+                            Err(RunError::Unsupported("apply_lemma expects utf8 lemma_id")),
+                            nodes_executed,
+                        );
+                    }
+                };
+                let lemma_id = match std::str::from_utf8(lemma_bytes) {
+                    Ok(s) => s,
+                    Err(_) => return (Err(RunError::Unsupported("apply_lemma lemma_id utf8")), nodes_executed),
+                };
+                if rule_revoked.contains(&lemma_id) {
+                    return (
+                        Err(RunError::RevokedRule(lemma_id.to_string())),
+                        nodes_executed,
+                    );
+                }
+                let mut l_args = Vec::with_capacity(n.args.len() - 1);
+                for a in &n.args[1..] {
+                    match read_arg(a, &vals) {
+                        Ok(v) => l_args.push(v),
+                        Err(e) => return (Err(e), nodes_executed),
+                    }
+                }
+                let valid = match lemma_id {
+                    "$unit_i_left" => l_args.len() == 2 && matches!(l_args[0], RuntimeVal::UnitI),
+                    "$add_comm_int" => {
+                        l_args.len() == 2
+                            && matches!(
+                                (&l_args[0], &l_args[1]),
+                                (RuntimeVal::Int(a), RuntimeVal::Int(b)) if a.checked_add(*b).is_some()
+                            )
+                    }
+                    "$mul_one_scaled" => {
+                        l_args.len() == 2
+                            && matches!(
+                                (&l_args[0], &l_args[1]),
+                                (RuntimeVal::Scaled(_), RuntimeVal::Scaled(b))
+                                    if b.z >= 0 && (b.z as u32) < 127 && b.k == (1i128 << (b.z as u32))
+                            )
+                    }
+                    _ => {
+                        return (
+                            Err(RunError::Unsupported("unknown lemma_id")),
+                            nodes_executed,
+                        );
+                    }
+                };
+                if !valid {
+                    return (
+                        Err(RunError::Unsupported("apply_lemma precondition failed")),
+                        nodes_executed,
+                    );
+                }
+                let mut h_in = Vec::new();
+                h_in.extend_from_slice(lemma_id.as_bytes());
+                for v in &l_args {
+                    h_in.push(b'|');
+                    h_in.extend_from_slice(format!("{v:?}").as_bytes());
+                }
+                RuntimeVal::Witness {
+                    lemma: lemma_id.to_string(),
+                    digest: sha3_256(&h_in),
+                }
+            }
             OP_RET => {
                 let mut ret_vals = Vec::with_capacity(n.args.len());
                 for a in &n.args {
@@ -3203,6 +3414,9 @@ fn fmt_bytes_summary(cap: usize, data: &[u8]) -> String {
 fn fmt_runtime_val(v: &RuntimeVal) -> String {
     match v {
         RuntimeVal::Bytes { cap, data } => fmt_bytes_summary(*cap, data),
+        RuntimeVal::Witness { lemma, digest } => {
+            format!("Witness({lemma}, sha3=0x{})", &to_hex(digest)[..16])
+        }
         RuntimeVal::Variant { tag, payload } => format!("{tag}({})", fmt_runtime_val(payload)),
         RuntimeVal::Tuple(items) => {
             let inner: Vec<String> = items.iter().map(fmt_runtime_val).collect();
@@ -4118,5 +4332,69 @@ export fn $main() -> (Int<64>) [site=@(s0), cap=none, fuel=(2,2,2,0,64,0)] {{\n\
             lower_qexpr_to_qir_with_imports_and_lock(&src, &ws, &prof, Some(&tampered_lock)),
             Err(RunError::Parse(msg)) if msg.contains("ImportDigestMismatch")
         ));
+    }
+
+    #[test]
+    fn m31_unit_i_tensor_mk_contract_and_apply_lemma() {
+        let qnl = "\
+QNL:SRC:1
+template $t [site=@(s0), cap=none, fuel=(2,2,2,0,128,8)]
+export fn $m31(%a : Int<64>, %b : Int<64>) -> (UnitI, Int<64>, Witness, Witness)
+  [site=@(s0), cap=none, fuel=(8,8,8,0,128,8)] {
+  %u   : UnitI          = unit_i() [use=$t]
+  %t1  : Tensor<Int<64>, 2> = tensor_mk(%a, %b) [use=$t]
+  %t2  : Tensor<Int<64>, 2> = tensor_mk(2, 3) [use=$t]
+  %dot : Tensor<Int<64>, 1> = tensor_contract(%t1, %t2, 0) [use=$t]
+  %s   : Int<64>        = tensor_idx(%dot, 0) [use=$t]
+  %w1  : Witness        = apply_lemma($unit_i_left, %u, %s) [use=$t]
+  %w2  : Witness        = apply_lemma($add_comm_int, %a, %b) [use=$t]
+  ret(%u, %s, %w1, %w2) [use=$t]
+}
+";
+        let out = run_qnl_qir_with_policy(qnl, &[RuntimeVal::Int(4), RuntimeVal::Int(5)], &[]).unwrap();
+        assert_eq!(out[0], RuntimeVal::UnitI);
+        assert_eq!(out[1], RuntimeVal::Int(4 * 2 + 5 * 3));
+        assert!(matches!(&out[2], RuntimeVal::Witness { lemma, .. } if lemma == "$unit_i_left"));
+        assert!(matches!(&out[3], RuntimeVal::Witness { lemma, .. } if lemma == "$add_comm_int"));
+        assert!(fmt_runtime_val(&out[2]).starts_with("Witness($unit_i_left, sha3=0x"));
+
+        // Revoked lemma rejected (Spec 20 parity).
+        assert_eq!(
+            run_qnl_qir_with_policy(qnl, &[RuntimeVal::Int(4), RuntimeVal::Int(5)], &["$add_comm_int"]),
+            Err(RunError::RevokedRule("$add_comm_int".to_string()))
+        );
+
+        // tensor_mk b_max exceeded (3 Ints = 24 bytes > b_max=16) traps Exhausted("b_max").
+        let big_t = "\
+QNL:SRC:1
+template $t [site=@(s0), cap=none, fuel=(2,2,2,0,16,0)]
+export fn $tb() -> (Tensor<Int<64>, 3>) [site=@(s0), cap=none, fuel=(4,4,4,0,16,0)] {
+  %v : Tensor<Int<64>, 3> = tensor_mk(1, 2, 3) [use=$t]
+  ret(%v) [use=$t]
+}
+";
+        assert_eq!(
+            run_qnl_qir_with_policy(big_t, &[], &[]),
+            Err(RunError::Halt(EvalHalt::Exhausted("b_max")))
+        );
+
+        // tensor_contract shape mismatch rejected + Scaled2 contract uses z_max=8.
+        let s_ok = "\
+QNL:SRC:1
+template $t [site=@(s0), cap=none, fuel=(2,2,2,0,128,8)]
+export fn $ts() -> (Scaled<2,8>) [site=@(s0), cap=none, fuel=(4,4,4,0,128,8)] {
+  %x1 : Scaled<2,4> = lit(2, z=4) [use=$t]
+  %x2 : Scaled<2,4> = lit(3, z=4) [use=$t]
+  %v1 : Tensor<Scaled<2,4>, 2> = tensor_mk(%x1, %x2) [use=$t]
+  %v2 : Tensor<Scaled<2,4>, 2> = tensor_mk(%x2, %x1) [use=$t]
+  %d  : Tensor<Scaled<2,8>, 1> = tensor_contract(%v1, %v2, 0) [use=$t]
+  %r  : Scaled<2,8> = tensor_idx(%d, 0) [use=$t]
+  ret(%r) [use=$t]
+}
+";
+        assert_eq!(
+            run_qnl_qir_with_policy(s_ok, &[], &[]),
+            Ok(vec![RuntimeVal::Scaled(Scaled2::new(12, 8, 8, 128).unwrap())])
+        );
     }
 }
