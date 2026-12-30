@@ -1,0 +1,14 @@
+QNL:SRC:1
+# Example 08 (v4): Spec 15 hash-pinned import, export visibility, and up_dep chaining
+
+import $helpers = "examples/lib/math_helpers.qnl" [alg=sha3-256, digest=0xbdd651492f3fb064363b0fd75ed1683bd60ded157577ec7bc8ec01818e97f7b0, cap_grant=(none)]
+
+template $main_cpu [site=@(s0), cap=none, fuel=(2,2,2,0,64,0)]
+
+export fn $run_imported(%x : Int<64>, %f0 : Fuel) -> (Int<64>, Fuel)
+  [site=@(s0), cap=none, fuel=(8,8,8,0,64,0),
+   why="Calls hash-pinned $helpers.affine_step with zero ambient path resolution"] {
+  %r  : Int<64> = call($helpers.affine_step, %x, 5) [use=$main_cpu]
+  %f1 : Fuel    = sub_chk(%f0, 1) [use=$main_cpu]
+  ret(%r, %f1) [use=$main_cpu]
+}

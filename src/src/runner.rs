@@ -7,7 +7,10 @@ use std::time::Instant;
 
 use crate::eval::{e_enclosure, EvalHalt, Rat, Scaled2};
 use crate::mod_pk::{crt_recon, ModPkError, ModPkRing};
-use crate::module::{check_acyclic, parse_imports, verify_import_bytes, ModuleError};
+use crate::module::{
+    check_acyclic, parse_imports, parse_pkg_lock, verify_import_bytes,
+    verify_imports_against_lock, ModuleError,
+};
 use crate::receipt::{sha3_256, to_hex};
 use crate::qexpr::{check_qexpr, DEFAULT_MAX_SOURCE_BYTES};
 use crate::qir_bin::{
@@ -980,11 +983,26 @@ fn elaborate_qexpr_module(
     Ok((root_mod, direct_exports, digest_hex))
 }
 
+#[cfg(test)]
 pub fn lower_qexpr_to_qir_with_imports(
     src: &str,
     root: &Path,
     profile_caps: &BTreeSet<String>,
 ) -> Result<QirModule, RunError> {
+    lower_qexpr_to_qir_with_imports_and_lock(src, root, profile_caps, None)
+}
+
+pub fn lower_qexpr_to_qir_with_imports_and_lock(
+    src: &str,
+    root: &Path,
+    profile_caps: &BTreeSet<String>,
+    lock_text: Option<&str>,
+) -> Result<QirModule, RunError> {
+    if let Some(lt) = lock_text {
+        let imports = parse_imports(src).map_err(map_module_err)?;
+        let entries = parse_pkg_lock(lt).map_err(map_module_err)?;
+        verify_imports_against_lock(&imports, &entries).map_err(map_module_err)?;
+    }
     let mut graph = HashMap::new();
     let (m, _, _) = elaborate_qexpr_module(src, "<root>", root, profile_caps, &mut graph, 0)?;
     Ok(m)
@@ -2817,7 +2835,22 @@ pub fn run_qnl_file_monitored_cli(path: &str, raw_args: &[String]) -> (String, b
             .into_iter()
             .map(String::from)
             .collect();
-        lower_qexpr_to_qir_with_imports(&src, &root, &prof_caps)
+        let lock_path = Path::new(path).parent().map(|p| p.join("pkg.qnl.lock"));
+        let lock_src = lock_path
+            .as_ref()
+            .filter(|p| p.is_file())
+            .map(std::fs::read_to_string)
+            .transpose()
+            .map_err(|e| RunError::Parse(format!("lock io: {e}")));
+        match lock_src {
+            Ok(opt_lock) => lower_qexpr_to_qir_with_imports_and_lock(
+                &src,
+                &root,
+                &prof_caps,
+                opt_lock.as_deref(),
+            ),
+            Err(e) => Err(e),
+        }
     } else {
         lower_qexpr_to_qir(&src)
     } {
@@ -4054,5 +4087,36 @@ export fn $main() -> (Int<64>) [site=@(s0), cap=none, fuel=(2,2,2,0,64,0)] {{\n\
         );
 
         let _ = std::fs::remove_dir_all(&td);
+    }
+
+    #[test]
+    fn m30b_example08_and_lockfile_binding_via_runner() {
+        let ws = detect_workspace_root().unwrap();
+        let src = std::fs::read_to_string(ws.join("examples/08_import_module.qnl")).unwrap();
+        let lock = std::fs::read_to_string(ws.join("examples/pkg.qnl.lock")).unwrap();
+        let prof: BTreeSet<String> = BTreeSet::new();
+
+        let m = lower_qexpr_to_qir_with_imports_and_lock(&src, &ws, &prof, Some(&lock)).unwrap();
+        let dec = decode_module_qir(&encode_module_qir(&m), &[]).unwrap();
+        validate_module(&dec, false).unwrap();
+        let (res, _) = exec_qir_module_traced(
+            &dec,
+            &[RuntimeVal::Int(3), RuntimeVal::Fuel(10)],
+            &[],
+            None,
+            &mut Vec::new(),
+        );
+        assert_eq!(res, Ok(vec![RuntimeVal::Int(18), RuntimeVal::Fuel(9)]));
+
+        let bad_lock = lock.replace("digest=0x", "digest=0x0000").replacen("0000", "ffff", 1);
+        let tampered_lock = format!(
+            "QNL:PKG:1\npkg_id=math_helpers version=0.1.0 source=examples/lib/math_helpers.qnl alg_id=sha3-256 digest=0x{} license_lineage=CDQN parent_url=https://github.com/cdqn5249/cdqn\n",
+            "0".repeat(64)
+        );
+        let _ = bad_lock;
+        assert!(matches!(
+            lower_qexpr_to_qir_with_imports_and_lock(&src, &ws, &prof, Some(&tampered_lock)),
+            Err(RunError::Parse(msg)) if msg.contains("ImportDigestMismatch")
+        ));
     }
 }

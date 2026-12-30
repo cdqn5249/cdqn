@@ -1,0 +1,19 @@
+QNL:SRC:1
+# Example lib: Spec 15 pure imported module (export fn + private fn)
+
+template $lib_cpu [site=@(s0), cap=none, fuel=(2,2,2,0,64,0)]
+
+fn $bias(%x : Int<64>) -> (Int<64>)
+  [site=@(s0), cap=none, fuel=(4,4,4,0,64,0),
+   why="Module-private helper: invisible to importers (Spec 15 section 2)"] {
+  %b : Int<64> = add_chk(%x, 10) [use=$lib_cpu]
+  ret(%b) [use=$lib_cpu]
+}
+
+export fn $affine_step(%a : Int<64>, %b : Int<64>) -> (Int<64>)
+  [site=@(s0), cap=none, fuel=(6,6,6,0,64,0),
+   why="Exported pure helper callable only via $helpers.affine_step"] {
+  %h : Int<64> = call($bias, %a) [use=$lib_cpu]
+  %s : Int<64> = add_chk(%h, %b) [use=$lib_cpu]
+  ret(%s) [use=$lib_cpu]
+}

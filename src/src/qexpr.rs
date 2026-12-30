@@ -351,6 +351,8 @@ mod tests {
             "../examples/05_crt_wrap_sat_audit.qnl",
             "../examples/06_bytes_host_io.qnl",
             "../examples/07_multi_fn_call.qnl",
+            "../examples/08_import_module.qnl",
+            "../examples/lib/math_helpers.qnl",
         ] {
             let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{path}: {e}"));
             let res = check_qexpr(&text, DEFAULT_MAX_SOURCE_BYTES);

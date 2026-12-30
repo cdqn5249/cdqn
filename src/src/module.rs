@@ -230,11 +230,26 @@ pub fn check_acyclic(
     Ok(order)
 }
 
+fn is_exact_semver(ver: &str) -> bool {
+    let mut parts = ver.split('.');
+    let Some(a) = parts.next() else { return false; };
+    let Some(b) = parts.next() else { return false; };
+    let Some(c) = parts.next() else { return false; };
+    if parts.next().is_some() {
+        return false;
+    }
+    [a, b, c]
+        .iter()
+        .all(|p| !p.is_empty() && p.bytes().all(|ch| ch.is_ascii_digit()))
+}
+
 pub fn parse_pkg_lock(text: &str) -> Result<Vec<LockEntry>, ModuleError> {
-    let body = text
-        .strip_prefix("QNL:PKG:1\r\n")
-        .or_else(|| text.strip_prefix("QNL:PKG:1\n"))
-        .ok_or(ModuleError::BadLockHeader)?;
+    let first_nl = text.find('\n').ok_or(ModuleError::BadLockHeader)?;
+    let hdr = text[..first_nl].trim_end_matches('\r');
+    if hdr != "QNL:PKG:1" && !hdr.starts_with("QNL:PKG:1 ") {
+        return Err(ModuleError::BadLockHeader);
+    }
+    let body = &text[first_nl + 1..];
     let mut out = Vec::new();
     for line in body.lines() {
         let t = line.trim();
@@ -249,23 +264,63 @@ pub fn parse_pkg_lock(text: &str) -> Result<Vec<LockEntry>, ModuleError> {
                 + pat.len();
             let rest = &t[start..];
             let end = rest.find(' ').unwrap_or(rest.len());
-            Ok(rest[..end].to_string())
+            let val = &rest[..end];
+            if val.is_empty() {
+                return Err(ModuleError::MissingLockField("empty lock field"));
+            }
+            Ok(val.to_string())
         };
         let ver = get("version")?;
-        if ver.contains('^') || ver.contains('*') || ver.contains('~') || ver == "latest" {
+        if !is_exact_semver(&ver) {
             return Err(ModuleError::FloatingVersion(ver));
         }
+        let alg_id = get("alg_id")?;
+        if alg_id != "sha3-256" {
+            return Err(ModuleError::UnsupportedAlg(alg_id));
+        }
+        let dig_raw = get("digest")?;
+        let digest_hex = dig_raw
+            .strip_prefix("0x")
+            .unwrap_or(&dig_raw)
+            .to_ascii_lowercase();
+        if digest_hex.len() != 64 || !digest_hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(ModuleError::BadSyntax("lock digest must be 64 hex chars"));
+        }
+        let source = get("source")?;
+        validate_rel_path(&source)?;
         out.push(LockEntry {
             pkg_id: get("pkg_id")?,
             exact_version: ver,
-            source: get("source")?,
-            alg_id: get("alg_id")?,
-            digest_hex: get("digest")?,
+            source,
+            alg_id,
+            digest_hex,
             license_lineage: get("license_lineage")?,
             parent_url: get("parent_url")?,
         });
     }
     Ok(out)
+}
+
+pub fn verify_imports_against_lock(
+    imports: &[ImportDecl],
+    lock_entries: &[LockEntry],
+) -> Result<(), ModuleError> {
+    for decl in imports {
+        let Some(entry) = lock_entries.iter().find(|e| e.source == decl.path) else {
+            return Err(ModuleError::MissingLockField("import missing from lockfile"));
+        };
+        if entry.alg_id != decl.alg {
+            return Err(ModuleError::UnsupportedAlg(entry.alg_id.clone()));
+        }
+        if entry.digest_hex != decl.digest_hex {
+            return Err(ModuleError::ImportDigestMismatch {
+                path: decl.path.clone(),
+                expected: entry.digest_hex.clone(),
+                actual: decl.digest_hex.clone(),
+            });
+        }
+    }
+    Ok(())
 }
 
 pub fn run_module_demo() -> Result<String, ModuleError> {
@@ -379,6 +434,45 @@ mod tests {
                 module: "lib/m.qnl".into(),
                 cap: "stdio".into()
             })
+        );
+    }
+
+    #[test]
+    fn m30b_lockfile_strict_semver_digest_and_import_binding() {
+        let dig = "a".repeat(64);
+        let good = format!(
+            "QNL:PKG:1 alg=sha3-256 sig=00\npkg_id=m version=1.2.3 source=lib/m.qnl alg_id=sha3-256 digest=0x{dig} license_lineage=CDQN parent_url=https://github.com/cdqn5249/cdqn\n"
+        );
+        let entries = parse_pkg_lock(&good).unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].digest_hex, dig);
+
+        let decl_ok = parse_import_line(&format!(
+            "import $m = \"lib/m.qnl\" [alg=sha3-256, digest=0x{dig}, cap_grant=(none)]"
+        ))
+        .unwrap();
+        assert!(verify_imports_against_lock(&[decl_ok], &entries).is_ok());
+
+        let bad_dig = "b".repeat(64);
+        let decl_mismatch = parse_import_line(&format!(
+            "import $m = \"lib/m.qnl\" [alg=sha3-256, digest=0x{bad_dig}, cap_grant=(none)]"
+        ))
+        .unwrap();
+        assert!(matches!(
+            verify_imports_against_lock(&[decl_mismatch], &entries),
+            Err(ModuleError::ImportDigestMismatch { .. })
+        ));
+
+        let bad_ver = good.replace("version=1.2.3", "version=1.2.3-rc1");
+        assert_eq!(
+            parse_pkg_lock(&bad_ver),
+            Err(ModuleError::FloatingVersion("1.2.3-rc1".into()))
+        );
+
+        let short_dig = good.replace(&dig, "abcd");
+        assert_eq!(
+            parse_pkg_lock(&short_dig),
+            Err(ModuleError::BadSyntax("lock digest must be 64 hex chars"))
         );
     }
 }

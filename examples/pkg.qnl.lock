@@ -1,0 +1,2 @@
+QNL:PKG:1
+pkg_id=math_helpers version=0.1.0 source=examples/lib/math_helpers.qnl alg_id=sha3-256 digest=0xbdd651492f3fb064363b0fd75ed1683bd60ded157577ec7bc8ec01818e97f7b0 license_lineage=CDQN-Scale-Draft parent_url=https://github.com/cdqn5249/cdqn

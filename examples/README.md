@@ -9,5 +9,6 @@ Pure `Qexpr` (`QNL:SRC:1`) reference programs conforming strictly to the bijecti
 - [`05_crt_wrap_sat_audit.qnl`](./05_crt_wrap_sat_audit.qnl) — Counter-validation fixture combining `add_wrap`/`add_sat` at `i64::MAX`, `mod_inv`, fuel-billed `mod_pow`, cross-prime `crt_pair`, `Int` `loop`, and `cmp_lt`.
 - [`06_bytes_host_io.qnl`](./06_bytes_host_io.qnl) — `Spec 16 v2` / `17 v2` bounded `Bytes<N>`, `bytes_slice`, workspace-confined `io_read`, `io_print`, and linear `IoTok` threading (banned on `tier: mcu`).
 - [`07_multi_fn_call.qnl`](./07_multi_fn_call.qnl) — Multi-function `OP_CALL` (`0x0E`) calling pure helper `$square_plus_one` twice with explicit linear `Fuel` threading and `A8` capability validation.
+- [`08_import_module.qnl`](./08_import_module.qnl) — `Spec 15` hash-pinned `import` (`examples/lib/math_helpers.qnl` + `examples/pkg.qnl.lock`), `$helpers.affine_step` export visibility, and `up_dep_bytes` chaining.
 
 *Checks:* Zero overloaded sigils (`%`, `$`, `@`, `<>`, `[]`, `{}`, `()`, `:`, `=`, `->`, `=>`, `#`), zero `ev=`/`ev:` keys in `QNL:SRC:1` files.
