@@ -116,3 +116,4 @@ Rules:
 | 2026-12-30_sync-and-checkpoint-v16 | 2026-12-30 | sync-and-checkpoint-v16 | DONE | docs/BOC_CONTEXT.md, README.md, logs/ | 7f8350f273a75641de4dc8aa3b3e4efd458ffe77 | logs/2026-12-30_sync-and-checkpoint-v16.md |
 | 2026-12-30_stage0-m30a-import-elab | 2026-12-30 | stage0-m30a-import-elab | DONE | src/src/runner.rs, logs/ | 25a7f81930478b3dcb1426dc2e5ef1e8ffd89406 | logs/2026-12-30_stage0-m30a-import-elab.md |
 | 2026-12-30_stage0-m30b-pkg-lock-ex08 | 2026-12-30 | stage0-m30b-pkg-lock-ex08 | DONE | src/src/module.rs, src/src/runner.rs, src/src/qexpr.rs, examples/, logs/ | 1b4e37d81291eebda8c3895fc288afeb89bdc064 | logs/2026-12-30_stage0-m30b-pkg-lock-ex08.md |
+| 2026-12-30_stage0-m31-remaining-ops | 2026-12-30 | stage0-m31-remaining-ops | DONE | src/src/runner.rs, src/src/exposer.rs, logs/ | b52e43769f100d020bf688eabe737ff7c92588af | logs/2026-12-30_stage0-m31-remaining-ops.md |
