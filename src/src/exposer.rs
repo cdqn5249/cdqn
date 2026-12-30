@@ -584,7 +584,7 @@ mod tests {
         let s6 = std::fs::read_to_string("../examples/06_bytes_host_io.qnl").unwrap();
         let exp = extract_exposure(&s6).unwrap();
         let man = render_manifest_audit(&s6, &exp);
-        assert!(man.contains("qir_sha3=0xb636a9d72c5c446e"));
+        assert!(man.contains("qir_sha3=0xad8e4535448ac355"));
         assert!(man.contains("Capabilities: declared_caps=[fs_ro|stdio]"));
         assert!(man.contains("Constraints (enforced): fn_fuel=(8,8,8,0,4096,0)"));
         assert!(man.contains("Lineage (Spec 15): upstream=[none]"));

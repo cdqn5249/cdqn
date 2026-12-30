@@ -397,11 +397,13 @@ fn bool3_arm_payload_ty(tag: u16) -> u8 {
 fn lower_match_region(
     pb: &mut PoolBuilder,
     tpl_caps: &HashMap<String, String>,
+    tpl_fuels: &HashMap<String, [u64; 6]>,
     site_c: u32,
     ret_tid: u32,
     scr_name: &str,
     match_lines: &[String],
     match_cap_mask: u32,
+    match_fuel: [u64; 6],
     out_tids: &[u32],
     outer_nodes: &[NodeRec],
     outer_env: &HashMap<String, u32>,
@@ -499,6 +501,7 @@ fn lower_match_region(
                     continue;
                 }
                 let acap = cap_mask_from_card(extract_card_str(al), tpl_caps);
+                let afuel = fuel_from_card(extract_card_str(al), tpl_fuels, match_fuel)?;
                 if let Some(after_r) = ac.strip_prefix("ret(") {
                     let inner = after_r
                         .strip_suffix(')')
@@ -547,14 +550,18 @@ fn lower_match_region(
                     let arm_refs: Vec<&str> = arm_lines.iter().map(|s| s.as_str()).collect();
                     let (sub_lines, sub_end) = collect_brace_block(&arm_refs, k)?;
                     let sub_cap = cap_mask_from_card(extract_card_str(arm_refs[sub_end]), tpl_caps);
+                    let sub_fuel =
+                        fuel_from_card(extract_card_str(arm_refs[sub_end]), tpl_fuels, match_fuel)?;
                     let (mnode, _) = lower_match_region(
                         pb,
                         tpl_caps,
+                        tpl_fuels,
                         site_c,
                         ret_tid,
                         sub_scr,
                         &sub_lines,
                         sub_cap,
+                        sub_fuel,
                         &bout_tids,
                         &body_nodes,
                         &body_env,
@@ -648,7 +655,7 @@ fn lower_match_region(
                     args: bargs,
                     site_const: site_c,
                     cap_mask: acap,
-                    fuel: [1, 1, 1, 0, 64, 0],
+                    fuel: afuel,
                     sub_region: vec![],
                 });
                 if blhs_vars.len() == 1 {
@@ -754,7 +761,7 @@ fn lower_match_region(
             args: match_args,
             site_const: site_c,
             cap_mask: match_cap_mask,
-            fuel: [1, 1, 1, 0, 64, 0],
+            fuel: match_fuel,
             sub_region,
         },
         out_tids.to_vec(),
@@ -770,6 +777,7 @@ pub fn lower_qexpr_to_qir(src: &str) -> Result<QirModule, RunError> {
     let site_c = pb.add_const(CONST_SITE, b"s0".to_vec());
     let lines: Vec<&str> = src.lines().collect();
     let mut tpl_caps: HashMap<String, String> = HashMap::new();
+    let mut tpl_fuels: HashMap<String, [u64; 6]> = HashMap::new();
     for &l in &lines {
         let t = l.trim();
         if let Some(rest) = t.strip_prefix("template $") {
@@ -779,7 +787,10 @@ pub fn lower_qexpr_to_qir(src: &str) -> Result<QirModule, RunError> {
             let name = format!("${}", &rest[..end]);
             let card = extract_card_str(t);
             if let Some(cap) = card_field(card, "cap") {
-                tpl_caps.insert(name, cap.to_string());
+                tpl_caps.insert(name.clone(), cap.to_string());
+            }
+            if let Some(f) = card_field(card, "fuel") {
+                tpl_fuels.insert(name, parse_fuel_tuple(f)?);
             }
         }
     }
@@ -824,6 +835,7 @@ pub fn lower_qexpr_to_qir(src: &str) -> Result<QirModule, RunError> {
         let mut nodes: Vec<NodeRec> = Vec::new();
         let mut env: HashMap<String, u32> = HashMap::new();
         let fn_cap_mask = cap_mask_from_card(extract_card_str(&header), &tpl_caps);
+        let fn_fuel = fuel_from_card(extract_card_str(&header), &tpl_fuels, [6, 6, 6, 0, 128, 0])?;
 
         for p in split_top_level(params_str, ',') {
             let (pname, pty) = p
@@ -858,6 +870,7 @@ pub fn lower_qexpr_to_qir(src: &str) -> Result<QirModule, RunError> {
             let raw = fn_refs[i];
             let code = strip_comment_and_card(raw);
             let node_cap_mask = cap_mask_from_card(extract_card_str(raw), &tpl_caps);
+            let node_fuel = fuel_from_card(extract_card_str(raw), &tpl_fuels, fn_fuel)?;
             if code.is_empty() {
                 i += 1;
                 continue;
@@ -1127,6 +1140,7 @@ pub fn lower_qexpr_to_qir(src: &str) -> Result<QirModule, RunError> {
                             });
                         }
                     }
+                    let bfuel = fuel_from_card(extract_card_str(bl), &tpl_fuels, fn_fuel)?;
                     let bnid = body_nodes.len() as u32;
                     body_nodes.push(NodeRec {
                         out_ty_ids: bout_tids,
@@ -1135,7 +1149,7 @@ pub fn lower_qexpr_to_qir(src: &str) -> Result<QirModule, RunError> {
                         args: bargs,
                         site_const: site_c,
                         cap_mask: bcap,
-                        fuel: [1, 1, 1, 0, 64, 0],
+                        fuel: bfuel,
                         sub_region: vec![],
                     });
                     body_env.insert(blhs.trim().to_string(), bnid);
@@ -1189,14 +1203,18 @@ pub fn lower_qexpr_to_qir(src: &str) -> Result<QirModule, RunError> {
                 let scr_name = after_match[..p_c].trim();
                 let (match_lines, end_idx) = collect_brace_block(&fn_refs, i)?;
                 let match_cap_mask = cap_mask_from_card(extract_card_str(fn_refs[end_idx]), &tpl_caps);
+                let match_fuel =
+                    fuel_from_card(extract_card_str(fn_refs[end_idx]), &tpl_fuels, fn_fuel)?;
                 let (mnode, m_tids) = lower_match_region(
                     &mut pb,
                     &tpl_caps,
+                    &tpl_fuels,
                     site_c,
                     ret_tid,
                     scr_name,
                     &match_lines,
                     match_cap_mask,
+                    match_fuel,
                     &out_tids,
                     &nodes,
                     &env,
@@ -1346,7 +1364,7 @@ pub fn lower_qexpr_to_qir(src: &str) -> Result<QirModule, RunError> {
                 args: op_args,
                 site_const: site_c,
                 cap_mask: node_cap_mask,
-                fuel: [1, 1, 1, 0, 64, 0],
+                fuel: node_fuel,
                 sub_region: vec![],
             });
 
@@ -1388,7 +1406,7 @@ pub fn lower_qexpr_to_qir(src: &str) -> Result<QirModule, RunError> {
             ret_ty_id: ret_tid,
             site_const: site_c,
             cap_mask: fn_cap_mask,
-            fuel: [6, 6, 6, 0, 128, 0],
+            fuel: fn_fuel,
             up_dep_alg: ALG_SHA3_256,
             up_dep_bytes: vec![0u8; 32],
             nodes,
@@ -1886,13 +1904,21 @@ fn exec_nodes_traced(
                         RuntimeVal::Int(a.saturating_mul(b))
                     }
                     (RuntimeVal::Scaled(a), RuntimeVal::Scaled(b), OP_ADD, MODE_CHECKED) => {
-                        match a.add_chk(b, 24, 64) {
+                        let (z_max, b_max) = match node_scaled_bounds(n.fuel) {
+                            Ok(v) => v,
+                            Err(e) => return (Err(e), nodes_executed),
+                        };
+                        match a.add_chk(b, z_max, b_max) {
                             Ok(v) => RuntimeVal::Scaled(v),
                             Err(e) => return (Err(RunError::Halt(e)), nodes_executed),
                         }
                     }
                     (RuntimeVal::Scaled(a), RuntimeVal::Scaled(b), OP_MUL, MODE_CHECKED) => {
-                        match a.mul_chk(b, 24, 64) {
+                        let (z_max, b_max) = match node_scaled_bounds(n.fuel) {
+                            Ok(v) => v,
+                            Err(e) => return (Err(e), nodes_executed),
+                        };
+                        match a.mul_chk(b, z_max, b_max) {
                             Ok(v) => RuntimeVal::Scaled(v),
                             Err(e) => return (Err(RunError::Halt(e)), nodes_executed),
                         }
@@ -1976,7 +2002,11 @@ fn exec_nodes_traced(
                 if f_rem == 0 {
                     return (Err(RunError::Halt(EvalHalt::Exhausted("steps"))), nodes_executed);
                 }
-                if !(0..=24).contains(&target_z) {
+                let (z_max, _b_max) = match node_scaled_bounds(n.fuel) {
+                    Ok(v) => v,
+                    Err(e) => return (Err(e), nodes_executed),
+                };
+                if !(0..=z_max).contains(&target_z) {
                     return (Err(RunError::Halt(EvalHalt::Exhausted("z_max"))), nodes_executed);
                 }
                 let em = read_meta(&n.args[0], &meta_vals).unwrap_or(match er {
@@ -1991,7 +2021,7 @@ fn exec_nodes_traced(
                         );
                     }
                 });
-                let (lo, hi) = match eval_exact_enclosure(em, target_z) {
+                let (lo, hi) = match eval_exact_enclosure(em, target_z, z_max) {
                     Ok(b) => b,
                     Err(e) => return (Err(e), nodes_executed),
                 };
@@ -2292,17 +2322,18 @@ fn exec_nodes_traced(
                     Err(e) => return (Err(e), nodes_executed),
                 };
                 const MAX_IO_READ_BYTES: u64 = 4096;
+                let read_limit = n.fuel[4].min(MAX_IO_READ_BYTES);
                 let res_var = match std::fs::metadata(&full).and_then(|m| {
-                    if m.len() > MAX_IO_READ_BYTES {
+                    if m.len() > read_limit {
                         Ok(None)
                     } else {
                         let f = std::fs::File::open(&full)?;
                         let mut buf = Vec::new();
                         std::io::Read::read_to_end(
-                            &mut std::io::Read::take(f, MAX_IO_READ_BYTES + 1),
+                            &mut std::io::Read::take(f, read_limit + 1),
                             &mut buf,
                         )?;
-                        if (buf.len() as u64) > MAX_IO_READ_BYTES {
+                        if (buf.len() as u64) > read_limit {
                             Ok(None)
                         } else {
                             Ok(Some(buf))
@@ -2680,8 +2711,14 @@ struct ExactMeta {
     offset_rat: Option<(i128, i128)>,
 }
 
-fn eval_exact_enclosure(meta: ExactMeta, z: i32) -> Result<(i128, i128), RunError> {
-    if !(0..=24).contains(&z) {
+fn node_scaled_bounds(fuel: [u64; 6]) -> Result<(i32, u32), RunError> {
+    let z_max = i32::try_from(fuel[5]).map_err(|_| RunError::Halt(EvalHalt::Exhausted("z_max")))?;
+    let b_max = u32::try_from(fuel[4]).map_err(|_| RunError::Halt(EvalHalt::Exhausted("b_max")))?;
+    Ok((z_max, b_max))
+}
+
+fn eval_exact_enclosure(meta: ExactMeta, z: i32, z_max: i32) -> Result<(i128, i128), RunError> {
+    if !(0..=z_max).contains(&z) {
         return Err(RunError::Halt(EvalHalt::Exhausted("z_max")));
     }
     if meta.is_e {
@@ -2831,6 +2868,37 @@ fn cap_mask_from_card(card: &str, tpl_caps: &HashMap<String, String>) -> u32 {
         mask |= CAP_STDIO;
     }
     mask
+}
+
+fn parse_fuel_tuple(s: &str) -> Result<[u64; 6], RunError> {
+    let parts = split_top_level(s, ',');
+    if parts.len() != 6 {
+        return Err(RunError::Unsupported("fuel tuple must have 6 entries"));
+    }
+    let mut out = [0u64; 6];
+    for (i, p) in parts.iter().enumerate() {
+        out[i] = p
+            .trim()
+            .parse::<u64>()
+            .map_err(|_| RunError::Unsupported("bad fuel tuple integer"))?;
+    }
+    Ok(out)
+}
+
+fn fuel_from_card(
+    card: &str,
+    tpl_fuels: &HashMap<String, [u64; 6]>,
+    fallback: [u64; 6],
+) -> Result<[u64; 6], RunError> {
+    if let Some(f) = card_field(card, "fuel") {
+        return parse_fuel_tuple(f);
+    }
+    if let Some(u) = card_field(card, "use") {
+        if let Some(tf) = tpl_fuels.get(u) {
+            return Ok(*tf);
+        }
+    }
+    Ok(fallback)
 }
 
 fn run_qnl_qir_with_policy(
@@ -3491,5 +3559,79 @@ export fn $rb(%io0 : IoTok) -> (Variant<Ok(Bytes<4096>), Err(UInt<16>)>, IoTok) 
             let _ = std::fs::remove_file(&link_path);
             assert_eq!(res, Err(RunError::CapDenied("io symlink denied")));
         }
+    }
+
+    #[test]
+    fn m29b_per_card_b_max_and_z_max() {
+        // 1. Scaled2 mul_chk exceeds per-card z_max=4 (4 + 4 = 8 > 4).
+        let qnl_z = "\
+QNL:SRC:1
+template $t [site=@(s0), cap=none, fuel=(2,2,2,0,64,4)]
+export fn $mz(%a : Scaled<2,4>, %b : Scaled<2,4>) -> (Scaled<2,4>) [site=@(s0), cap=none, fuel=(4,4,4,0,64,4)] {
+  %c : Scaled<2,4> = mul_chk(%a, %b) [use=$t]
+  ret(%c) [use=$t]
+}
+";
+        let s4 = RuntimeVal::Scaled(Scaled2::new(2, 4, 24, 64).unwrap());
+        assert_eq!(
+            run_qnl_qir_with_policy(qnl_z, &[s4.clone(), s4], &[]),
+            Err(RunError::Halt(EvalHalt::Exhausted("z_max")))
+        );
+
+        // 2. Scaled2 add_chk exceeds per-card b_max=4 (10 + 10 = 20 -> 5 bits > 4).
+        let qnl_b = "\
+QNL:SRC:1
+template $t [site=@(s0), cap=none, fuel=(2,2,2,0,4,8)]
+export fn $mb(%a : Scaled<2,4>, %b : Scaled<2,4>) -> (Scaled<2,4>) [site=@(s0), cap=none, fuel=(4,4,4,0,4,8)] {
+  %c : Scaled<2,4> = add_chk(%a, %b) [use=$t]
+  ret(%c) [use=$t]
+}
+";
+        let s10 = RuntimeVal::Scaled(Scaled2::new(10, 4, 24, 64).unwrap());
+        assert_eq!(
+            run_qnl_qir_with_policy(qnl_b, &[s10.clone(), s10], &[]),
+            Err(RunError::Halt(EvalHalt::Exhausted("b_max")))
+        );
+
+        // 3. refine enforces per-card z_max=8 (12 > 8).
+        let qnl_r = "\
+QNL:SRC:1
+template $t [site=@(s0), cap=none, fuel=(2,2,2,0,512,8)]
+export fn $mr(%f0 : Fuel) -> (ExactReal, Fuel) [site=@(s0), cap=none, fuel=(4,4,4,0,512,8)] {
+  %e0 : ExactReal = lit(e, z=4) [use=$t]
+  %e1,%f1 : ExactReal, Fuel = refine(%e0, 12, %f0) [use=$t]
+  ret(%e1, %f1) [use=$t]
+}
+";
+        assert_eq!(
+            run_qnl_qir_with_policy(qnl_r, &[RuntimeVal::Fuel(5)], &[]),
+            Err(RunError::Halt(EvalHalt::Exhausted("z_max")))
+        );
+
+        // 4. io_read enforces tighter per-card b_max=8 (< 4096 host ceiling) -> Err(2).
+        let qnl_io = "\
+QNL:SRC:1
+template $h [site=@(s0), cap=fs_ro, fuel=(4,4,4,0,8,0)]
+export fn $mi(%io0 : IoTok) -> (Variant<Ok(Bytes<8>), Err(UInt<16>)>, IoTok) [site=@(s0), cap=fs_ro, fuel=(8,8,8,0,8,0)] {
+  %p : Bytes<64> = lit(\"examples/01_div_qr_exact_int.qnl\") [use=$h]
+  %r,%io1 : Variant<Ok(Bytes<8>), Err(UInt<16>)>, IoTok = io_read(%p, %io0) [use=$h]
+  ret(%r, %io1) [use=$h]
+}
+";
+        let ws = detect_workspace_root().unwrap();
+        let m_io = lower_qexpr_to_qir(qnl_io).unwrap();
+        let d_io = decode_module_qir(&encode_module_qir(&m_io), &[]).unwrap();
+        validate_module(&d_io, false).unwrap();
+        let (r_io, _) = exec_qir_module_traced(&d_io, &[RuntimeVal::IoTok(0)], &[], Some(&ws), &mut Vec::new());
+        assert_eq!(
+            r_io,
+            Ok(vec![
+                RuntimeVal::Variant {
+                    tag: "Err".to_string(),
+                    payload: Box::new(RuntimeVal::Int(2)),
+                },
+                RuntimeVal::IoTok(1),
+            ])
+        );
     }
 }
