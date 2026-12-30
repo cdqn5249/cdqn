@@ -1,7 +1,7 @@
 # BOC Policy & Overall Project Context Complement
 
 - **Visibility:** `PUBLIC` (zero local paths, secrets, or gitignored data)
-- **Updated:** `2026-12-29`
+- **Updated:** `2026-12-30`
 - **Purpose:** Durable context complement for contributors and AI agent sessions working on `cdqn` (`Qn` / `Qm`).
 
 ## 1. Best of Choices (`BOC`) Policy
@@ -37,12 +37,12 @@ When choosing between valid implementation or specification options:
 2. **Keep local places separate from global size** (`Mod[p,k]` / `v_p^k` vs `Scaled[?,z]` via explicit coupling; avoid naive averages).
 3. **Approximate/modular work ? exact O(k) recovery** (`ExactReal` zoom, CRT, Hensel lift, `lin_arith_cert`) measured via `*.qnl.receipt`.
 
-## 5. Current Verified Baseline (as of `2026-12-29`)
+## 5. Current Verified Baseline (as of `2026-12-30`)
 - **Specs:** `00`?`20` active (`08` local-only), incl. `11.v3`, `16.v2`, `17.v2` (`d3cac0a`), `18.v2` (`3d0dcfd`), `19.v1` (`81cb236`), `20.v1` (`413b252`).
 - **Lean 4 (`proofs/`):** 4 pure-`Init` files incl. `qn_qm_mod_pk.lean` (`8b7a2a8`).
 - **Fixtures (`examples/01`?`07`):** All 7 run through `check` / `expose` (with Module Manifest) / single `QNL\0QIR` `run`:
-  - `01_div_qr_exact_int.qnl` (`qir_sha3=0x79112cf9dff5a37b`), `02_exact_real_refine_e.qnl` (`0xa788400308628aa1`), `03_tensor_share_loop.qnl` (`0xa8ccaa06f50fe143`), `04_mod_pk_hensel.qnl` (`0xbdde96783cc4124d`), `05_crt_wrap_sat_audit.qnl` (`0x6931bfb4d276d84e`), `06_bytes_host_io.qnl` (`0xb636a9d72c5c446e`), `07_multi_fn_call.qnl` (`0xfc8a8bc9e38df184`).
-- **Stage-0 `src/` (`64/64` tests, `M19`?`M28b`):**
+  - `01_div_qr_exact_int.qnl` (`qir_sha3=0x79112cf9dff5a37b`), `02_exact_real_refine_e.qnl` (`0xc59fd2d9716598c4`), `03_tensor_share_loop.qnl` (`0xb8862a9a4e2959ee`), `04_mod_pk_hensel.qnl` (`0x55b22f960f47b13c`), `05_crt_wrap_sat_audit.qnl` (`0x1b09bda16a0a65bd`), `06_bytes_host_io.qnl` (`0xad8e4535448ac355`), `07_multi_fn_call.qnl` (`0xd45a04a14bd86904`).
+- **Stage-0 `src/` (`67/67` tests, `M19`?`M29c`):**
   - `M20`?`M21b` (`09e984b`, `04d9831`, `fc692dc`): `PREAMBLE.md` raw-output + strict executor-only policy; structured `run` telemetry.
   - `M22`?`M26` (`520ea9c`, `eb4a0a5`, `35d419e`, `7e9cf74`, `46d781d`): `Mod[p,k]`, `run --write-receipt`, `OP_LOOP`/`OP_TENSOR_IDX`/`OP_REWRITE`/`OP_SHARE`, `OP_VARIANT`/`OP_MATCH`/`ExactReal` `e - r`, per-slot `OP_PROJ` linear check, dual-path retired (`+41/?563` lines).
   - `ex05` (`257acd7`): counter-validation (`add_wrap`/`add_sat`, `mod_inv`, `mod_pow`, `crt_pair`, `Int` `loop`, `records=4` receipt chain).
@@ -50,7 +50,9 @@ When choosing between valid implementation or specification options:
   - `M27` (`76230fa` / `d0cdcb9`): `Bytes<N>` (`0x0E`), `IoTok` (`0x10`), `bytes_slice` (`0x30`), workspace-confined `io_read`/`io_write`/`io_print` (`0x31?0x33`), MCU ban & traversal denial.
   - `M28a` (`8c66a46` / `b4a21ca`): `module.rs` 64-hex `sha3-256`, `|`-split/comment-aware `cap=`, `parse_imports`/`extract_module_caps`; unified Module Manifest header in `exposer.rs` + `main.rs` (`render_audit` marked `#[cfg(test)]`).
   - `M28b` (`41bfada` / `3fad876`): multi-function `OP_CALL` (`0x0E`) lowering, duplicate-fn/arity/`A8` capability checks in `qir_bin.rs`, `entry_fn` selection, `MAX_CALL_DEPTH=32` execution in `runner.rs`, `examples/07_multi_fn_call.qnl`.
+  - `M29a` (`2592860` / `85f4f16`): symlink rejection + canonical root check in `resolve_confined_path`, TOCTOU-safe `MAX_IO_READ_BYTES = 4096` cap in `OP_IO_READ` (`Err(2)` oversize / `Err(1)` io error), `Ok`/`Err` Variant `OP_MATCH` tags `10`/`11`, `bytes_slice` inside match arms (`65/65`).
+  - `M29b` (`859b9a8` / `42f968b`): real 6-tuple `fuel=(steps,W,T,H,b_max,z_max)` lowered into `FnRec`/`NodeRec` across straight-line/loop/match, per-card `(z_max,b_max)` enforced in `Scaled2` `add_chk`/`mul_chk`, `OP_REFINE`/`eval_exact_enclosure`, and `OP_IO_READ` (`n.fuel[4].min(4096)`); updated `exposer.rs` `ex06` pin (`66/66`).
+  - `M29c` (`6088784` / `a257a48`): compact CLI `Bytes` summary (`len`, `cap`, `sha3`, `text`/`head`/`hex` — no raw decimal byte arrays) and `.gitattributes` LF rule (`67/67`).
 - **Remaining `qir:v1` Freeze Blockers / Next Candidates:**
-  1. `M29`: `Variant` `OP_MATCH` (`Ok`/`Err` for `io_read`), per-card `b_max`/`z_max` bounds (replacing hardcoded `Scaled2` `(24, 64)`), `io_read` size cap & symlink check.
-  2. `M30`: Cross-module `import` elaboration (`Spec 15` `pcr_prev` + `export`-site cap intersection + `call($alias.fn, ...)` + `QNL:PKG:1` semver/binding).
-  3. Remaining runtime ops (`tensor_mk`/`contract`, `unit_i`, `apply_lemma`).
+  1. `M30`: Cross-module `import` elaboration (`Spec 15` `pcr_prev` + `export`-site cap intersection + `call($alias.fn, ...)` + `QNL:PKG:1` semver/binding).
+  2. Remaining runtime ops (`tensor_mk`/`contract`, `unit_i`, `apply_lemma`).

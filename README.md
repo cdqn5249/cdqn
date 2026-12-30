@@ -2,7 +2,7 @@
 
 Research repository and tooling for **cdqn** (`Qn` carrier and `Qm` formal mathematics/code unification).
 
-> **Status:** Public specification baseline (`00`–`20`, with `08` local-only) in [`spec/`](./spec/), pure-`Init` Lean 4 sanity checks in [`proofs/`](./proofs/), reference fixtures (`01`–`07`) in [`examples/`](./examples/), and dependency-free Stage-0 Rust prototype in [`src/`](./src/) (`64/64` tests passing).
+> **Status:** Public specification baseline (`00`–`20`, with `08` local-only) in [`spec/`](./spec/), pure-`Init` Lean 4 sanity checks in [`proofs/`](./proofs/), reference fixtures (`01`–`07`) in [`examples/`](./examples/), and dependency-free Stage-0 Rust prototype in [`src/`](./src/) (`67/67` tests passing).
 
 ## Repository Layout
 
