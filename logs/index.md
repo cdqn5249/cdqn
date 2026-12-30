@@ -114,3 +114,4 @@ Rules:
 | 2026-12-30_stage0-m29b-card-fuel-bounds | 2026-12-30 | stage0-m29b-card-fuel-bounds | DONE | src/src/runner.rs, src/src/exposer.rs, logs/ | 859b9a84b6e1a9556a7712eae0455a9b2af69bb4 | logs/2026-12-30_stage0-m29b-card-fuel-bounds.md |
 | 2026-12-30_stage0-m29c-fmt-bytes-lf | 2026-12-30 | stage0-m29c-fmt-bytes-lf | DONE | .gitattributes, src/src/runner.rs, logs/ | 60887843003d1015d98ab47a8b83c4302e20ed0a | logs/2026-12-30_stage0-m29c-fmt-bytes-lf.md |
 | 2026-12-30_sync-and-checkpoint-v16 | 2026-12-30 | sync-and-checkpoint-v16 | DONE | docs/BOC_CONTEXT.md, README.md, logs/ | 7f8350f273a75641de4dc8aa3b3e4efd458ffe77 | logs/2026-12-30_sync-and-checkpoint-v16.md |
+| 2026-12-30_stage0-m30a-import-elab | 2026-12-30 | stage0-m30a-import-elab | DONE | src/src/runner.rs, logs/ | 25a7f81930478b3dcb1426dc2e5ef1e8ffd89406 | logs/2026-12-30_stage0-m30a-import-elab.md |
