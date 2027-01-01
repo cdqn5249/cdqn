@@ -141,19 +141,49 @@ pub fn parse_imports(src: &str) -> Result<Vec<ImportDecl>, ModuleError> {
 pub fn extract_module_caps(src: &str) -> BTreeSet<String> {
     let mut caps = BTreeSet::new();
     for line in src.lines() {
-        let code = line.split('#').next().unwrap_or(line);
-        let mut rest = code;
+        // Strip `#` comments outside string literals and blank out `"..."` string contents
+        // so `why="cap=priv"` or `lit("a#b")` cannot spoof or hide declared `cap=` tokens.
+        let mut scrubbed = String::with_capacity(line.len());
+        let mut in_str = false;
+        let mut escaped = false;
+        for ch in line.chars() {
+            if in_str {
+                if escaped {
+                    escaped = false;
+                } else if ch == '\\' {
+                    escaped = true;
+                } else if ch == '"' {
+                    in_str = false;
+                    scrubbed.push('"');
+                }
+            } else if ch == '#' {
+                break;
+            } else if ch == '"' {
+                in_str = true;
+                scrubbed.push('"');
+            } else {
+                scrubbed.push(ch);
+            }
+        }
+        let mut rest = scrubbed.as_str();
         while let Some(pos) = rest.find("cap=") {
+            let prev_ok = pos == 0
+                || !matches!(
+                    rest.as_bytes()[pos - 1],
+                    b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'_'
+                );
             let after = &rest[pos + 4..];
             let end = after
-                .find(|c: char| c == ',' || c == ']' || c == ' ')
+                .find(|c: char| c == ',' || c == ']')
                 .unwrap_or(after.len());
-            for c in after[..end]
-                .split('|')
-                .map(|x| x.trim())
-                .filter(|x| !x.is_empty() && *x != "none")
-            {
-                caps.insert(c.to_string());
+            if prev_ok {
+                for c in after[..end]
+                    .split('|')
+                    .map(|x| x.trim())
+                    .filter(|x| !x.is_empty() && *x != "none")
+                {
+                    caps.insert(c.to_string());
+                }
             }
             rest = &after[end..];
         }
@@ -474,5 +504,23 @@ mod tests {
             parse_pkg_lock(&short_dig),
             Err(ModuleError::BadSyntax("lock digest must be 64 hex chars"))
         );
+    }
+
+    #[test]
+    fn m33_extract_module_caps_handles_spaces_strings_and_hashes() {
+        let src = "\
+QNL:SRC:1
+template $t [site=@(s0), cap= fs_rw, why=\"cap=priv # ignored\"]
+fn $f() -> (Int<64>) [site=@(s0), cap=none | share] { # cap=dma ignored
+  %x : Bytes<16> = lit(\"a#b\") [use=$t, cap= fs_ro]
+  ret(%x) [use=$t]
+}
+";
+        let caps = extract_module_caps(src);
+        let want: BTreeSet<String> = ["fs_rw", "share", "fs_ro"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+        assert_eq!(caps, want);
     }
 }

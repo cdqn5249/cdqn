@@ -9,7 +9,7 @@ use crate::eval::{e_enclosure, EvalHalt, Rat, Scaled2};
 use crate::mod_pk::{crt_recon, ModPkError, ModPkRing};
 use crate::module::{
     check_acyclic, parse_imports, parse_pkg_lock, verify_import_bytes,
-    verify_imports_against_lock, ModuleError,
+    verify_imports_against_lock, LockEntry, ModuleError,
 };
 use crate::receipt::{sha3_256, to_hex};
 use crate::qexpr::{check_qexpr, DEFAULT_MAX_SOURCE_BYTES};
@@ -862,11 +862,57 @@ fn collect_node_call_targets(nodes: &[NodeRec], consts: &[ConstEntry], out: &mut
     Ok(())
 }
 
+fn cap_mask_from_names(caps: &BTreeSet<String>) -> u32 {
+    let mut mask = CAP_NONE;
+    if caps.contains("share") {
+        mask |= CAP_SHARE;
+    }
+    if caps.contains("fs_ro") {
+        mask |= CAP_FS_RO;
+    }
+    if caps.contains("fs_rw") {
+        mask |= CAP_FS_RW;
+    }
+    if caps.contains("stdio") {
+        mask |= CAP_STDIO;
+    }
+    mask
+}
+
+fn check_nodes_caps_within(nodes: &[NodeRec], allowed: u32) -> Result<(), RunError> {
+    for n in nodes {
+        if (n.cap_mask & !allowed) != 0 {
+            return Err(RunError::CapDenied("import"));
+        }
+        if n.opcode == OP_LOOP {
+            let (_iters, body) = decode_loop_subregion(&n.sub_region).map_err(RunError::Bin)?;
+            check_nodes_caps_within(&body, allowed)?;
+        } else if n.opcode == OP_MATCH {
+            let arms = decode_match_subregion(&n.sub_region).map_err(RunError::Bin)?;
+            for (_tag, body) in &arms {
+                check_nodes_caps_within(body, allowed)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn check_module_caps_within(m: &QirModule, allowed: u32) -> Result<(), RunError> {
+    for f in &m.fn_pool {
+        if (f.cap_mask & !allowed) != 0 {
+            return Err(RunError::CapDenied("import"));
+        }
+        check_nodes_caps_within(&f.nodes, allowed)?;
+    }
+    Ok(())
+}
+
 fn elaborate_qexpr_module(
     src: &str,
     module_key: &str,
     root: &Path,
     profile_caps: &BTreeSet<String>,
+    lock_entries: Option<&[LockEntry]>,
     graph: &mut HashMap<String, Vec<String>>,
     depth: usize,
 ) -> Result<(QirModule, Vec<String>, String), RunError> {
@@ -874,6 +920,7 @@ fn elaborate_qexpr_module(
         return Err(RunError::Halt(EvalHalt::Exhausted("import_depth")));
     }
     let mut root_mod = lower_qexpr_single_to_qir(src)?;
+    let root_fn_cnt = root_mod.fn_pool.len();
     let digest_hex = to_hex(&sha3_256(src.as_bytes()));
     let direct_exports: Vec<String> = root_mod
         .fn_pool
@@ -884,6 +931,9 @@ fn elaborate_qexpr_module(
         .collect();
 
     let imports = parse_imports(src).map_err(map_module_err)?;
+    if let Some(entries) = lock_entries {
+        verify_imports_against_lock(&imports, entries).map_err(map_module_err)?;
+    }
     let mut seen_aliases = HashSet::new();
     let mut dep_keys = Vec::with_capacity(imports.len());
     for d in &imports {
@@ -902,8 +952,18 @@ fn elaborate_qexpr_module(
         let imp_src = std::fs::read_to_string(&full)
             .map_err(|e| RunError::Parse(format!("import io {}: {e}", decl.path)))?;
         let eff_caps = verify_import_bytes(decl, &imp_src, profile_caps).map_err(map_module_err)?;
-        let (imp_mod, imp_exports, imp_digest) =
-            elaborate_qexpr_module(&imp_src, &decl.path, root, &eff_caps, graph, depth + 1)?;
+        let eff_mask = cap_mask_from_names(&eff_caps);
+        let (imp_mod, imp_exports, imp_digest) = elaborate_qexpr_module(
+            &imp_src,
+            &decl.path,
+            root,
+            &eff_caps,
+            lock_entries,
+            graph,
+            depth + 1,
+        )?;
+        // Enforce A8 attenuation directly on lowered QIR records (closes parser-differential bypasses).
+        check_module_caps_within(&imp_mod, eff_mask)?;
         for exp_name in &imp_exports {
             let stripped = exp_name.strip_prefix('$').unwrap_or(exp_name);
             allowed_imported_calls.insert(format!("${}.{stripped}", decl.alias));
@@ -968,7 +1028,7 @@ fn elaborate_qexpr_module(
 
     if !dep_digests.is_empty() {
         let dep_hash = compute_import_pcr_prev(&dep_digests).to_vec();
-        for f in &mut root_mod.fn_pool {
+        for f in root_mod.fn_pool.iter_mut().take(root_fn_cnt) {
             if f.up_dep_bytes == vec![0u8; 32] {
                 f.up_dep_bytes = dep_hash.clone();
             }
@@ -1005,13 +1065,20 @@ pub fn lower_qexpr_to_qir_with_imports_and_lock(
     profile_caps: &BTreeSet<String>,
     lock_text: Option<&str>,
 ) -> Result<QirModule, RunError> {
-    if let Some(lt) = lock_text {
-        let imports = parse_imports(src).map_err(map_module_err)?;
-        let entries = parse_pkg_lock(lt).map_err(map_module_err)?;
-        verify_imports_against_lock(&imports, &entries).map_err(map_module_err)?;
-    }
+    let parsed_lock = lock_text
+        .map(parse_pkg_lock)
+        .transpose()
+        .map_err(map_module_err)?;
     let mut graph = HashMap::new();
-    let (m, _, _) = elaborate_qexpr_module(src, "<root>", root, profile_caps, &mut graph, 0)?;
+    let (m, _, _) = elaborate_qexpr_module(
+        src,
+        "<root>",
+        root,
+        profile_caps,
+        parsed_lock.as_deref(),
+        &mut graph,
+        0,
+    )?;
     Ok(m)
 }
 
@@ -4395,5 +4462,88 @@ export fn $ts() -> (Scaled<2,8>) [site=@(s0), cap=none, fuel=(4,4,4,0,128,8)] {
             run_qnl_qir_with_policy(s_ok, &[], &[]),
             Ok(vec![RuntimeVal::Scaled(Scaled2::new(12, 8, 8, 128).unwrap())])
         );
+    }
+
+    #[test]
+    fn m33_import_leaf_up_dep_preserved_and_cap_space_bypass_blocked() {
+        // 1. Imported leaf fn in examples/08 keeps [0u8; 32] up_dep_bytes while root gets dep_hash.
+        let ws = detect_workspace_root().unwrap();
+        let s8 = std::fs::read_to_string(ws.join("examples/08_import_module.qnl")).unwrap();
+        let lk = std::fs::read_to_string(ws.join("examples/pkg.qnl.lock")).unwrap();
+        let m8 = lower_qexpr_to_qir_with_imports_and_lock(&s8, &ws, &BTreeSet::new(), Some(&lk)).unwrap();
+        assert_ne!(m8.fn_pool[0].up_dep_bytes, vec![0u8; 32]);
+        for f in &m8.fn_pool[1..] {
+            assert_eq!(f.up_dep_bytes, vec![0u8; 32]);
+        }
+
+        // 2. Spaced `cap=none | share` import rejected under cap_grant=(none).
+        let td = std::env::temp_dir().join("cdqn_m33_test");
+        let _ = std::fs::remove_dir_all(&td);
+        std::fs::create_dir_all(td.join("lib")).unwrap();
+        let sp_mod = "\
+QNL:SRC:1
+template $ts [site=@(s0), cap=none | share, fuel=(2,2,2,0,64,0)]
+export fn $sh(%x : Int<64>) -> (Int<64>) [site=@(s0), cap=none | share, fuel=(4,4,4,0,64,0)] {
+  %y : Int<64> = share(%x, @(s0,s1)) [use=$ts]
+  ret(%y) [use=$ts]
+}
+";
+        std::fs::write(td.join("lib/sp.qnl"), sp_mod).unwrap();
+        let sp_dig = to_hex(&sha3_256(sp_mod.as_bytes()));
+        let main_sp = format!(
+            "QNL:SRC:1\n\
+import $p = \"lib/sp.qnl\" [alg=sha3-256, digest=0x{sp_dig}, cap_grant=(none)]\n\
+template $t [site=@(s0), cap=share, fuel=(2,2,2,0,64,0)]\n\
+export fn $main(%x : Int<64>) -> (Int<64>) [site=@(s0), cap=share, fuel=(4,4,4,0,64,0)] {{\n\
+  %r : Int<64> = call($p.sh, %x) [use=$t]\n\
+  ret(%r) [use=$t]\n\
+}}\n"
+        );
+        let prof: BTreeSet<String> = ["share"].into_iter().map(String::from).collect();
+        assert_eq!(
+            lower_qexpr_to_qir_with_imports(&main_sp, &td, &prof),
+            Err(RunError::CapDenied("import"))
+        );
+
+        // 3. Transitive import missing from lockfile rejected.
+        let leaf = "\
+QNL:SRC:1
+template $t [site=@(s0), cap=none, fuel=(2,2,2,0,64,0)]
+export fn $one() -> (Int<64>) [site=@(s0), cap=none, fuel=(2,2,2,0,64,0)] {
+  %v : Int<64> = lit(1) [use=$t]
+  ret(%v) [use=$t]
+}
+";
+        std::fs::write(td.join("lib/leaf.qnl"), leaf).unwrap();
+        let leaf_dig = to_hex(&sha3_256(leaf.as_bytes()));
+        let mid = format!(
+            "QNL:SRC:1\n\
+import $l = \"lib/leaf.qnl\" [alg=sha3-256, digest=0x{leaf_dig}, cap_grant=(none)]\n\
+template $t [site=@(s0), cap=none, fuel=(2,2,2,0,64,0)]\n\
+export fn $m() -> (Int<64>) [site=@(s0), cap=none, fuel=(4,4,4,0,64,0)] {{\n\
+  %v : Int<64> = call($l.one) [use=$t]\n\
+  ret(%v) [use=$t]\n\
+}}\n"
+        );
+        std::fs::write(td.join("lib/mid.qnl"), &mid).unwrap();
+        let mid_dig = to_hex(&sha3_256(mid.as_bytes()));
+        let top = format!(
+            "QNL:SRC:1\n\
+import $mid = \"lib/mid.qnl\" [alg=sha3-256, digest=0x{mid_dig}, cap_grant=(none)]\n\
+template $t [site=@(s0), cap=none, fuel=(2,2,2,0,64,0)]\n\
+export fn $top() -> (Int<64>) [site=@(s0), cap=none, fuel=(4,4,4,0,64,0)] {{\n\
+  %v : Int<64> = call($mid.m) [use=$t]\n\
+  ret(%v) [use=$t]\n\
+}}\n"
+        );
+        let partial_lock = format!(
+            "QNL:PKG:1\npkg_id=mid version=0.1.0 source=lib/mid.qnl alg_id=sha3-256 digest=0x{mid_dig} license_lineage=CDQN parent_url=https://github.com/cdqn5249/cdqn\n"
+        );
+        assert!(matches!(
+            lower_qexpr_to_qir_with_imports_and_lock(&top, &td, &prof, Some(&partial_lock)),
+            Err(RunError::Parse(msg)) if msg.contains("import missing from lockfile")
+        ));
+
+        let _ = std::fs::remove_dir_all(&td);
     }
 }

@@ -623,7 +623,7 @@ mod tests {
         let s8 = std::fs::read_to_string(p).unwrap();
         let exp = extract_exposure(&s8).unwrap();
         let man = render_manifest_audit_at(&s8, &exp, Some(p));
-        assert!(man.contains("qir_sha3=0x135421a7bc7532da"), "{man}");
+        assert!(man.contains("qir_sha3=0xb091e4d8be85fce6"), "{man}");
         assert!(man.contains("Lineage (Spec 15): upstream=[0xbdd651492f3f] pcr_prev=0x"), "{man}");
         assert!(!man.contains("pcr_prev=none"), "{man}");
     }

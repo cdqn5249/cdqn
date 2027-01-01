@@ -360,6 +360,17 @@ fn encode_node(p: &mut Vec<u8>, n: &NodeRec) {
 }
 
 fn decode_node(r: &mut Reader<'_>, revoked_opcodes: &[u8]) -> Result<NodeRec, QirBinError> {
+    decode_node_depth(r, revoked_opcodes, 0)
+}
+
+fn decode_node_depth(
+    r: &mut Reader<'_>,
+    revoked_opcodes: &[u8],
+    depth: u32,
+) -> Result<NodeRec, QirBinError> {
+    if depth > MAX_REGION_DEPTH {
+        return Err(QirBinError::InvalidTag("loop nesting too deep"));
+    }
     let out_raw = r.u8()? as usize;
     let out_cnt = r.checked_count(out_raw, 4)?;
     let mut out_ty_ids = Vec::with_capacity(out_cnt);
@@ -387,6 +398,13 @@ fn decode_node(r: &mut Reader<'_>, revoked_opcodes: &[u8]) -> Result<NodeRec, Qi
     }
     let sr_len = r.u32()? as usize;
     let sub_region = r.take(sr_len)?.to_vec();
+    if !revoked_opcodes.is_empty() && !sub_region.is_empty() {
+        if opcode == OP_LOOP {
+            let _ = decode_loop_subregion_depth(&sub_region, revoked_opcodes, depth + 1)?;
+        } else if opcode == OP_MATCH {
+            let _ = decode_match_subregion_depth(&sub_region, revoked_opcodes, depth + 1)?;
+        }
+    }
     Ok(NodeRec {
         out_ty_ids,
         opcode,
@@ -410,13 +428,21 @@ pub(crate) fn encode_loop_subregion(iters: u64, body: &[NodeRec]) -> Vec<u8> {
 }
 
 pub(crate) fn decode_loop_subregion(bytes: &[u8]) -> Result<(u64, Vec<NodeRec>), QirBinError> {
+    decode_loop_subregion_depth(bytes, &[], 0)
+}
+
+fn decode_loop_subregion_depth(
+    bytes: &[u8],
+    revoked_opcodes: &[u8],
+    depth: u32,
+) -> Result<(u64, Vec<NodeRec>), QirBinError> {
     let mut sr = Reader::new(bytes);
     let iters = sr.u64()?;
     let raw_cnt = sr.u32()? as usize;
     let body_cnt = sr.checked_count(raw_cnt, 65)?;
     let mut body = Vec::with_capacity(body_cnt);
     for _ in 0..body_cnt {
-        body.push(decode_node(&mut sr, &[])?);
+        body.push(decode_node_depth(&mut sr, revoked_opcodes, depth)?);
     }
     if sr.pos != bytes.len() {
         return Err(QirBinError::InvalidTag("trailing loop sub_region bytes"));
@@ -440,6 +466,14 @@ pub(crate) fn encode_match_subregion(arms: &[(u16, Vec<NodeRec>)]) -> Vec<u8> {
 pub(crate) fn decode_match_subregion(
     bytes: &[u8],
 ) -> Result<Vec<(u16, Vec<NodeRec>)>, QirBinError> {
+    decode_match_subregion_depth(bytes, &[], 0)
+}
+
+fn decode_match_subregion_depth(
+    bytes: &[u8],
+    revoked_opcodes: &[u8],
+    depth: u32,
+) -> Result<Vec<(u16, Vec<NodeRec>)>, QirBinError> {
     let mut sr = Reader::new(bytes);
     let raw_arms = sr.u16()? as usize;
     let arm_cnt = sr.checked_count(raw_arms, 6)?;
@@ -450,7 +484,7 @@ pub(crate) fn decode_match_subregion(
         let body_cnt = sr.checked_count(raw_body, 65)?;
         let mut body = Vec::with_capacity(body_cnt);
         for _ in 0..body_cnt {
-            body.push(decode_node(&mut sr, &[])?);
+            body.push(decode_node_depth(&mut sr, revoked_opcodes, depth)?);
         }
         arms.push((tag, body));
     }
@@ -555,11 +589,16 @@ fn validate_nodes(
                 if a.idx >= n_u32 {
                     return Err(QirBinError::ArgOutOfBounds(a.idx));
                 }
-                if n.opcode == OP_PROJ
-                    && a_i == 0
-                    && n.args.len() == 2
-                    && n.args[1].is_node == 0
+                if n.opcode == OP_LOOP
+                    && a_i >= n.out_ty_ids.len()
+                    && linear_nodes.contains(&a.idx)
                 {
+                    return Err(QirBinError::LinearTokenReused(a.idx));
+                }
+                if n.opcode == OP_PROJ && a_i == 0 {
+                    if n.args.len() != 2 || n.args[1].is_node != 0 {
+                        return Err(QirBinError::InvalidTag("bad proj args"));
+                    }
                     let ce = m
                         .const_pool
                         .get(n.args[1].idx as usize)
@@ -580,7 +619,10 @@ fn validate_nodes(
                     {
                         return Err(QirBinError::LinearTokenReused(a.idx));
                     }
-                } else if linear_nodes.contains(&a.idx) && !consumed_linear.insert(a.idx) {
+                } else if linear_nodes.contains(&a.idx)
+                    && (consumed_linear_slots.iter().any(|(nid, _)| *nid == a.idx)
+                        || !consumed_linear.insert(a.idx))
+                {
                     return Err(QirBinError::LinearTokenReused(a.idx));
                 }
             } else if a.is_node == 0 {
@@ -657,7 +699,10 @@ pub fn validate_module(m: &QirModule, is_mcu: bool) -> Result<usize, QirBinError
             .const_pool
             .get(f.name_const as usize)
             .ok_or(QirBinError::InvalidTag("fn pool index out of bounds"))?;
-        if ce.kind == 0x05 && !fn_names.insert(ce.data.as_slice()) {
+        if ce.kind != 0x05 {
+            return Err(QirBinError::InvalidTag("fn name must be utf8"));
+        }
+        if !fn_names.insert(ce.data.as_slice()) {
             return Err(QirBinError::InvalidTag("duplicate fn name"));
         }
     }
@@ -950,6 +995,117 @@ mod tests {
         assert_eq!(
             validate_module(&deep, false),
             Err(QirBinError::InvalidTag("loop nesting too deep"))
+        );
+    }
+
+    #[test]
+    fn m33_subregion_revocation_loop_capture_proj_alias_and_fn_name() {
+        // 1. Revoked opcode inside OP_LOOP sub_region rejected at decode time.
+        let inner = NodeRec {
+            out_ty_ids: vec![0],
+            opcode: OP_SHARE,
+            mode: MODE_NONE,
+            args: vec![],
+            site_const: 1,
+            cap_mask: CAP_SHARE,
+            fuel: [1, 1, 1, 0, 64, 0],
+            sub_region: vec![],
+        };
+        let mut m_rev = build_example01_qir();
+        m_rev.fn_pool[0].cap_mask = CAP_SHARE;
+        m_rev.fn_pool[0].nodes[0].opcode = OP_LOOP;
+        m_rev.fn_pool[0].nodes[0].args.clear();
+        m_rev.fn_pool[0].nodes[0].cap_mask = CAP_SHARE;
+        m_rev.fn_pool[0].nodes[0].sub_region = encode_loop_subregion(1, &[inner]);
+        let bin_rev = encode_module_qir(&m_rev);
+        assert_eq!(
+            decode_module_qir(&bin_rev, &[OP_SHARE]),
+            Err(QirBinError::Load(LoadError::RevokedOpcode(OP_SHARE)))
+        );
+
+        // 2. Linear token captured in OP_LOOP (arg index >= out_ty_ids.len()) rejected.
+        let mut m_cap = build_example01_qir();
+        m_cap.fn_pool[0].nodes = vec![
+            NodeRec {
+                out_ty_ids: vec![2], // Fuel (linear)
+                opcode: OP_CONST,
+                mode: MODE_NONE,
+                args: vec![ArgRef { is_node: 0, idx: 3 }],
+                site_const: 1,
+                cap_mask: CAP_NONE,
+                fuel: [1, 1, 1, 0, 64, 0],
+                sub_region: vec![],
+            },
+            NodeRec {
+                out_ty_ids: vec![0], // 1 state slot; arg index 1 is a captured arg!
+                opcode: OP_LOOP,
+                mode: MODE_NONE,
+                args: vec![
+                    ArgRef { is_node: 0, idx: 2 },
+                    ArgRef { is_node: 1, idx: 0 }, // captured linear Fuel
+                ],
+                site_const: 1,
+                cap_mask: CAP_NONE,
+                fuel: [1, 1, 1, 0, 64, 0],
+                sub_region: encode_loop_subregion(2, &[]),
+            },
+        ];
+        assert_eq!(
+            validate_module(&m_cap, false),
+            Err(QirBinError::LinearTokenReused(0))
+        );
+
+        // 3. OP_PROJ linear slot followed by whole-tuple use rejected (aliasing).
+        let mut m_alias = build_example01_qir();
+        m_alias.fn_pool[0].nodes = vec![
+            NodeRec {
+                out_ty_ids: vec![0, 2], // (Int, Fuel)
+                opcode: OP_CONST,
+                mode: MODE_NONE,
+                args: vec![ArgRef { is_node: 0, idx: 2 }],
+                site_const: 1,
+                cap_mask: CAP_NONE,
+                fuel: [1, 1, 1, 0, 64, 0],
+                sub_region: vec![],
+            },
+            NodeRec {
+                out_ty_ids: vec![2],
+                opcode: OP_PROJ,
+                mode: MODE_NONE,
+                args: vec![
+                    ArgRef { is_node: 1, idx: 0 },
+                    ArgRef { is_node: 0, idx: 2 }, // slot 1? Use const idx 5 -> 2 is 0! Wait: const 2 is 0, slot 1 is out_ty_ids[1]=Fuel
+                ],
+                site_const: 1,
+                cap_mask: CAP_NONE,
+                fuel: [1, 1, 1, 0, 64, 0],
+                sub_region: vec![],
+            },
+            NodeRec {
+                out_ty_ids: vec![0],
+                opcode: OP_RET,
+                mode: MODE_NONE,
+                args: vec![ArgRef { is_node: 1, idx: 0 }], // whole tuple after slot projected!
+                site_const: 1,
+                cap_mask: CAP_NONE,
+                fuel: [1, 1, 1, 0, 64, 0],
+                sub_region: vec![],
+            },
+        ];
+        m_alias.const_pool.push(ConstEntry { kind: 0x01, data: 1i64.to_le_bytes().to_vec() });
+        let slot1_cid = (m_alias.const_pool.len() - 1) as u32;
+        m_alias.fn_pool[0].nodes[1].args[1].idx = slot1_cid;
+        assert_eq!(
+            validate_module(&m_alias, false),
+            Err(QirBinError::LinearTokenReused(0))
+        );
+
+        // 4. Non-utf8 fn name rejected.
+        let mut m_bad_fn = build_example01_qir();
+        m_bad_fn.fn_pool[0].name_const = 2; // CONST_INT, not 0x05 UTF-8
+        assert_eq!(
+            validate_module(&m_bad_fn, false),
+            Err(QirBinError::InvalidTag("fn name must be utf8"))
         );
     }
 }

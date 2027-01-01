@@ -553,20 +553,20 @@ mod tests {
         let _ = std::fs::remove_file(&rcp_path);
         crate::receipt::append_receipt_record(
             rcp_path.to_str().unwrap(),
-            "file=examples/08_import_module.qnl qir_sha3=0x135421a7bc7532da outcome=Val",
+            "file=examples/08_import_module.qnl qir_sha3=0xb091e4d8be85fce6 outcome=Val",
         )
         .unwrap();
         let rcp_ok = std::fs::read_to_string(&rcp_path).unwrap();
 
         let out = render_expose_with_attachments(&src, Some(p), true, Some(&rcp_ok), Some(&wtc)).unwrap();
-        assert!(out.contains("qir_sha3=0x135421a7bc7532da"), "{out}");
+        assert!(out.contains("qir_sha3=0xb091e4d8be85fce6"), "{out}");
         assert!(out.contains("pcr_prev=0x"), "{out}");
-        assert!(out.contains("Receipt check: status=verified records=1 link=matched (qir_sha3=0x135421a7bc7532da)"), "{out}");
+        assert!(out.contains("Receipt check: status=verified records=1 link=matched (qir_sha3=0xb091e4d8be85fce6)"), "{out}");
         assert!(out.contains("QNL\\0WTC Proof Steps"), "{out}");
 
         // Receipt-only (no WTC) passes when matched, fails on tampered chain or wrong qir_sha3.
         let rcp_only = render_expose_with_attachments(&src, Some(p), false, Some(&rcp_ok), None).unwrap();
-        assert!(rcp_only.contains("link=matched (qir_sha3=0x135421a7bc7532da)"));
+        assert!(rcp_only.contains("link=matched (qir_sha3=0xb091e4d8be85fce6)"));
 
         let tampered_rcp = rcp_ok.replace("outcome=Val", "outcome=Trap");
         assert!(render_expose_with_attachments(&src, Some(p), false, Some(&tampered_rcp), None).is_err());
