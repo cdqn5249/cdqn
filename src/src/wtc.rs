@@ -110,6 +110,14 @@ impl<'a> Reader<'a> {
     fn new(buf: &'a [u8]) -> Self {
         Self { buf, pos: 0 }
     }
+    fn checked_count(&self, count: usize, min_entry_bytes: usize) -> Result<usize, WtcError> {
+        let rem = self.buf.len().saturating_sub(self.pos);
+        let needed = count.checked_mul(min_entry_bytes).ok_or(WtcError::Eof)?;
+        if needed > rem {
+            return Err(WtcError::Eof);
+        }
+        Ok(count)
+    }
     fn take(&mut self, n: usize) -> Result<&'a [u8], WtcError> {
         let end = self.pos.checked_add(n).ok_or(WtcError::Eof)?;
         if end > self.buf.len() {
@@ -167,17 +175,20 @@ pub fn decode_wtc_proof(bytes: &[u8]) -> Result<WtcProof, WtcError> {
     let flags = r.u8()?;
     let kernel_version = r.u32()?;
     let claim_digest = r.digest()?;
-    let h_cnt = r.u16()? as usize;
+    let h_raw = r.u16()? as usize;
+    let h_cnt = r.checked_count(h_raw, 3)?;
     let mut hyps = Vec::with_capacity(h_cnt);
     for _ in 0..h_cnt {
         hyps.push(r.digest()?);
     }
-    let s_cnt = r.u32()? as usize;
+    let s_raw = r.u32()? as usize;
+    let s_cnt = r.checked_count(s_raw, 15)?;
     let mut steps = Vec::with_capacity(s_cnt);
     for _ in 0..s_cnt {
         let step_id = r.u32()?;
         let rule_tag = r.u8()?;
-        let p_cnt = r.u16()? as usize;
+        let p_raw = r.u16()? as usize;
+        let p_cnt = r.checked_count(p_raw, 4)?;
         let mut premises = Vec::with_capacity(p_cnt);
         for _ in 0..p_cnt {
             premises.push(r.u32()?);
@@ -561,5 +572,25 @@ mod tests {
             verify_wtc_proof(&encode_wtc_proof(&valid), &[], true),
             Err(WtcError::ClassicalNotExtractable)
         );
+    }
+
+    #[test]
+    fn m34_decode_rejects_oom_count_bombs() {
+        // Huge h_cnt (0xFFFF) with empty tail must return Err(Eof), never OOM/panic.
+        let mut bad_h = vec![0u8]; // flags
+        bad_h.extend_from_slice(&1u32.to_le_bytes()); // kernel_version
+        bad_h.push(ALG_SHA3_256);
+        bad_h.extend_from_slice(&0u16.to_le_bytes()); // claim len
+        bad_h.extend_from_slice(&u16::MAX.to_le_bytes()); // h_cnt bomb
+        assert_eq!(decode_wtc_proof(&encode_wtc_witness(&bad_h)), Err(WtcError::Eof));
+
+        // Huge s_cnt (0xFFFF_FFFF) with empty tail must return Err(Eof), never OOM/panic.
+        let mut bad_s = vec![0u8];
+        bad_s.extend_from_slice(&1u32.to_le_bytes());
+        bad_s.push(ALG_SHA3_256);
+        bad_s.extend_from_slice(&0u16.to_le_bytes());
+        bad_s.extend_from_slice(&0u16.to_le_bytes()); // h_cnt = 0
+        bad_s.extend_from_slice(&u32::MAX.to_le_bytes()); // s_cnt bomb
+        assert_eq!(decode_wtc_proof(&encode_wtc_witness(&bad_s)), Err(WtcError::Eof));
     }
 }
